@@ -271,6 +271,9 @@ private:
                 if (const auto* v = paths->get("fonts"); v && v->is_string()) {
                     manifest.paths.fonts = v->as_string();
                 }
+                if (const auto* v = paths->get("assets"); v && v->is_string()) {
+                    manifest.paths.assets = v->as_string();
+                }
                 if (const auto* v = paths->get("renders"); v && v->is_string()) {
                     manifest.paths.renders = v->as_string();
                 }
@@ -321,6 +324,225 @@ private:
         }
 
         return manifest;
+    }
+
+    ir::ImageFit parse_image_fit(const toon::DocNode* node, ir::ImageFit def) {
+        if (!node) return def;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "image 'fit' must be 'contain', 'cover', or 'stretch'",
+                             node->span);
+            return def;
+        }
+        const std::string& s = node->as_string();
+        if (s == "contain") return ir::ImageFit::Contain;
+        if (s == "cover") return ir::ImageFit::Cover;
+        if (s == "stretch") return ir::ImageFit::Stretch;
+        diags_.add_error("E221",
+                         "unknown image fit '" + s + "' (expected 'contain', 'cover', or 'stretch')",
+                         node->span);
+        return def;
+    }
+
+    ir::ImageFilter parse_image_filter(const toon::DocNode* node) {
+        if (!node) return ir::ImageFilter::Bilinear;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "image 'filter' must be 'bilinear' or 'nearest'", node->span);
+            return ir::ImageFilter::Bilinear;
+        }
+        const std::string& s = node->as_string();
+        if (s == "bilinear") return ir::ImageFilter::Bilinear;
+        if (s == "nearest") return ir::ImageFilter::Nearest;
+        diags_.add_error("E221", "unknown image filter '" + s + "' (expected 'bilinear' or 'nearest')",
+                         node->span);
+        return ir::ImageFilter::Bilinear;
+    }
+
+    void parse_image_align(const toon::DocNode& node, std::optional<ir::LengthProp>& out_x,
+                           std::optional<ir::LengthProp>& out_y) {
+        if (node.is_array()) {
+            parse_vec2_length(node, "align", out_x, out_y);
+            return;
+        }
+        if (!node.is_string()) {
+            diags_.add_error("E221", "image 'align' must be an anchor keyword or [x, y] array",
+                             node.span);
+            return;
+        }
+        const std::string& s = node.as_string();
+        auto set_pct = [&](const char* px, const char* py) {
+            out_x = ir::LengthProp::expr(px, node.span);
+            out_y = ir::LengthProp::expr(py, node.span);
+        };
+        if (s == "center") set_pct("50%", "50%");
+        else if (s == "top-left") set_pct("0%", "0%");
+        else if (s == "top-center") set_pct("50%", "0%");
+        else if (s == "top-right") set_pct("100%", "0%");
+        else if (s == "center-left") set_pct("0%", "50%");
+        else if (s == "center-right") set_pct("100%", "50%");
+        else if (s == "bottom-left") set_pct("0%", "100%");
+        else if (s == "bottom-center") set_pct("50%", "100%");
+        else if (s == "bottom-right") set_pct("100%", "100%");
+        else {
+            diags_.add_error("E221", "unknown image align keyword '" + s + "'", node.span);
+        }
+    }
+
+    std::optional<ir::BlendMode> parse_blend_mode(const toon::DocNode& node) {
+        if (!node.is_string()) {
+            diags_.add_error("E221", "'blend' must be a blend mode string", node.span);
+            return std::nullopt;
+        }
+        const std::string& s = node.as_string();
+        if (s == "normal") return ir::BlendMode::Normal;
+        if (s == "multiply") return ir::BlendMode::Multiply;
+        if (s == "screen") return ir::BlendMode::Screen;
+        if (s == "overlay") return ir::BlendMode::Overlay;
+        if (s == "darken") return ir::BlendMode::Darken;
+        if (s == "lighten") return ir::BlendMode::Lighten;
+        if (s == "color-dodge") return ir::BlendMode::ColorDodge;
+        if (s == "color-burn") return ir::BlendMode::ColorBurn;
+        if (s == "hard-light") return ir::BlendMode::HardLight;
+        if (s == "soft-light") return ir::BlendMode::SoftLight;
+        if (s == "difference") return ir::BlendMode::Difference;
+        if (s == "exclusion") return ir::BlendMode::Exclusion;
+        if (s == "hue") return ir::BlendMode::Hue;
+        if (s == "saturation") return ir::BlendMode::Saturation;
+        if (s == "color") return ir::BlendMode::Color;
+        if (s == "luminosity") return ir::BlendMode::Luminosity;
+        if (s == "add") return ir::BlendMode::Add;
+        diags_.add_error("E221", "unknown blend mode '" + s + "'", node.span);
+        return std::nullopt;
+    }
+
+    ir::MaskMethod parse_mask_method(const toon::DocNode* node) {
+        if (!node) return ir::MaskMethod::Alpha;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "mask 'method' must be a string", node->span);
+            return ir::MaskMethod::Alpha;
+        }
+        const std::string& s = node->as_string();
+        if (s == "alpha") return ir::MaskMethod::Alpha;
+        if (s == "inv-alpha") return ir::MaskMethod::InvAlpha;
+        if (s == "luma") return ir::MaskMethod::Luma;
+        if (s == "inv-luma") return ir::MaskMethod::InvLuma;
+        if (s == "add") return ir::MaskMethod::Add;
+        if (s == "subtract") return ir::MaskMethod::Subtract;
+        if (s == "intersect") return ir::MaskMethod::Intersect;
+        if (s == "difference") return ir::MaskMethod::Difference;
+        if (s == "lighten") return ir::MaskMethod::Lighten;
+        if (s == "darken") return ir::MaskMethod::Darken;
+        diags_.add_error("E221", "unknown mask method '" + s + "'", node->span);
+        return ir::MaskMethod::Alpha;
+    }
+
+    std::vector<ir::EffectIR> parse_effects_list(const toon::DocNode& list_node) {
+        std::vector<ir::EffectIR> out;
+        if (!list_node.is_array()) {
+            diags_.add_error("E221", "'effects' must be a list of effect objects", list_node.span);
+            return out;
+        }
+        for (const auto& item : list_node.as_array()) {
+            if (!item.is_object()) {
+                diags_.add_error("E221", "effect entry must be an object", item.span);
+                continue;
+            }
+            const auto* tnode = item.get("type");
+            if (!tnode || !tnode->is_string()) {
+                diags_.add_error("E221", "effect entry requires string field 'type'", item.span);
+                continue;
+            }
+            const std::string& type = tnode->as_string();
+            auto parse_shadow_common = [&](auto& eff, const ir::ObjectSchema& schema) {
+                ir::validate_object_keys(item, schema, diags_);
+                eff.span = item.span;
+                if (const auto* c = item.get("color")) eff.color = parse_color_prop(*c);
+                if (const auto* op = item.get("opacity")) eff.opacity = parse_number_prop(*op);
+                const auto* off = item.get("offset");
+                const auto* ang = item.get("angle");
+                const auto* dist = item.get("distance");
+                if (off && (ang || dist)) {
+                    diags_.add_error("E221",
+                                     "shadow effect cannot specify both 'offset' and 'angle'/'distance'",
+                                     item.span);
+                }
+                if (off) parse_vec2_length(*off, "offset", eff.offset_x, eff.offset_y);
+                if (ang) eff.angle = parse_angle_prop(*ang);
+                if (dist) eff.distance = parse_length_prop(*dist);
+                if (const auto* b = item.get("blur")) eff.blur = parse_length_prop(*b);
+                if (const auto* q = item.get("quality")) eff.quality = parse_number_prop(*q);
+            };
+
+            if (type == "drop_shadow") {
+                ir::DropShadowEffectIR eff;
+                parse_shadow_common(eff, ir::drop_shadow_effect_schema());
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else if (type == "inner_shadow") {
+                ir::InnerShadowEffectIR eff;
+                parse_shadow_common(eff, ir::inner_shadow_effect_schema());
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else if (type == "outer_glow") {
+                ir::validate_object_keys(item, ir::outer_glow_effect_schema(), diags_);
+                ir::OuterGlowEffectIR eff;
+                eff.span = item.span;
+                if (const auto* c = item.get("color")) {
+                    if (c->is_string() && c->as_string() == "self") {
+                        eff.self_color = true;
+                    } else {
+                        eff.self_color = false;
+                        eff.color = parse_color_prop(*c);
+                    }
+                }
+                if (const auto* op = item.get("opacity")) eff.opacity = parse_number_prop(*op);
+                if (const auto* b = item.get("blur")) eff.blur = parse_length_prop(*b);
+                if (const auto* q = item.get("quality")) eff.quality = parse_number_prop(*q);
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else if (type == "inner_glow") {
+                ir::validate_object_keys(item, ir::inner_glow_effect_schema(), diags_);
+                ir::InnerGlowEffectIR eff;
+                eff.span = item.span;
+                if (const auto* c = item.get("color")) eff.color = parse_color_prop(*c);
+                if (const auto* op = item.get("opacity")) eff.opacity = parse_number_prop(*op);
+                if (const auto* b = item.get("blur")) eff.blur = parse_length_prop(*b);
+                if (const auto* q = item.get("quality")) eff.quality = parse_number_prop(*q);
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else if (type == "blur") {
+                ir::validate_object_keys(item, ir::blur_effect_schema(), diags_);
+                const auto* sig = item.get("sigma");
+                if (!sig) {
+                    diags_.add_error("E221", "blur effect requires 'sigma'", item.span);
+                    continue;
+                }
+                ir::BlurEffectIR eff;
+                eff.span = item.span;
+                eff.sigma = parse_length_prop(*sig);
+                if (const auto* dir = item.get("direction")) {
+                    if (!dir->is_string()) {
+                        diags_.add_error("E221",
+                                         "blur 'direction' must be 'both', 'horizontal', or 'vertical'",
+                                         dir->span);
+                    } else if (dir->as_string() == "both") {
+                        eff.direction = ir::BlurDirection::Both;
+                    } else if (dir->as_string() == "horizontal") {
+                        eff.direction = ir::BlurDirection::Horizontal;
+                    } else if (dir->as_string() == "vertical") {
+                        eff.direction = ir::BlurDirection::Vertical;
+                    } else {
+                        diags_.add_error("E221",
+                                         "unknown blur direction '" + dir->as_string() + "'",
+                                         dir->span);
+                    }
+                }
+                if (const auto* q = item.get("quality")) eff.quality = parse_number_prop(*q);
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else {
+                diags_.add_error(
+                    "E221",
+                    "unknown effect type '" + type +
+                        "' (expected 'drop_shadow', 'inner_shadow', 'outer_glow', 'inner_glow', or 'blur')",
+                    tnode->span);
+            }
+        }
+        return out;
     }
 
     ir::GradientSpread parse_gradient_spread(const toon::DocNode* node) {
@@ -556,9 +778,37 @@ private:
             return ir::PaintIR{std::move(g), node.span};
         }
 
+        if (type == "image") {
+            if (!allow_raster_gradients) {
+                diags_.add_error("E221",
+                                 "image fill is not supported on 'stroke.color' (use solid color "
+                                 "or 'linear', 'radial', 'conic' gradient)",
+                                 type_node->span);
+                return std::nullopt;
+            }
+            ir::validate_object_keys(node, ir::image_fill_schema(), diags_);
+            const auto* src = node.get("src");
+            if (!src) {
+                diags_.add_error("E221", "image fill requires 'src'", node.span);
+                return std::nullopt;
+            }
+            ir::ImageFillIR img;
+            img.span = node.span;
+            img.src = parse_string_prop(*src);
+            img.fit = parse_image_fit(node.get("fit"), ir::ImageFit::Cover);
+            if (const auto* al = node.get("align")) parse_image_align(*al, img.align_x, img.align_y);
+            if (const auto* off = node.get("offset")) {
+                parse_vec2_length(*off, "offset", img.offset_x, img.offset_y);
+            }
+            if (const auto* sc = node.get("scale")) img.scale = parse_number_prop(*sc);
+            if (const auto* rot = node.get("rotate")) img.rotate = parse_angle_prop(*rot);
+            img.filter = parse_image_filter(node.get("filter"));
+            return ir::PaintIR{std::move(img), node.span};
+        }
+
         diags_.add_error("E221",
-                         "unknown gradient type '" + type +
-                             "' (expected 'linear', 'radial', 'conic', 'freeform', or 'mesh')",
+                         "unknown fill/gradient type '" + type +
+                             "' (expected 'linear', 'radial', 'conic', 'freeform', 'mesh', or 'image')",
                          type_node->span);
         return std::nullopt;
     }
@@ -582,6 +832,19 @@ private:
         }
         if (const auto* join = node.get("join"); join && join->is_string()) {
             stroke.join = join->as_string();
+        }
+        if (const auto* dash = node.get("dash")) {
+            if (!dash->is_array() || dash->as_array().empty()) {
+                diags_.add_error("E221", "stroke 'dash' must be a non-empty array of lengths",
+                                 dash->span);
+            } else {
+                for (const auto& d : dash->as_array()) {
+                    stroke.dash.push_back(parse_length_prop(d));
+                }
+            }
+        }
+        if (const auto* doff = node.get("dash_offset")) {
+            stroke.dash_offset = parse_length_prop(*doff);
         }
         return stroke;
     }
@@ -662,7 +925,9 @@ private:
         const auto* flat_width = obj.get("stroke.width");
         const auto* flat_cap = obj.get("stroke.cap");
         const auto* flat_join = obj.get("stroke.join");
-        const bool has_flat_stroke = flat_color || flat_width || flat_cap || flat_join;
+        const auto* flat_dash_off = obj.get("stroke.dash_offset");
+        const bool has_flat_stroke =
+            flat_color || flat_width || flat_cap || flat_join || flat_dash_off;
 
         if (nested_stroke && has_flat_stroke) {
             diags_.add_error("E203",
@@ -677,6 +942,7 @@ private:
             if (flat_width) st.width = parse_length_prop(*flat_width);
             if (flat_cap && flat_cap->is_string()) st.cap = flat_cap->as_string();
             if (flat_join && flat_join->is_string()) st.join = flat_join->as_string();
+            if (flat_dash_off) st.dash_offset = parse_length_prop(*flat_dash_off);
             style.stroke = std::move(st);
         }
 
@@ -688,6 +954,12 @@ private:
         }
         if (const auto* size = obj.get("size")) {
             style.font_size = parse_length_prop(*size);
+        }
+        if (const auto* effs = obj.get("effects")) {
+            style.effects = parse_effects_list(*effs);
+        }
+        if (const auto* bl = obj.get("blend")) {
+            style.blend = parse_blend_mode(*bl);
         }
         return style;
     }
@@ -1064,6 +1336,30 @@ private:
         if (const auto* v = obj.get("clip_path"); v && v->is_string()) {
             node.clip_path = v->as_string();
         }
+        if (const auto* effs = obj.get("effects")) {
+            node.effects = parse_effects_list(*effs);
+        }
+        if (const auto* bl = obj.get("blend")) {
+            node.blend = parse_blend_mode(*bl);
+        }
+        if (const auto* m = obj.get("mask")) {
+            if (!m->is_object()) {
+                diags_.add_error("E221", "'mask' must be an object with 'node' and optional 'method'",
+                                 m->span);
+            } else {
+                ir::validate_object_keys(*m, ir::mask_schema(), diags_);
+                const auto* mnode = m->get("node");
+                if (!mnode || !mnode->is_object()) {
+                    diags_.add_error("E221", "'mask' requires object field 'node'", m->span);
+                } else if (auto parsed_mask_node = parse_node(*mnode, seen_ids)) {
+                    ir::MaskIR mir;
+                    mir.method = parse_mask_method(m->get("method"));
+                    mir.node = std::make_shared<ir::NodeIR>(std::move(*parsed_mask_node));
+                    mir.span = m->span;
+                    node.mask = std::move(mir);
+                }
+            }
+        }
         if (const auto* v = obj.get("anchors")) {
             node.anchors = parse_anchors(*v);
         }
@@ -1086,6 +1382,39 @@ private:
         const std::string& type = type_node->as_string();
         if (const ir::ObjectSchema* nschema = ir::node_schema(type)) {
             ir::validate_object_keys(obj, *nschema, diags_);
+        }
+
+        if (const auto* clip = obj.get("clip")) {
+            if (clip->is_bool()) {
+                if (type != "group") {
+                    diags_.add_error(
+                        "E221",
+                        "'clip: true/false' is only supported on 'group' nodes (use 'clip: { "
+                        "type: ... }' for shape clipping)",
+                        clip->span);
+                }
+            } else if (clip->is_object()) {
+                if (auto parsed_clip = parse_node(*clip, seen_ids)) {
+                    const bool is_shape =
+                        std::holds_alternative<ir::RectIR>(parsed_clip->payload) ||
+                        std::holds_alternative<ir::CircleIR>(parsed_clip->payload) ||
+                        std::holds_alternative<ir::EllipseIR>(parsed_clip->payload) ||
+                        std::holds_alternative<ir::PolygonIR>(parsed_clip->payload) ||
+                        std::holds_alternative<ir::PathIR>(parsed_clip->payload);
+                    if (!is_shape) {
+                        diags_.add_error(
+                            "E221",
+                            "'clip' node must be a vector shape (rect, circle, ellipse, polygon, "
+                            "or path)",
+                            clip->span);
+                    } else {
+                        node.clip_node = std::make_shared<ir::NodeIR>(std::move(*parsed_clip));
+                    }
+                }
+            } else {
+                diags_.add_error("E221", "'clip' must be a boolean (on group) or a shape node object",
+                                 clip->span);
+            }
         }
 
         if (type == "rect") {
@@ -1200,11 +1529,19 @@ private:
             img.src = parse_string_prop(*src);
             if (const auto* w = obj.get("width")) img.width = parse_length_prop(*w);
             if (const auto* h = obj.get("height")) img.height = parse_length_prop(*h);
+            img.fit = parse_image_fit(obj.get("fit"), ir::ImageFit::Contain);
+            if (const auto* al = obj.get("align")) parse_image_align(*al, img.align_x, img.align_y);
+            img.filter = parse_image_filter(obj.get("filter"));
             node.payload = std::move(img);
         } else if (type == "group") {
             ir::GroupIR g;
             if (const auto* w = obj.get("width")) g.width = parse_length_prop(*w);
             if (const auto* h = obj.get("height")) g.height = parse_length_prop(*h);
+            if (const auto* rx = obj.get("rx")) g.rx = parse_length_prop(*rx);
+            if (const auto* ry = obj.get("ry")) g.ry = parse_length_prop(*ry);
+            if (const auto* clip = obj.get("clip"); clip && clip->is_bool()) {
+                g.clip = clip->as_bool();
+            }
             if (const auto* children = obj.get("nodes")) {
                 g.children = parse_node_list(*children, seen_ids);
             }

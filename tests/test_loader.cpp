@@ -426,3 +426,120 @@ nodes:
     CHECK(msg.find("rows * cols (4)") != std::string::npos);
     CHECK(msg.find("freeform gradient is not supported on 'stroke.color'") != std::string::npos);
 }
+
+TEST_CASE("ProjectLoader parses Stage 11 image fills, clipping, masking, dashed strokes, blend, and effects") {
+    TempDir tmp("stage11_loader");
+    tmp.write_file("project.toon", R"(name: s11
+paths:
+  assets: media
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: hero
+    type: image
+    src: @assets/photo.jpg
+    width: 300px
+    fit: cover
+    align: [50%, 25%]
+    filter: nearest
+  - id: avatar
+    type: circle
+    r: 60px
+    blend: screen
+    fill:
+      type: image
+      src: @assets/face.png
+      fit: cover
+      align: top-center
+      offset: [4px, -2px]
+      scale: 1.2
+      rotate: 5deg
+      filter: bilinear
+    stroke:
+      color: #ffffff
+      width: 3px
+      dash: [8px, 4px]
+      dash_offset: 2px
+    effects:
+      - type: inner_glow
+        color: #38e8ff
+        blur: 10px
+        opacity: 0.5
+      - type: outer_glow
+        color: self
+        blur: 14px
+        opacity: 0.8
+      - type: drop_shadow
+        color: #000000
+        offset: [0px, 8px]
+        blur: 12px
+        opacity: 0.4
+      - type: inner_shadow
+        color: #000000
+        angle: 90deg
+        distance: 4px
+        blur: 6px
+        opacity: 0.3
+      - type: blur
+        sigma: 2px
+        direction: horizontal
+  - id: card_grp
+    type: group
+    width: 200px
+    height: 150px
+    rx: 16px
+    clip: true
+    mask:
+      method: inv-alpha
+      node:
+        id: hole
+        type: circle
+        r: 20px
+        fill: #ffffff
+    nodes:
+      - id: inner
+        type: rect
+        width: 300px
+        height: 200px
+        fill: #ff0088
+        clip:
+          id: custom_clip
+          type: circle
+          r: 40px
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    CHECK(res.value().manifest.paths.assets == "media");
+
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->nodes.size() == 3);
+
+    const auto& img = std::get<ir::ImageIR>(g->nodes[0].payload);
+    CHECK(img.fit == ir::ImageFit::Cover);
+    CHECK(img.filter == ir::ImageFilter::Nearest);
+    REQUIRE(img.align_x.has_value());
+
+    const auto& cir = std::get<ir::CircleIR>(g->nodes[1].payload);
+    REQUIRE(cir.fill.has_value());
+    REQUIRE(std::holds_alternative<ir::ImageFillIR>(cir.fill->value));
+    REQUIRE(cir.stroke.has_value());
+    CHECK(cir.stroke->dash.size() == 2);
+    REQUIRE(cir.stroke->dash_offset.has_value());
+    CHECK(g->nodes[1].blend == ir::BlendMode::Screen);
+    CHECK(g->nodes[1].effects.size() == 5);
+
+    const auto& grp = std::get<ir::GroupIR>(g->nodes[2].payload);
+    CHECK(grp.clip == true);
+    REQUIRE(grp.rx.has_value());
+    REQUIRE(g->nodes[2].mask.has_value());
+    CHECK(g->nodes[2].mask->method == ir::MaskMethod::InvAlpha);
+    REQUIRE(grp.children.size() == 1);
+    REQUIRE(grp.children[0].clip_node != nullptr);
+    CHECK(grp.children[0].clip_node->id == "custom_clip");
+}

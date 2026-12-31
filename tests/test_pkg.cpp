@@ -46,3 +46,32 @@ TEST_CASE("pkg resolves relative graphic imports and blocks art-root traversal e
     CHECK_FALSE(escape.ok());
     CHECK(escape.diagnostics().items()[0].code == "E321");
 }
+
+TEST_CASE("pkg parses @assets/ and @dep/assets/ preserving file extension and guards contained paths") {
+    const std::vector<std::string> deps = {"brand"};
+    SourceSpan sp{"art/main.toon", 1, 1, 1};
+
+    auto a1 = parse_at_ref("@assets/photos/hero.jpg", deps, sp);
+    REQUIRE(a1.ok());
+    CHECK(a1.value().kind == RefKind::Asset);
+    CHECK(a1.value().package_alias.empty());
+    CHECK(a1.value().resource_id == "photos/hero.jpg");
+
+    auto a2 = parse_at_ref("@brand/assets/logo.svg", deps, sp);
+    REQUIRE(a2.ok());
+    CHECK(a2.value().kind == RefKind::Asset);
+    CHECK(a2.value().package_alias == "brand");
+    CHECK(a2.value().resource_id == "logo.svg");
+
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "codl_jail_test";
+    auto ok_p = resolve_contained_path(root / "assets", "sub/img.png", root, sp);
+    REQUIRE(ok_p.ok());
+
+    auto esc_p = resolve_contained_path(root / "assets", "../../etc/passwd", root, sp);
+    CHECK_FALSE(esc_p.ok());
+    CHECK(esc_p.diagnostics().items()[0].code == "E321");
+
+    auto abs_p = resolve_contained_path(root / "assets", "/etc/passwd", root, sp);
+    CHECK_FALSE(abs_p.ok());
+    CHECK(abs_p.diagnostics().items()[0].code == "E321");
+}
