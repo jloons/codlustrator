@@ -67,6 +67,26 @@ tvg::FilterMethod to_tvg_filter(ir::ImageFilter filter) noexcept {
     return tvg::FilterMethod::Bilinear;
 }
 
+tvg::TextWrap to_tvg_text_wrap(ir::TextWrapMode mode) noexcept {
+    switch (mode) {
+        case ir::TextWrapMode::None: return tvg::TextWrap::None;
+        case ir::TextWrapMode::Word: return tvg::TextWrap::Word;
+        case ir::TextWrapMode::Character: return tvg::TextWrap::Character;
+        case ir::TextWrapMode::Smart: return tvg::TextWrap::Smart;
+        case ir::TextWrapMode::Ellipsis: return tvg::TextWrap::Ellipsis;
+    }
+    return tvg::TextWrap::None;
+}
+
+float to_tvg_text_align_x(ir::TextAlign align) noexcept {
+    switch (align) {
+        case ir::TextAlign::Left: return 0.0f;
+        case ir::TextAlign::Center: return 0.5f;
+        case ir::TextAlign::Right: return 1.0f;
+    }
+    return 0.0f;
+}
+
 tvg::MaskMethod to_tvg_mask_method(ir::MaskMethod m) noexcept {
     switch (m) {
         case ir::MaskMethod::Alpha: return tvg::MaskMethod::Alpha;
@@ -608,30 +628,91 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
         paint = build_vector_shape_paint(ctx, node, path->fill, path->stroke);
     } else if (const auto* txt = std::get_if<eval::EvaluatedText>(&node.payload)) {
         if (txt->content.empty()) return nullptr;
-        auto make_text = [&]() -> tvg::Text* {
+        std::string font_key;
+        if (!txt->font_path.empty()) {
+            if (!ctx.session.ensure_font_loaded(txt->font_path, font_key)) {
+                ctx.diags.add_error(
+                    "E502", "failed to load font '" + txt->font_path.string() + "' in ThorVG", {});
+                return nullptr;
+            }
+        }
+
+        auto make_text = [&](const char* utf8, bool apply_layout) -> tvg::Text* {
             auto* t = tvg::Text::gen();
             if (!t) return nullptr;
-            if (!txt->font_path.empty()) {
-                std::string key;
-                if (!ctx.session.ensure_font_loaded(txt->font_path, key)) {
-                    ctx.diags.add_error(
-                        "E502",
-                        "failed to load font '" + txt->font_path.string() + "' in ThorVG", {});
-                    tvg::Paint::rel(t);
-                    return nullptr;
-                }
-                t->font(key.c_str());
+            if (!font_key.empty()) {
+                t->font(font_key.c_str());
             }
             t->size(static_cast<float>(txt->size_px));
-            t->text(txt->content.c_str());
+            if (txt->italic > 0.0) {
+                t->italic(static_cast<float>(std::clamp(txt->italic, 0.0, 0.5)));
+            }
+            if (apply_layout) {
+                t->spacing(static_cast<float>(std::max(0.0, txt->letter_spacing)),
+                           static_cast<float>(std::max(0.0, txt->line_height)));
+                if (txt->max_width > 0.0 || txt->max_height > 0.0) {
+                    t->layout(static_cast<float>(std::max(0.0, txt->max_width)),
+                              static_cast<float>(std::max(0.0, txt->max_height)));
+                }
+                t->wrap(to_tvg_text_wrap(txt->wrap));
+                t->align(to_tvg_text_align_x(txt->text_align), 0.0f);
+            }
+            t->text(utf8);
+            return t;
+        };
+
+        auto style_text_paint = [&](tvg::Text* t, bool as_white_mask) {
+            if (as_white_mask) {
+                t->fill(255, 255, 255);
+                return;
+            }
+            if (txt->fill.has_value()) {
+                if (const auto* c = txt->fill->as_solid()) {
+                    t->fill(c->r, c->g, c->b);
+                } else if (tvg::Fill* gf = build_tvg_fill(*txt->fill)) {
+                    t->fill(gf);
+                }
+            } else {
+                t->fill(0, 0, 0);
+            }
+            if (txt->stroke.has_value() && txt->stroke->width > 0.0) {
+                if (const auto* sc = txt->stroke->color.as_solid()) {
+                    t->outline(static_cast<float>(txt->stroke->width), sc->r, sc->g, sc->b);
+                }
+            }
+        };
+
+        auto build_text_body = [&](bool as_white_mask) -> tvg::Paint* {
+            if (txt->on_path) {
+                if (txt->placed_glyphs.empty()) return nullptr;
+                auto* path_scene = tvg::Scene::gen();
+                if (!path_scene) return nullptr;
+                for (const auto& g : txt->placed_glyphs) {
+                    auto* gt = make_text(g.utf8.c_str(), /*apply_layout=*/false);
+                    if (!gt) continue;
+                    style_text_paint(gt, as_white_mask);
+                    eval::Matrix3x3 gm = eval::Matrix3x3::multiply(
+                        eval::Matrix3x3::translate(g.x, g.y),
+                        eval::Matrix3x3::multiply(
+                            eval::Matrix3x3::rotate_deg(g.angle_deg),
+                            eval::Matrix3x3::translate(-g.advance * 0.5, -g.ascent)));
+                    gt->transform(to_tvg_matrix(gm));
+                    if (path_scene->add(gt) != tvg::Result::Success) {
+                        tvg::Paint::rel(gt);
+                    }
+                }
+                return path_scene;
+            }
+            auto* t = make_text(txt->content.c_str(), /*apply_layout=*/true);
+            if (!t) return nullptr;
+            style_text_paint(t, as_white_mask);
             return t;
         };
 
         if (txt->fill.has_value() &&
             (txt->fill->is_raster_gradient() || txt->fill->is_image_fill())) {
-            auto* mask_txt = make_text();
-            if (!mask_txt) return nullptr;
-            mask_txt->fill(255, 255, 255);
+            tvg::Paint* mask_body = build_text_body(/*as_white_mask=*/true);
+            if (!mask_body) return nullptr;
             tvg::Picture* pic = nullptr;
             if (txt->fill->is_image_fill()) {
                 const auto& imgf = std::get<eval::EvaluatedImageFill>(txt->fill->value);
@@ -644,41 +725,30 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
                                                     matrix_max_scale(node.world_transform));
             }
             if (!pic) {
-                tvg::Paint::rel(mask_txt);
+                tvg::Paint::rel(mask_body);
                 return nullptr;
             }
             auto* fill_scene = tvg::Scene::gen();
             if (!fill_scene) {
                 tvg::Paint::rel(pic);
-                tvg::Paint::rel(mask_txt);
+                tvg::Paint::rel(mask_body);
                 return nullptr;
             }
             if (fill_scene->add(pic) != tvg::Result::Success) {
                 tvg::Paint::rel(pic);
             }
-            if (fill_scene->mask(mask_txt, tvg::MaskMethod::Alpha) != tvg::Result::Success) {
-                tvg::Paint::rel(mask_txt);
+            if (fill_scene->mask(mask_body, tvg::MaskMethod::Alpha) != tvg::Result::Success) {
+                tvg::Paint::rel(mask_body);
             }
             paint = fill_scene;
+            needs_transform_wrapper = true;
         } else {
-            auto* t = make_text();
-            if (!t) return nullptr;
             if (txt->fill.has_value()) {
                 if (const auto* c = txt->fill->as_solid()) {
-                    t->fill(c->r, c->g, c->b);
                     effective_opacity *= (static_cast<double>(c->a) / 255.0);
-                } else if (tvg::Fill* gf = build_tvg_fill(*txt->fill)) {
-                    t->fill(gf);
-                }
-            } else {
-                t->fill(0, 0, 0);
-            }
-            if (txt->stroke.has_value() && txt->stroke->width > 0.0) {
-                if (const auto* sc = txt->stroke->color.as_solid()) {
-                    t->outline(static_cast<float>(txt->stroke->width), sc->r, sc->g, sc->b);
                 }
             }
-            paint = t;
+            paint = build_text_body(/*as_white_mask=*/false);
         }
     } else if (const auto* img = std::get_if<eval::EvaluatedImage>(&node.payload)) {
         const eval::WorldBounds box{0.0, 0.0, img->width, img->height};

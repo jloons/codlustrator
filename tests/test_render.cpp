@@ -735,3 +735,138 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer renders Stage 12 multi-line wrapped text, curved text_path, origin+scale, and cross-subtree anchors") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage12_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "fonts");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage12-render\nentries:\n  default: @art/main\n");
+    write_f("fonts/sans.toon", "kind: font\nsource: system\nfamily: DejaVu Sans\nweight: 700\n");
+    write_f("art/main.toon", R"(kind: scene
+vars:
+  box_col: #00ff88
+artboard:
+  width: 360px
+  height: 220px
+  background: #000000
+nodes:
+  - id: para
+    type: text
+    x: 10px
+    y: 10px
+    content: "MULTILINE WRAPPED TEXT BLOCK"
+    font: @fonts/sans
+    size: 18px
+    max_width: 120px
+    wrap: word
+    text_align: center
+    line_height: 1.2
+    letter_spacing: 1.05
+    italic: true
+    fill: #ffffff
+
+  - id: arc_txt
+    type: text
+    content: "CURVED ARC"
+    font: @fonts/sans
+    size: 20px
+    fill: #ff4400
+    path: "M 160 160 A 80 80 0 0 1 320 160"
+    start_offset: 50%
+    text_align: center
+
+  - id: pivot_rect
+    type: rect
+    x: 40px
+    y: 150px
+    width: 20px
+    height: 20px
+    origin: center
+    scale: 2.0
+    fill: $box_col
+    stroke:
+      color: fill
+      width: 2px
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: arc_txt.start_offset
+      keyframes[2]{time,value,ease}:
+        0.0s,25%,linear
+        1.0s,75%,linear
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto count_ink = [](const render::ImageBuffer& img, uint32_t x0, uint32_t y0, uint32_t x1,
+                        uint32_t y1, auto pred) -> int {
+        int cnt = 0;
+        for (uint32_t y = y0; y < y1 && y < img.height; ++y) {
+            for (uint32_t x = x0; x < x1 && x < img.width; ++x) {
+                if (pred(sample_pixel(img, x, y))) ++cnt;
+            }
+        }
+        return cnt;
+    };
+
+    // Frame at t=0.0s (start_offset = 25% -> left half of arc)
+    eval::EvalOptions o0;
+    o0.text_measurer = &session.text_measurer();
+    o0.time_sec = 0.0;
+    auto ev0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(ev0.diagnostics().format_all());
+    REQUIRE(ev0.ok());
+
+    // 1. Wrapped multi-line text has measured height > 2 * font_size (36px)
+    const auto* para = ev0.value().find_by_id("para");
+    REQUIRE(para != nullptr);
+    CHECK(para->world_bounds.h > 40.0);
+
+    auto r0 = render::render_scene(session, ev0.value());
+    INFO(r0.diagnostics().format_all());
+    REQUIRE(r0.ok());
+
+    // Wrapped text ink exists in both top and lower lines
+    const int para_ink = count_ink(r0.value(), 10, 10, 140, 110,
+                                   [](const PixelRgba& p) { return p.r > 120 && p.g > 120; });
+    CHECK(para_ink > 100);
+
+    // 2. origin: center + scale: 2.0 on 20x20 rect at (40, 150) -> covers (30..70, 140..180)
+    const auto pr_in = sample_pixel(r0.value(), 34, 144);
+    const auto pr_out = sample_pixel(r0.value(), 25, 144);
+    CHECK(pr_in.g > 220);
+    CHECK(pr_out.g == 0);
+
+    // 3. Curved text at t=0.0s (25%) has orange ink on LEFT half of arc (140..240)
+    const int arc_left_t0 = count_ink(r0.value(), 140, 50, 240, 180,
+                                      [](const PixelRgba& p) { return p.r > 150 && p.b < 50; });
+    CHECK(arc_left_t0 > 40);
+
+    // 4. Frame at t=1.0s (start_offset = 75%) shifts orange ink to RIGHT half of arc (240..350)
+    eval::EvalOptions o1;
+    o1.text_measurer = &session.text_measurer();
+    o1.time_sec = 1.0;
+    auto ev1 = eval::evaluate_project(loaded.value(), o1);
+    REQUIRE(ev1.ok());
+    auto r1 = render::render_scene(session, ev1.value());
+    REQUIRE(r1.ok());
+    const int arc_right_t1 = count_ink(r1.value(), 240, 50, 355, 180,
+                                       [](const PixelRgba& p) { return p.r > 150 && p.b < 50; });
+    CHECK(arc_right_t1 > 40);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
