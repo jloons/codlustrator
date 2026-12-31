@@ -16,6 +16,7 @@ struct PathsIR {
     std::string palettes = "palettes";
     std::string styles = "styles";
     std::string fonts = "fonts";
+    std::string renders = "renders";
 };
 
 struct DefaultsIR {

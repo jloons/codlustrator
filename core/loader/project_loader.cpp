@@ -198,6 +198,9 @@ private:
                 if (const auto* v = paths->get("fonts"); v && v->is_string()) {
                     manifest.paths.fonts = v->as_string();
                 }
+                if (const auto* v = paths->get("renders"); v && v->is_string()) {
+                    manifest.paths.renders = v->as_string();
+                }
             }
         }
 

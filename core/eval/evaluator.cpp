@@ -286,11 +286,18 @@ public:
             options_.dpi_override.has_value() ? *options_.dpi_override : root_project_.manifest.defaults.dpi;
         dpi_ = dpi;
 
-        // 2. Resolve entry graphic.
+        // 2. Resolve entry graphic (supports short names from manifest.entries, @art/..., or canonical IDs).
         std::string entry_ref = options_.entry;
         if (entry_ref.empty()) {
             for (const auto& e : root_project_.manifest.entries) {
                 if (e.key == "default") {
+                    entry_ref = e.value;
+                    break;
+                }
+            }
+        } else if (!entry_ref.starts_with("@") && !entry_ref.starts_with(".")) {
+            for (const auto& e : root_project_.manifest.entries) {
+                if (e.key == entry_ref) {
                     entry_ref = e.value;
                     break;
                 }
