@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build & Test (Debian Trixie + Clang)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            clang \
+            scons \
+            python3 \
+            git \
+            ca-certificates \
+            fonts-dejavu-core
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate installer script syntax
+        run: bash -n scripts/install.sh
+
+      - name: Build and test (debug + ASan/UBSan)
+        run: |
+          scons -j"$(nproc)"
+          scons test -j"$(nproc)"
+
+      - name: Build and test (release -O3)
+        run: |
+          scons mode=release -j"$(nproc)"
+          scons mode=release test -j"$(nproc)"
+
+      - name: Verify ThorVG header isolation
+        run: |
+          ! grep -rn "thorvg\.h\|tvgGifEncoder\.h" core/ir core/loader core/eval core/inspect libs cli tests
+
+  container-check:
+    name: Containerfile Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Containerfile (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Containerfile
+          push: false
+          load: true
+          tags: codlustrator:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test container image
+        run: |
+          docker run --rm codlustrator:ci --version
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" codlustrator:ci check --project examples/rig --strict
