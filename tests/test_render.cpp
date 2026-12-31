@@ -198,3 +198,192 @@ TEST_CASE("Full Flyer fixture renders to valid PNG atomically and reflects palet
     CHECK(warm_bg.g == 0xf5);
     CHECK(warm_bg.b == 0xeb);
 }
+
+TEST_CASE("Renderer rasterizes linear, radial, conic, freeform, and mesh gradients accurately") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage10_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::filesystem::create_directories((tmp_dir / rel).parent_path());
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: grad-render\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+  background: #000000
+nodes:
+  - id: lin_box
+    type: rect
+    x: 0px
+    y: 0px
+    width: 100px
+    height: 100px
+    fill:
+      type: linear
+      angle: 0deg
+      stops[2]{offset,color}:
+        0%,#ff0000
+        100%,#0000ff
+
+  - id: rad_box
+    type: rect
+    x: 100px
+    y: 0px
+    width: 100px
+    height: 100px
+    fill:
+      type: radial
+      center: [50%, 50%]
+      r: 50%
+      stops[2]{offset,color}:
+        0%,#00ff00
+        100%,#0000ff
+
+  - id: conic_box
+    type: rect
+    x: 200px
+    y: 0px
+    width: 100px
+    height: 100px
+    fill:
+      type: conic
+      center: [50%, 50%]
+      angle: 0deg
+      stops[3]{offset,color}:
+        0%,#ff0000
+        50%,#00ff00
+        100%,#0000ff
+
+  - id: ff_circle
+    type: circle
+    x: 0px
+    y: 100px
+    r: 50px
+    fill:
+      type: freeform
+      points[2]{x,y,color}:
+        20%,50%,#ff0000
+        80%,50%,#0000ff
+    stroke:
+      color: #ffffff
+      width: 4px
+
+  - id: mesh_box
+    type: rect
+    x: 100px
+    y: 100px
+    width: 100px
+    height: 100px
+    rx: 12px
+    fill:
+      type: mesh
+      rows: 2
+      cols: 2
+      interpolation: smooth
+      points[4]{x,y,color}:
+        0%,0%,#ff0000
+        100%,0%,#00ff00
+        0%,100%,#0000ff
+        100%,100%,#ffff00
+    stroke:
+      color:
+        type: linear
+        angle: 0deg
+        stops[2]{offset,color}:
+          0%,#ff00ff
+          100%,#00ffff
+      width: 4px
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto evaluated = eval::evaluate_project(loaded.value());
+    INFO(evaluated.diagnostics().format_all());
+    REQUIRE(evaluated.ok());
+
+    auto rendered = render::render_scene(session, evaluated.value());
+    INFO(rendered.diagnostics().format_all());
+    REQUIRE(rendered.ok());
+    const auto& img = rendered.value();
+    REQUIRE(img.width == 300);
+    REQUIRE(img.height == 200);
+
+    // 1. Linear: left edge red, right edge blue, middle blended
+    const auto lin_l = sample_pixel(img, 5, 50);
+    const auto lin_m = sample_pixel(img, 50, 50);
+    const auto lin_r = sample_pixel(img, 95, 50);
+    CHECK(lin_l.r > 220);
+    CHECK(lin_l.b < 35);
+    CHECK(lin_r.b > 220);
+    CHECK(lin_r.r < 35);
+    CHECK(lin_m.r > 100);
+    CHECK(lin_m.b > 100);
+
+    // 2. Radial: center green, corner blue
+    const auto rad_c = sample_pixel(img, 150, 50);
+    const auto rad_e = sample_pixel(img, 102, 2);
+    CHECK(rad_c.g > 220);
+    CHECK(rad_e.b > 220);
+
+    // 3. Conic: 3 o'clock (right of center) near red, 9 o'clock (left of center) near green
+    const auto con_r = sample_pixel(img, 285, 52);
+    const auto con_l = sample_pixel(img, 215, 50);
+    CHECK(con_r.r > 180);
+    CHECK(con_l.g > 180);
+
+    // 4. Freeform clipped to circle with white stroke:
+    // Corner outside circle (2, 102) remains black background
+    const auto ff_out = sample_pixel(img, 2, 102);
+    CHECK(ff_out.r == 0);
+    CHECK(ff_out.g == 0);
+    CHECK(ff_out.b == 0);
+    // Left inside circle near red node, right inside circle near blue node
+    const auto ff_l = sample_pixel(img, 20, 150);
+    const auto ff_r = sample_pixel(img, 80, 150);
+    CHECK(ff_l.r > 200);
+    CHECK(ff_l.b < 60);
+    CHECK(ff_r.b > 200);
+    CHECK(ff_r.r < 60);
+    // Top stroke pixel (50, 100) is bright white
+    const auto ff_stroke = sample_pixel(img, 50, 101);
+    CHECK(ff_stroke.r > 200);
+    CHECK(ff_stroke.g > 200);
+    CHECK(ff_stroke.b > 200);
+
+    // 5. Mesh 2x2 clipped to rounded rect:
+    // Top-left inside near red, top-right near green, bottom-left near blue, bottom-right near yellow
+    const auto m_tl = sample_pixel(img, 112, 112);
+    const auto m_tr = sample_pixel(img, 188, 112);
+    const auto m_bl = sample_pixel(img, 112, 188);
+    const auto m_br = sample_pixel(img, 188, 188);
+    CHECK(m_tl.r > 180);
+    CHECK(m_tr.g > 180);
+    CHECK(m_bl.b > 180);
+    CHECK(m_br.r > 180);
+    CHECK(m_br.g > 180);
+    // Rounded corner outside clip (101, 101) stays black background
+    const auto m_out = sample_pixel(img, 101, 101);
+    CHECK(m_out.r < 30);
+
+    // 6. Scale 2.0 renders cleanly without leaks or crashes
+    render::RenderOptions opts2;
+    opts2.scale = 2.0;
+    auto scaled = render::render_scene(session, evaluated.value(), opts2);
+    REQUIRE(scaled.ok());
+    CHECK(scaled.value().width == 600);
+    CHECK(scaled.value().height == 400);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
