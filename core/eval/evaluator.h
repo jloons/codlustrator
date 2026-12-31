@@ -5,6 +5,7 @@
 #include "eval/text_measurer.h"
 #include "ir/project.h"
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,6 +20,8 @@ struct EvalOptions {
     std::vector<std::pair<std::string, std::string>> param_overrides;
     double time_sec = 0.0;
     bool strict = false;
+    bool offline = false;
+    std::optional<std::filesystem::path> cache_dir_override;
     const ITextMeasurer* text_measurer = nullptr;
 };
 

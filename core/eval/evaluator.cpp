@@ -4,6 +4,8 @@
 #include "fonts/font_resolver.h"
 #include "loader/project_loader.h"
 #include "pkg/import_resolver.h"
+#include "pkg/lockfile.h"
+#include "pkg/package_manager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -278,9 +280,15 @@ public:
           measurer_(options.text_measurer ? options.text_measurer : &fallback_measurer_) {}
 
     Result<EvaluatedScene> run() {
-        // 1. Register root project and load local dependencies lazily.
+        // 1. Register root project, load codelustrator.lock, and load local/remote dependencies.
         projects_[""] = &root_project_;
-        load_local_deps(root_project_);
+        auto lock_res = pkg::load_lockfile(root_project_.root_dir / "codelustrator.lock");
+        if (lock_res.ok()) {
+            lockfile_ = lock_res.take_value();
+        } else {
+            diags_.append(lock_res.take_diagnostics());
+        }
+        load_deps(root_project_);
 
         const double dpi =
             options_.dpi_override.has_value() ? *options_.dpi_override : root_project_.manifest.defaults.dpi;
@@ -434,13 +442,18 @@ private:
         return out;
     }
 
-    void load_local_deps(const ir::ProjectIR& proj) {
+    void load_deps(const ir::ProjectIR& proj) {
         std::error_code ec;
         const std::string owner_key = fs::weakly_canonical(proj.root_dir, ec).string();
         loading_dirs_.insert(owner_key);
 
+        pkg::PackageOptions pkg_opts;
+        pkg_opts.offline = options_.offline;
+        pkg_opts.cache_dir = options_.cache_dir_override;
+
         for (const auto& dep : proj.manifest.deps) {
-            auto dir_res = pkg::resolve_local_dep_dir(proj.root_dir, dep.value, dep.span);
+            auto dir_res = pkg::resolve_dependency_dir(proj.root_dir, dep.key, dep.value, lockfile_,
+                                                       pkg_opts, dep.span);
             if (!dir_res.ok()) {
                 diags_.append(dir_res.take_diagnostics());
                 continue;
@@ -451,7 +464,16 @@ private:
                                  dep.span);
                 continue;
             }
-            if (owned_deps_.count(dep.key) == 0) {
+            if (auto it = owned_deps_.find(dep.key); it != owned_deps_.end()) {
+                const std::string existing_dir =
+                    fs::weakly_canonical(it->second->root_dir, ec).string();
+                const std::string new_dir = fs::weakly_canonical(dir_res.value(), ec).string();
+                if (existing_dir != new_dir) {
+                    diags_.add_error(
+                        "E325",
+                        "conflicting package resolution for alias '" + dep.key + "'", dep.span);
+                }
+            } else {
                 auto loaded = loader::load_project(dir_res.value());
                 diags_.append(loaded.take_diagnostics());
                 if (loaded.has_value()) {
@@ -459,7 +481,7 @@ private:
                     const ir::ProjectIR* raw = ptr.get();
                     owned_deps_[dep.key] = std::move(ptr);
                     projects_[dep.key] = raw;
-                    load_local_deps(*raw);
+                    load_deps(*raw);
                 }
             }
         }
@@ -1266,6 +1288,7 @@ private:
     FallbackTextMeasurer fallback_measurer_;
     const ITextMeasurer* measurer_ = nullptr;
     fonts::FontResolver font_resolver_;
+    pkg::Lockfile lockfile_;
 
     std::unordered_map<std::string, std::unique_ptr<ir::ProjectIR>> owned_deps_;
     std::unordered_map<std::string, const ir::ProjectIR*> projects_;
