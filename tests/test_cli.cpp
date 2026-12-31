@@ -59,46 +59,102 @@ struct TempDir {
 
 } // namespace
 
-TEST_CASE("CLI --version, --help, and usage errors return deterministic exit codes") {
+TEST_CASE("CLI --version, per-subcommand --help, guide, and usage errors") {
     std::string out, err;
     CHECK(invoke_cli({"--version"}, out, err) == 0);
     CHECK(out.find("codelustrator ") != std::string::npos);
 
     CHECK(invoke_cli({"--help"}, out, err) == 0);
-    CHECK(out.find("Commands:") != std::string::npos);
+    CHECK(out.find("guide") != std::string::npos);
+
+    CHECK(invoke_cli({"render", "--help"}, out, err) == 0);
+    CHECK(out.find("--all") != std::string::npos);
+    CHECK(out.find("paths.renders") != std::string::npos);
+
+    CHECK(invoke_cli({"init", "--help"}, out, err) == 0);
+    CHECK(out.find("--no-agent") != std::string::npos);
+
+    CHECK(invoke_cli({"guide"}, out, err) == 0);
+    CHECK(out.find("# codelustrator") != std::string::npos);
+    CHECK(out.find("TOON Syntax Rules") != std::string::npos);
+    // Frontmatter must be stripped from CLI `guide` output
+    CHECK(out.find("---\nname:") == std::string::npos);
 
     CHECK(invoke_cli({"unknown-cmd"}, out, err) == 2);
     CHECK(err.find("unknown command") != std::string::npos);
 
-    CHECK(invoke_cli({"render", "--project", (examples_dir() / "flyer").string()}, out, err) == 2);
-    CHECK(err.find("requires -o") != std::string::npos);
+    // --all cannot be combined with -o or an explicit entry
+    CHECK(invoke_cli({"render", "--all", "-o", "x.png"}, out, err) == 2);
+    CHECK(err.find("--all") != std::string::npos);
+    CHECK(invoke_cli({"render", "--all", "default"}, out, err) == 2);
 }
 
-TEST_CASE("CLI init scaffolds a valid starter project that checks and renders cleanly") {
+TEST_CASE("CLI init scaffolds starter project with renders/, .gitignore, AGENTS.md, and SKILL.md") {
     TempDir tmp("init_starter");
     const std::filesystem::path proj = tmp.path / "my-art";
     std::string out, err;
 
     REQUIRE(invoke_cli({"init", proj.string()}, out, err) == 0);
     CHECK(std::filesystem::exists(proj / "project.toon"));
+    CHECK(std::filesystem::exists(proj / ".gitignore"));
     CHECK(std::filesystem::exists(proj / "palettes" / "default.toon"));
     CHECK(std::filesystem::exists(proj / "art" / "main.toon"));
+    CHECK(std::filesystem::exists(proj / "AGENTS.md"));
+    CHECK(std::filesystem::exists(proj / ".agents" / "skills" / "codelustrator" / "SKILL.md"));
 
     // Refuses overwrite without --force
     CHECK(invoke_cli({"init", proj.string()}, out, err) == 2);
     CHECK(err.find("already exists") != std::string::npos);
 
-    // Overwrites cleanly with --force
-    CHECK(invoke_cli({"init", proj.string(), "--force"}, out, err) == 0);
+    // --no-agent skips AGENTS.md and SKILL.md
+    const std::filesystem::path plain_proj = tmp.path / "plain-art";
+    REQUIRE(invoke_cli({"init", plain_proj.string(), "--no-agent"}, out, err) == 0);
+    CHECK(std::filesystem::exists(plain_proj / "project.toon"));
+    CHECK(std::filesystem::exists(plain_proj / ".gitignore"));
+    CHECK_FALSE(std::filesystem::exists(plain_proj / "AGENTS.md"));
+    CHECK_FALSE(std::filesystem::exists(plain_proj / ".agents"));
 
-    // Starter project validates and renders cleanly under --strict (zero OS fonts used!)
+    // Starter project validates under --strict and renders without -o into renders/main.png!
     CHECK(invoke_cli({"check", "--project", proj.string(), "--strict"}, out, err) == 0);
     CHECK(out.find("ok: my-art") != std::string::npos);
 
-    const std::filesystem::path out_png = tmp.path / "starter.png";
-    CHECK(invoke_cli({"render", "--project", proj.string(), "-o", out_png.string()}, out, err) ==
-          0);
-    CHECK(has_png_signature(out_png));
+    REQUIRE(invoke_cli({"render", "--project", proj.string()}, out, err) == 0);
+    const std::filesystem::path default_png = proj / "renders" / "main.png";
+    CHECK(std::filesystem::exists(default_png));
+    CHECK(has_png_signature(default_png));
+}
+
+TEST_CASE("CLI render supports short entry names, custom paths.renders, and --all") {
+    TempDir tmp("multi_entry");
+    {
+        std::ofstream f(tmp.path / "project.toon");
+        f << "name: multi\n"
+          << "paths:\n"
+          << "  art: art\n"
+          << "  renders: custom_renders\n"
+          << "entries:\n"
+          << "  default: @art/a\n"
+          << "  poster: @art/b\n";
+    }
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream f(tmp.path / "art" / "a.toon");
+        f << "kind: scene\nartboard:\n  width: 64px\n  height: 64px\n  background: \"#ff0000\"\n";
+    }
+    {
+        std::ofstream f(tmp.path / "art" / "b.toon");
+        f << "kind: scene\nartboard:\n  width: 80px\n  height: 40px\n  background: \"#00ff00\"\n";
+    }
+
+    std::string out, err;
+    // Short entry name from `entries:`
+    REQUIRE(invoke_cli({"render", "poster", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(has_png_signature(tmp.path / "custom_renders" / "poster.png"));
+
+    // --all renders every entry declared in `entries:`
+    REQUIRE(invoke_cli({"render", "--all", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(has_png_signature(tmp.path / "custom_renders" / "default.png"));
+    CHECK(has_png_signature(tmp.path / "custom_renders" / "poster.png"));
 }
 
 TEST_CASE("CLI check, inspect, and render work end-to-end on examples/flyer") {
