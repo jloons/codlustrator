@@ -40,20 +40,20 @@ struct RectIR {
     LengthProp height;
     std::optional<LengthProp> rx;
     std::optional<LengthProp> ry;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 
 struct CircleIR {
     LengthProp r;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 
 struct EllipseIR {
     LengthProp rx;
     LengthProp ry;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 
@@ -73,13 +73,13 @@ struct PointExprIR {
 
 struct PolygonIR {
     std::vector<PointExprIR> points;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 
 struct PathIR {
     PathDataIR path;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 
@@ -87,7 +87,7 @@ struct TextIR {
     StringProp content;
     std::optional<std::string> font;
     std::optional<LengthProp> size;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
 

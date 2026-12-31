@@ -39,7 +39,7 @@ struct ParamDeclIR {
 struct ArtboardIR {
     LengthProp width;
     LengthProp height;
-    std::optional<ColorProp> background;
+    std::optional<PaintIR> background;
     SourceSpan span;
 };
 

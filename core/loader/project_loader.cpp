@@ -323,6 +323,246 @@ private:
         return manifest;
     }
 
+    ir::GradientSpread parse_gradient_spread(const toon::DocNode* node) {
+        if (!node) return ir::GradientSpread::Pad;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "gradient 'spread' must be 'pad', 'reflect', or 'repeat'",
+                             node->span);
+            return ir::GradientSpread::Pad;
+        }
+        const std::string& s = node->as_string();
+        if (s == "pad") return ir::GradientSpread::Pad;
+        if (s == "reflect") return ir::GradientSpread::Reflect;
+        if (s == "repeat") return ir::GradientSpread::Repeat;
+        diags_.add_error("E221", "unknown gradient spread '" + s +
+                                     "' (expected 'pad', 'reflect', or 'repeat')",
+                         node->span);
+        return ir::GradientSpread::Pad;
+    }
+
+    bool parse_vec2_length(const toon::DocNode& node, std::string_view label,
+                           std::optional<ir::LengthProp>& out_x,
+                           std::optional<ir::LengthProp>& out_y) {
+        if (!node.is_array() || node.as_array().size() != 2) {
+            diags_.add_error("E221",
+                             "gradient '" + std::string(label) +
+                                 "' must be a 2-element coordinate array [x, y]",
+                             node.span);
+            return false;
+        }
+        out_x = parse_length_prop(node.as_array()[0]);
+        out_y = parse_length_prop(node.as_array()[1]);
+        return true;
+    }
+
+    std::vector<ir::GradientStopIR> parse_gradient_stops(const toon::DocNode& grad_node) {
+        std::vector<ir::GradientStopIR> stops;
+        const auto* stops_node = grad_node.get("stops");
+        if (!stops_node || !stops_node->is_array() || stops_node->as_array().size() < 2) {
+            diags_.add_error("E221", "gradient requires 'stops' table/array with at least 2 stops",
+                             stops_node ? stops_node->span : grad_node.span);
+            return stops;
+        }
+        stops.reserve(stops_node->as_array().size());
+        for (const auto& row : stops_node->as_array()) {
+            ir::validate_object_keys(row, ir::gradient_stop_row_schema(), diags_);
+            const auto* off = row.get("offset");
+            const auto* col = row.get("color");
+            if (!off || !col) {
+                diags_.add_error("E221", "gradient stop row requires 'offset' and 'color'",
+                                 row.span);
+                continue;
+            }
+            stops.push_back(
+                ir::GradientStopIR{parse_number_prop(*off), parse_color_prop(*col), row.span});
+        }
+        return stops;
+    }
+
+    std::optional<ir::PaintIR> parse_paint_prop(const toon::DocNode& node,
+                                                bool allow_raster_gradients = true) {
+        if (!node.is_object()) {
+            return ir::PaintIR::solid(parse_color_prop(node));
+        }
+
+        const auto* type_node = node.get("type");
+        if (!type_node || !type_node->is_string()) {
+            diags_.add_error("E221", "gradient object requires string field 'type'", node.span);
+            return std::nullopt;
+        }
+        const std::string& type = type_node->as_string();
+
+        if (type == "linear") {
+            ir::validate_object_keys(node, ir::linear_gradient_schema(), diags_);
+            ir::LinearGradientIR g;
+            g.span = node.span;
+            const auto* angle = node.get("angle");
+            const auto* from = node.get("from");
+            const auto* to = node.get("to");
+            if (angle && (from || to)) {
+                diags_.add_error("E221",
+                                 "linear gradient cannot specify both 'angle' and 'from'/'to'",
+                                 node.span);
+            }
+            if ((from != nullptr) != (to != nullptr)) {
+                diags_.add_error("E221", "linear gradient must specify both 'from' and 'to'",
+                                 node.span);
+            }
+            if (angle) g.angle = parse_angle_prop(*angle);
+            if (from) parse_vec2_length(*from, "from", g.from_x, g.from_y);
+            if (to) parse_vec2_length(*to, "to", g.to_x, g.to_y);
+            g.spread = parse_gradient_spread(node.get("spread"));
+            g.stops = parse_gradient_stops(node);
+            return ir::PaintIR{std::move(g), node.span};
+        }
+
+        if (type == "radial") {
+            ir::validate_object_keys(node, ir::radial_gradient_schema(), diags_);
+            ir::RadialGradientIR g;
+            g.span = node.span;
+            if (const auto* center = node.get("center")) {
+                parse_vec2_length(*center, "center", g.cx, g.cy);
+            }
+            if (const auto* r = node.get("r")) g.r = parse_length_prop(*r);
+            if (const auto* focal = node.get("focal")) {
+                parse_vec2_length(*focal, "focal", g.fx, g.fy);
+            }
+            if (const auto* fr = node.get("fr")) g.fr = parse_length_prop(*fr);
+            g.spread = parse_gradient_spread(node.get("spread"));
+            g.stops = parse_gradient_stops(node);
+            return ir::PaintIR{std::move(g), node.span};
+        }
+
+        if (type == "conic") {
+            ir::validate_object_keys(node, ir::conic_gradient_schema(), diags_);
+            ir::ConicGradientIR g;
+            g.span = node.span;
+            if (const auto* center = node.get("center")) {
+                parse_vec2_length(*center, "center", g.cx, g.cy);
+            }
+            if (const auto* angle = node.get("angle")) g.angle = parse_angle_prop(*angle);
+            g.stops = parse_gradient_stops(node);
+            return ir::PaintIR{std::move(g), node.span};
+        }
+
+        if (type == "freeform") {
+            if (!allow_raster_gradients) {
+                diags_.add_error("E221",
+                                 "freeform gradient is not supported on 'stroke.color' (use "
+                                 "'linear', 'radial', or 'conic')",
+                                 type_node->span);
+                return std::nullopt;
+            }
+            ir::validate_object_keys(node, ir::freeform_gradient_schema(), diags_);
+            ir::FreeformGradientIR g;
+            g.span = node.span;
+            if (const auto* p = node.get("power")) g.power = parse_number_prop(*p);
+            if (const auto* bg = node.get("background")) g.background = parse_color_prop(*bg);
+            const auto* pts = node.get("points");
+            if (!pts || !pts->is_array() || pts->as_array().size() < 2) {
+                diags_.add_error("E221",
+                                 "freeform gradient requires 'points' table with at least 2 points",
+                                 pts ? pts->span : node.span);
+            } else {
+                g.points.reserve(pts->as_array().size());
+                for (const auto& row : pts->as_array()) {
+                    ir::validate_object_keys(row, ir::freeform_point_row_schema(), diags_);
+                    const auto* px = row.get("x");
+                    const auto* py = row.get("y");
+                    const auto* col = row.get("color");
+                    if (!px || !py || !col) {
+                        diags_.add_error("E221",
+                                         "freeform point row requires 'x', 'y', and 'color'",
+                                         row.span);
+                        continue;
+                    }
+                    ir::FreeformPointIR fp{parse_length_prop(*px), parse_length_prop(*py),
+                                           parse_color_prop(*col), std::nullopt, std::nullopt,
+                                           row.span};
+                    if (const auto* w = row.get("weight")) fp.weight = parse_number_prop(*w);
+                    if (const auto* rad = row.get("radius")) fp.radius = parse_length_prop(*rad);
+                    g.points.push_back(std::move(fp));
+                }
+            }
+            return ir::PaintIR{std::move(g), node.span};
+        }
+
+        if (type == "mesh") {
+            if (!allow_raster_gradients) {
+                diags_.add_error("E221",
+                                 "mesh gradient is not supported on 'stroke.color' (use 'linear', "
+                                 "'radial', or 'conic')",
+                                 type_node->span);
+                return std::nullopt;
+            }
+            ir::validate_object_keys(node, ir::mesh_gradient_schema(), diags_);
+            ir::MeshGradientIR g;
+            g.span = node.span;
+            const auto* rows_node = node.get("rows");
+            const auto* cols_node = node.get("cols");
+            if (!rows_node || !rows_node->is_int() || rows_node->as_int() < 2) {
+                diags_.add_error("E221", "mesh gradient requires integer 'rows' >= 2",
+                                 rows_node ? rows_node->span : node.span);
+            } else {
+                g.rows = static_cast<uint32_t>(rows_node->as_int());
+            }
+            if (!cols_node || !cols_node->is_int() || cols_node->as_int() < 2) {
+                diags_.add_error("E221", "mesh gradient requires integer 'cols' >= 2",
+                                 cols_node ? cols_node->span : node.span);
+            } else {
+                g.cols = static_cast<uint32_t>(cols_node->as_int());
+            }
+            if (const auto* interp = node.get("interpolation")) {
+                if (!interp->is_string() ||
+                    (interp->as_string() != "smooth" && interp->as_string() != "linear")) {
+                    diags_.add_error("E221",
+                                     "mesh 'interpolation' must be 'smooth' or 'linear'",
+                                     interp->span);
+                } else {
+                    g.interpolation = (interp->as_string() == "linear")
+                                          ? ir::MeshInterpolation::Linear
+                                          : ir::MeshInterpolation::Smooth;
+                }
+            }
+            const auto* pts = node.get("points");
+            const size_t expected = static_cast<size_t>(g.rows) * static_cast<size_t>(g.cols);
+            if (!pts || !pts->is_array()) {
+                diags_.add_error("E221", "mesh gradient requires 'points' table",
+                                 pts ? pts->span : node.span);
+            } else {
+                if (expected >= 4 && pts->as_array().size() != expected) {
+                    diags_.add_error("E221",
+                                     "mesh gradient expects rows * cols (" +
+                                         std::to_string(expected) + ") points, found " +
+                                         std::to_string(pts->as_array().size()),
+                                     pts->span);
+                }
+                g.points.reserve(pts->as_array().size());
+                for (const auto& row : pts->as_array()) {
+                    ir::validate_object_keys(row, ir::mesh_point_row_schema(), diags_);
+                    const auto* px = row.get("x");
+                    const auto* py = row.get("y");
+                    const auto* col = row.get("color");
+                    if (!px || !py || !col) {
+                        diags_.add_error("E221", "mesh point row requires 'x', 'y', and 'color'",
+                                         row.span);
+                        continue;
+                    }
+                    g.points.push_back(ir::MeshPointIR{
+                        parse_length_prop(*px), parse_length_prop(*py), parse_color_prop(*col),
+                        row.span});
+                }
+            }
+            return ir::PaintIR{std::move(g), node.span};
+        }
+
+        diags_.add_error("E221",
+                         "unknown gradient type '" + type +
+                             "' (expected 'linear', 'radial', 'conic', 'freeform', or 'mesh')",
+                         type_node->span);
+        return std::nullopt;
+    }
+
     ir::StrokeIR parse_stroke(const toon::DocNode& node) {
         ir::StrokeIR stroke;
         stroke.span = node.span;
@@ -332,7 +572,7 @@ private:
         }
         ir::validate_object_keys(node, ir::stroke_schema(), diags_);
         if (const auto* c = node.get("color")) {
-            stroke.color = parse_color_prop(*c);
+            stroke.color = parse_paint_prop(*c, /*allow_raster_gradients=*/false);
         }
         if (const auto* w = node.get("width")) {
             stroke.width = parse_length_prop(*w);
@@ -414,7 +654,7 @@ private:
         style.span = obj.span;
         ir::validate_object_keys(obj, schema, diags_);
         if (const auto* fill = obj.get("fill")) {
-            style.fill = parse_color_prop(*fill);
+            style.fill = parse_paint_prop(*fill, true);
         }
 
         const auto* nested_stroke = obj.get("stroke");
@@ -433,7 +673,7 @@ private:
         } else if (has_flat_stroke) {
             ir::StrokeIR st;
             st.span = obj.span;
-            if (flat_color) st.color = parse_color_prop(*flat_color);
+            if (flat_color) st.color = parse_paint_prop(*flat_color, false);
             if (flat_width) st.width = parse_length_prop(*flat_width);
             if (flat_cap && flat_cap->is_string()) st.cap = flat_cap->as_string();
             if (flat_join && flat_join->is_string()) st.join = flat_join->as_string();
@@ -860,7 +1100,7 @@ private:
             r.height = parse_length_prop(*h);
             if (const auto* rx = obj.get("rx")) r.rx = parse_length_prop(*rx);
             if (const auto* ry = obj.get("ry")) r.ry = parse_length_prop(*ry);
-            if (const auto* fill = obj.get("fill")) r.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) r.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) r.stroke = parse_stroke(*stroke);
             node.payload = std::move(r);
         } else if (type == "circle") {
@@ -871,7 +1111,7 @@ private:
             }
             ir::CircleIR c;
             c.r = parse_length_prop(*r);
-            if (const auto* fill = obj.get("fill")) c.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) c.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) c.stroke = parse_stroke(*stroke);
             node.payload = std::move(c);
         } else if (type == "ellipse") {
@@ -884,7 +1124,7 @@ private:
             ir::EllipseIR e;
             e.rx = parse_length_prop(*rx);
             e.ry = parse_length_prop(*ry);
-            if (const auto* fill = obj.get("fill")) e.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) e.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) e.stroke = parse_stroke(*stroke);
             node.payload = std::move(e);
         } else if (type == "line") {
@@ -923,7 +1163,7 @@ private:
                     diags_.add_error("E211", "polygon point must be [x, y] or {x, y}", pt.span);
                 }
             }
-            if (const auto* fill = obj.get("fill")) p.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) p.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) p.stroke = parse_stroke(*stroke);
             node.payload = std::move(p);
         } else if (type == "path") {
@@ -932,7 +1172,7 @@ private:
                 return std::nullopt;
             }
             ir::PathIR p{std::move(*pdata), std::nullopt, std::nullopt};
-            if (const auto* fill = obj.get("fill")) p.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) p.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) p.stroke = parse_stroke(*stroke);
             node.payload = std::move(p);
         } else if (type == "text") {
@@ -947,7 +1187,7 @@ private:
                 t.font = font->as_string();
             }
             if (const auto* size = obj.get("size")) t.size = parse_length_prop(*size);
-            if (const auto* fill = obj.get("fill")) t.fill = parse_color_prop(*fill);
+            if (const auto* fill = obj.get("fill")) t.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) t.stroke = parse_stroke(*stroke);
             node.payload = std::move(t);
         } else if (type == "image") {
@@ -1218,7 +1458,7 @@ private:
                     a.width = parse_length_prop(*w);
                     a.height = parse_length_prop(*h);
                     if (const auto* bg = ab->get("background")) {
-                        a.background = parse_color_prop(*bg);
+                        a.background = parse_paint_prop(*bg, true);
                     }
                     a.span = ab->span;
                     graphic.artboard = std::move(a);

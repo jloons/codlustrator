@@ -278,3 +278,151 @@ stroke.width: 2px
     CHECK_FALSE(bad_res.ok());
     CHECK(bad_res.diagnostics().format_all().find("E203") != std::string::npos);
 }
+
+TEST_CASE("ProjectLoader parses linear, radial, conic, freeform, and mesh gradients and rejects invalid E221 schemas") {
+    TempDir tmp("valid_gradients");
+    tmp.write_file("project.toon", "name: grad-demo\n");
+    tmp.write_file("styles/grad_style.toon", R"(kind: style
+fill:
+  type: linear
+  angle: 135deg
+  spread: reflect
+  stops[3]{offset,color}:
+    0%,#ff0000
+    50%,#00ff00
+    100%,#0000ff
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+  background:
+    type: linear
+    from: [0%, 0%]
+    to: [100%, 100%]
+    stops[2]{offset,color}:
+      0%,#101426
+      100%,#1d2440
+nodes:
+  - id: r_rad
+    type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: radial
+      center: [50%, 50%]
+      r: 60%
+      focal: [35%, 35%]
+      fr: 5px
+      spread: pad
+      stops[2]{offset,color}:
+        0%,#ffffff
+        100%,#000000
+    stroke:
+      width: 3px
+      color:
+        type: conic
+        center: [50%, 50%]
+        angle: 45deg
+        stops[2]{offset,color}:
+          0%,#ff0088
+          100%,#00ddff
+  - id: r_ff
+    type: circle
+    r: 50px
+    fill:
+      type: freeform
+      power: 2.5
+      background: #101010
+      points[3]{x,y,color,weight,radius}:
+        20%,20%,#ff0000,1.0,40px
+        80%,30%,#00ff00,1.2,40px
+        50%,85%,#0000ff,0.9,40px
+  - id: r_mesh
+    type: rect
+    width: 120px
+    height: 120px
+    fill:
+      type: mesh
+      rows: 2
+      cols: 2
+      interpolation: smooth
+      points[4]{x,y,color}:
+        0%,0%,#ff0000
+        100%,0%,#00ff00
+        0%,100%,#0000ff
+        100%,100%,#ffff00
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* st = res.value().find_style("grad_style");
+    REQUIRE(st != nullptr);
+    REQUIRE(st->fill.has_value());
+    REQUIRE(std::holds_alternative<ir::LinearGradientIR>(st->fill->value));
+
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->artboard.has_value());
+    REQUIRE(g->artboard->background.has_value());
+    CHECK(std::holds_alternative<ir::LinearGradientIR>(g->artboard->background->value));
+    REQUIRE(g->nodes.size() == 3);
+    CHECK(std::holds_alternative<ir::RadialGradientIR>(
+        std::get<ir::RectIR>(g->nodes[0].payload).fill->value));
+    CHECK(std::holds_alternative<ir::ConicGradientIR>(
+        std::get<ir::RectIR>(g->nodes[0].payload).stroke->color->value));
+    CHECK(std::holds_alternative<ir::FreeformGradientIR>(
+        std::get<ir::CircleIR>(g->nodes[1].payload).fill->value));
+    CHECK(std::holds_alternative<ir::MeshGradientIR>(
+        std::get<ir::RectIR>(g->nodes[2].payload).fill->value));
+
+    // Invalid gradient schemas must emit E221 / E220.
+    TempDir bad("invalid_gradients");
+    bad.write_file("project.toon", "name: bad-grad\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: n1
+    type: rect
+    width: 50px
+    height: 50px
+    fill:
+      type: linear
+      angle: 45deg
+      from: [0%, 0%]
+      to: [100%, 100%]
+      stops[1]{offset,color}:
+        0%,#ff0000
+  - id: n2
+    type: rect
+    width: 50px
+    height: 50px
+    fill:
+      type: mesh
+      rows: 2
+      cols: 2
+      points[3]{x,y,color}:
+        0%,0%,#ff0000
+        100%,0%,#00ff00
+        0%,100%,#0000ff
+    stroke:
+      width: 2px
+      color:
+        type: freeform
+        points[2]{x,y,color}:
+          0%,0%,#ff0000
+          100%,100%,#0000ff
+)");
+    auto bad_res = loader::load_project(bad.path);
+    CHECK_FALSE(bad_res.ok());
+    const std::string msg = bad_res.diagnostics().format_all();
+    CHECK(msg.find("E221") != std::string::npos);
+    CHECK(msg.find("cannot specify both 'angle' and 'from'/'to'") != std::string::npos);
+    CHECK(msg.find("at least 2 stops") != std::string::npos);
+    CHECK(msg.find("rows * cols (4)") != std::string::npos);
+    CHECK(msg.find("freeform gradient is not supported on 'stroke.color'") != std::string::npos);
+}

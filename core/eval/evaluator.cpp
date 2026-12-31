@@ -430,9 +430,9 @@ public:
             root_scope.ref_w = scene.artboard_w;
             root_scope.ref_h = scene.artboard_h;
 
-            if (ab.background.has_value()) {
+            if (ab.background.has_value() && ab.background->is_solid()) {
                 auto bg_ctx = make_expr_ctx(root_scope, expr::Axis::Horizontal, true);
-                if (auto bg = eval_color_prop(*ab.background, bg_ctx)) {
+                if (auto bg = eval_color_prop(*ab.background->as_solid(), bg_ctx)) {
                     scene.background = *bg;
                 }
             }
@@ -1031,18 +1031,18 @@ private:
         };
     }
 
-    std::optional<EvaluatedColor> resolve_fill(const std::optional<ir::ColorProp>& node_fill,
+    std::optional<EvaluatedColor> resolve_fill(const std::optional<ir::PaintIR>& node_fill,
                                                const ir::StyleIR* base_style,
                                                const ScopeFrame& scope, std::string_view node_id,
                                                const expr::ExprContext& hctx) {
         if (const auto* tr = find_track(scope, node_id, "fill")) {
             return eval_track_color(*tr, scope.sampled_time_sec, hctx);
         }
-        if (node_fill) {
-            return eval_color_prop(*node_fill, hctx);
+        if (node_fill && node_fill->is_solid()) {
+            return eval_color_prop(*node_fill->as_solid(), hctx);
         }
-        if (base_style && base_style->fill) {
-            return eval_color_prop(*base_style->fill, hctx);
+        if (base_style && base_style->fill && base_style->fill->is_solid()) {
+            return eval_color_prop(*base_style->fill->as_solid(), hctx);
         }
         return std::nullopt;
     }
@@ -1065,10 +1065,10 @@ private:
 
         if (tr_color) {
             if (auto c = eval_track_color(*tr_color, scope.sampled_time_sec, hctx)) out.color = *c;
-        } else if (node_stroke && node_stroke->color) {
-            if (auto c = eval_color_prop(*node_stroke->color, hctx)) out.color = *c;
-        } else if (style_stroke && style_stroke->color) {
-            if (auto c = eval_color_prop(*style_stroke->color, hctx)) out.color = *c;
+        } else if (node_stroke && node_stroke->color && node_stroke->color->is_solid()) {
+            if (auto c = eval_color_prop(*node_stroke->color->as_solid(), hctx)) out.color = *c;
+        } else if (style_stroke && style_stroke->color && style_stroke->color->is_solid()) {
+            if (auto c = eval_color_prop(*style_stroke->color->as_solid(), hctx)) out.color = *c;
         }
 
         if (tr_width) {

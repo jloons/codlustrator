@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/source_span.h"
+#include "ir/paint.h"
 #include "ir/prop.h"
 
 #include <cstdint>
@@ -53,7 +54,7 @@ struct PaletteIR {
 };
 
 struct StrokeIR {
-    std::optional<ColorProp> color;
+    std::optional<PaintIR> color;
     std::optional<LengthProp> width;
     std::string cap;
     std::string join;
@@ -62,7 +63,7 @@ struct StrokeIR {
 
 struct StyleIR {
     std::string id;
-    std::optional<ColorProp> fill;
+    std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
     std::optional<NumberProp> opacity;
     std::optional<std::string> font;
