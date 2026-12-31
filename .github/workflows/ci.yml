@@ -72,3 +72,22 @@ jobs:
         run: |
           docker run --rm codlustrator:ci --version
           docker run --rm -v "$PWD:$PWD" -w "$PWD" codlustrator:ci check --project examples/rig --strict
+
+  nix-check:
+    name: Nix Flake Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build and smoke test Nix package
+        run: |
+          nix build --no-link --print-build-logs
+          nix run . -- --version
+          nix run . -- check --project examples/rig --strict

@@ -5,6 +5,8 @@ docs
 examples
 specs
 scripts
+flake.nix
+flake.lock
 *.png
 *.gif
 *.swp
