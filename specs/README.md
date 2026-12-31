@@ -2,7 +2,7 @@
 
 This directory is a **temporary, numbered specification roadmap** for upcoming work in **codlustrator**.
 
-## Completed Stages (00–08 — All Graduated & Retired)
+## Completed Stages — Milestone 1 (`00`–`08`, Graduated & Retired)
 
 All Milestone 1 stages `00`–`08` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++20 TOON Parser & IR, Expression/Font/Import/Anchor Evaluator, Isolated ThorVG Renderer & Inspector, CLI MVP, Remote Git Packages & Lockfiles, and Animation Foundation) have been implemented, verified under ASan + UBSan + LSan and Release (`-O3`), graduated into permanent documentation, and retired from `specs/`:
 - [docs/architecture.md](../docs/architecture.md) (Stage 00)
@@ -15,16 +15,19 @@ All Milestone 1 stages `00`–`08` (Build & Third-Party, Language Schema & Flyer
 - [libs/docs/pkg.md](../libs/docs/pkg.md) (Stage 07)
 - [core/docs/animation.md](../core/docs/animation.md) (Stage 08)
 
-## Upcoming Stages (Milestone 2 — Agent Feedback, Rich Painting & Authoring Ergonomics)
+## Completed Stages — Milestone 2 (`09`–`14`, Graduated & Retired in `v0.2.0`)
 
-| Stage | Spec | Status | Target Docs |
-| --- | --- | --- | --- |
-| 09 | [09_strict_schema_and_core_fixes.md](09_strict_schema_and_core_fixes.md) — Canonical `SchemaRegistry`, strict validation, TOON inline objects, core bug fixes & trig math | `done` | `libs/docs/toon.md`, `libs/docs/expr.md`, `core/docs/ir.md`, `core/docs/evaluator.md`, `docs/language.md` |
-| 10 | [10_gradients_and_mesh_fills.md](10_gradients_and_mesh_fills.md) — Multi-stop gradients (linear, radial, conic), 2D mesh/freeform node gradients & gradient animation | `done` | `core/docs/renderer.md`, `core/docs/ir.md`, `core/docs/evaluator.md`, `docs/language.md` |
-| 11 | [11_images_clipping_and_effects.md](11_images_clipping_and_effects.md) — `@assets/` images, aspect-safe sizing, shape image frames, clipping, masking, `blend` & `effects:` (`drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`) | `done` | `core/docs/renderer.md`, `core/docs/evaluator.md`, `docs/language.md` |
-| 12 | [12_typography_and_layout_ergonomics.md](12_typography_and_layout_ergonomics.md) — Advanced typography, animatable text-on-path, `origin:`/`scale:`, global cross-subtree anchor solver, `vars:` & `stroke.color: fill` | `done` | `core/docs/evaluator.md`, `core/docs/renderer.md`, `docs/language.md` |
-| 13 | [13_cli_inspect_storyboard_and_docs.md](13_cli_inspect_storyboard_and_docs.md) — `check --all`, rich hierarchical `inspect`, `render --storyboard`, `CliRegistry`, `codlustrator schema`, & anti-drift CI tests | `done` | `cli/docs/cli.md`, `skills/codlustrator/SKILL.md`, `docs/language.md` |
-| 14 | [14_patterns_and_compound_geometry.md](14_patterns_and_compound_geometry.md) — CAD-style parametric `pattern` (linear/polar/grid/path/items) & indexed `polymesh` | `done` | `core/docs/evaluator.md`, `docs/language.md`, `skills/codlustrator/SKILL.md` |
+All Milestone 2 stages `09`–`14` have been implemented, verified under ASan + UBSan and Release (`-O3`), synchronized with `SchemaRegistry` / `CliRegistry` / `skills/codlustrator/SKILL.md`, graduated into permanent documentation, and retired from `specs/`:
+- **Stage 09 (Strict Schema & Core Fixes):** [libs/docs/toon.md](../libs/docs/toon.md), [libs/docs/expr.md](../libs/docs/expr.md), [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [docs/language.md](../docs/language.md)
+- **Stage 10 (Gradients & 2D Mesh/Freeform Fills):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md)
+- **Stage 11 (Images, Clipping, Masking, Blend Modes & Effects):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md)
+- **Stage 12 (Typography, Curved Text-on-Path, `origin`/`scale`, Global Anchors, `vars:` & `stroke.color: fill`):** [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md)
+- **Stage 13 (`check --all`, Rich `inspect`, `--storyboard`, `CliRegistry`, `codlustrator schema` & Anti-Drift CI):** [cli/docs/cli.md](../cli/docs/cli.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md), [docs/language.md](../docs/language.md)
+- **Stage 14 (Parametric `pattern` & Indexed `polymesh`):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
+
+## Upcoming Stages
+
+No active roadmap specs are currently queued. Future Milestone 3 specifications will start at `15_...`.
 
 ## Completion Checklist per Stage
 
@@ -32,4 +35,4 @@ A stage can only move to `done` when:
 1. All acceptance criteria listed in its spec file are implemented.
 2. First-party code builds cleanly with Clang (`-Wall -Wextra`, zero warnings) via SCons.
 3. `scons test` passes all unit/integration tests under ASan + UBSan with zero leaks.
-4. Implementation-accurate documentation has been written in the target `docs/` file(s) and `skills/codlustrator/SKILL.md` is synced.
+4. Implementation-accurate documentation has been written in the target `docs/` file(s) and `skills/codlustrator/SKILL.md` is synced via `scripts/sync_docs.py`.
