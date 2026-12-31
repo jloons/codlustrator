@@ -1,0 +1,516 @@
+#include "ir/schema_registry.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace codlustrator::ir {
+
+namespace {
+
+constexpr std::array<FieldSpec, 6> kManifestFields = {{
+    {"name", "String", true, false},
+    {"version", "String", false, false},
+    {"paths", "Object", false, false},
+    {"defaults", "Object", false, false},
+    {"deps", "Object", false, false},
+    {"entries", "Object", false, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kManifestPathsFields = {{
+    {"art", "String", false, false},
+    {"palettes", "String", false, false},
+    {"styles", "String", false, false},
+    {"fonts", "String", false, false},
+    {"renders", "String", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kManifestDefaultsFields = {{
+    {"dpi", "Number", false, false},
+    {"palette", "PaletteRef", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kPaletteFields = {{
+    {"kind", "String", true, false},
+    {"colors", "Table|Object", true, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
+    {"id", "String", true, false},
+    {"value", "Color", true, false},
+}};
+
+constexpr std::array<FieldSpec, 10> kStyleFields = {{
+    {"kind", "String", true, false},
+    {"fill", "Color", false, false},
+    {"stroke", "Stroke", false, false},
+    {"stroke.color", "Color", false, false},
+    {"stroke.width", "Length", false, false},
+    {"stroke.cap", "String", false, false},
+    {"stroke.join", "String", false, false},
+    {"opacity", "Number", false, false},
+    {"font", "FontRef", false, false},
+    {"size", "Length", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
+    {"kind", "String", true, false},
+    {"styles", "Table|Object", true, false},
+}};
+
+constexpr std::array<FieldSpec, 9> kStyleEntryFields = {{
+    {"fill", "Color", false, false},
+    {"stroke", "Stroke", false, false},
+    {"stroke.color", "Color", false, false},
+    {"stroke.width", "Length", false, false},
+    {"stroke.cap", "String", false, false},
+    {"stroke.join", "String", false, false},
+    {"opacity", "Number", false, false},
+    {"font", "FontRef", false, false},
+    {"size", "Length", false, false},
+}};
+
+constexpr std::array<FieldSpec, 10> kStyleRowFields = {{
+    {"id", "String", true, false},
+    {"fill", "Color", false, false},
+    {"stroke", "Stroke", false, false},
+    {"stroke.color", "Color", false, false},
+    {"stroke.width", "Length", false, false},
+    {"stroke.cap", "String", false, false},
+    {"stroke.join", "String", false, false},
+    {"opacity", "Number", false, false},
+    {"font", "FontRef", false, false},
+    {"size", "Length", false, false},
+}};
+
+constexpr std::array<FieldSpec, 4> kStrokeFields = {{
+    {"color", "Color", false, true},
+    {"width", "Length", false, true},
+    {"cap", "String", false, false},
+    {"join", "String", false, false},
+}};
+
+constexpr std::array<FieldSpec, 6> kFontFileFields = {{
+    {"kind", "String", true, false},
+    {"source", "String", true, false},
+    {"path", "String", false, false},
+    {"family", "String", false, false},
+    {"weight", "Int", false, false},
+    {"italic", "Bool", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kFontCollectionFields = {{
+    {"kind", "String", true, false},
+    {"fonts", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 6> kFontRowFields = {{
+    {"id", "String", true, false},
+    {"source", "String", true, false},
+    {"path", "String", false, false},
+    {"family", "String", false, false},
+    {"weight", "Int", false, false},
+    {"italic", "Bool", false, false},
+}};
+
+constexpr std::array<FieldSpec, 10> kSceneFields = {{
+    {"kind", "String", true, false},
+    {"params", "Object", false, false},
+    {"artboard", "Object", false, false},
+    {"bounds", "Object", false, false},
+    {"anchors", "Object", false, false},
+    {"use", "GraphicRef", false, false},
+    {"with", "Object", false, false},
+    {"slots", "Object", false, false},
+    {"nodes", "NodeList", false, false},
+    {"timeline", "Object", false, false},
+}};
+
+constexpr std::array<FieldSpec, 7> kTemplateFields = {{
+    {"kind", "String", true, false},
+    {"params", "Object", false, false},
+    {"artboard", "Object", false, false},
+    {"bounds", "Object", false, false},
+    {"anchors", "Object", false, false},
+    {"nodes", "NodeList", false, false},
+    {"timeline", "Object", false, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kComponentFields = {{
+    {"kind", "String", true, false},
+    {"params", "Object", false, false},
+    {"bounds", "Object", false, false},
+    {"anchors", "Object", false, false},
+    {"nodes", "NodeList", false, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kArtboardFields = {{
+    {"width", "Length", true, false},
+    {"height", "Length", true, false},
+    {"background", "Color", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kBoundsFields = {{
+    {"width", "Length", true, false},
+    {"height", "Length", true, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kParamDeclFields = {{
+    {"type", "ParamType", true, false},
+    {"default", "Expr", false, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kAnchorLinkFields = {{
+    {"self", "String", false, false},
+    {"target", "AnchorRef", true, false},
+    {"offset", "Vec2", false, false},
+}};
+
+constexpr std::array<FieldSpec, 7> kPathCommandRowFields = {{
+    {"op", "Char", true, false},
+    {"x1", "Number", false, false},
+    {"y1", "Number", false, false},
+    {"x2", "Number", false, false},
+    {"y2", "Number", false, false},
+    {"x", "Number", false, false},
+    {"y", "Number", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kPointObjectFields = {{
+    {"x", "Length", true, false},
+    {"y", "Length", true, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kTimelineFields = {{
+    {"duration", "Time", true, false},
+    {"loop", "Bool", false, false},
+    {"tracks", "List", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kTrackFields = {{
+    {"target", "String", true, false},
+    {"keyframes", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kKeyframeFields = {{
+    {"time", "Time", true, false},
+    {"value", "Expr", true, false},
+    {"ease", "Easing", false, false},
+}};
+
+// Per-node schemas (14 common fields + payload-specific fields).
+#define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
+    {"id", "String", false, false},                                                                \
+    {"type", "String", true, false},                                                               \
+    {"x", "Length", false, true},                                                                  \
+    {"y", "Length", false, true},                                                                  \
+    {"rotate", "Angle", false, true},                                                              \
+    {"scale_x", "Number", false, true},                                                            \
+    {"scale_y", "Number", false, true},                                                            \
+    {"opacity", "Number", false, true},                                                            \
+    {"visible", "Bool", false, false},                                                             \
+    {"style", "StyleRef", false, false},                                                           \
+    {"clip_path", "String", false, false},                                                         \
+    {"anchors", "Object", false, false},                                                           \
+    {"pin", "AnchorLink", false, false},                                                           \
+    {"attach", "AnchorLink", false, false}
+
+constexpr std::array<FieldSpec, 20> kRectNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"width", "Length", true, true},
+    {"height", "Length", true, true},
+    {"rx", "Length", false, true},
+    {"ry", "Length", false, true},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 17> kCircleNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"r", "Length", true, true},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 18> kEllipseNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"rx", "Length", true, true},
+    {"ry", "Length", true, true},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 19> kLineNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"x1", "Length", true, false},
+    {"y1", "Length", true, false},
+    {"x2", "Length", true, false},
+    {"y2", "Length", true, false},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 17> kPolygonNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"points", "PointList", true, false},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 18> kPathNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"d", "String", false, false},
+    {"commands", "Table", false, false},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 19> kTextNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"content", "String", true, false},
+    {"font", "FontRef", false, false},
+    {"size", "Length", false, false},
+    {"fill", "Color", false, true},
+    {"stroke", "Stroke", false, false},
+}};
+
+constexpr std::array<FieldSpec, 17> kImageNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"src", "String", true, false},
+    {"width", "Length", false, true},
+    {"height", "Length", false, true},
+}};
+
+constexpr std::array<FieldSpec, 17> kGroupNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"width", "Length", false, true},
+    {"height", "Length", false, true},
+    {"nodes", "NodeList", false, false},
+}};
+
+constexpr std::array<FieldSpec, 17> kUseNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"ref", "GraphicRef", true, false},
+    {"with", "Object", false, false},
+    {"slots", "Object", false, false},
+}};
+
+constexpr std::array<FieldSpec, 16> kSlotNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"name", "String", true, false},
+    {"nodes", "NodeList", false, false},
+}};
+
+#undef CODLUSTRATOR_COMMON_NODE_FIELDS
+
+constexpr ObjectSchema kManifestSchema{"project.toon", kManifestFields};
+constexpr ObjectSchema kManifestPathsSchema{"project.toon 'paths'", kManifestPathsFields};
+constexpr ObjectSchema kManifestDefaultsSchema{"project.toon 'defaults'", kManifestDefaultsFields};
+constexpr ObjectSchema kPaletteSchema{"palette", kPaletteFields};
+constexpr ObjectSchema kPaletteRowSchema{"palette color row", kPaletteRowFields};
+constexpr ObjectSchema kStyleSchema{"style", kStyleFields};
+constexpr ObjectSchema kStyleCollectionSchema{"style_collection", kStyleCollectionFields};
+constexpr ObjectSchema kStyleEntrySchema{"style entry", kStyleEntryFields};
+constexpr ObjectSchema kStyleRowSchema{"style_collection row", kStyleRowFields};
+constexpr ObjectSchema kStrokeSchema{"stroke", kStrokeFields};
+constexpr ObjectSchema kFontFileSchema{"font", kFontFileFields};
+constexpr ObjectSchema kFontCollectionSchema{"font_collection", kFontCollectionFields};
+constexpr ObjectSchema kFontRowSchema{"font_collection row", kFontRowFields};
+constexpr ObjectSchema kSceneSchema{"scene", kSceneFields};
+constexpr ObjectSchema kTemplateSchema{"template", kTemplateFields};
+constexpr ObjectSchema kComponentSchema{"component", kComponentFields};
+constexpr ObjectSchema kArtboardSchema{"artboard", kArtboardFields};
+constexpr ObjectSchema kBoundsSchema{"bounds", kBoundsFields};
+constexpr ObjectSchema kParamDeclSchema{"param declaration", kParamDeclFields};
+constexpr ObjectSchema kAnchorLinkSchema{"anchor constraint", kAnchorLinkFields};
+constexpr ObjectSchema kPathCommandRowSchema{"path command row", kPathCommandRowFields};
+constexpr ObjectSchema kPointObjectSchema{"point", kPointObjectFields};
+constexpr ObjectSchema kTimelineSchema{"timeline", kTimelineFields};
+constexpr ObjectSchema kTrackSchema{"timeline track", kTrackFields};
+constexpr ObjectSchema kKeyframeSchema{"keyframe row", kKeyframeFields};
+
+constexpr ObjectSchema kRectNodeSchema{"rect node", kRectNodeFields};
+constexpr ObjectSchema kCircleNodeSchema{"circle node", kCircleNodeFields};
+constexpr ObjectSchema kEllipseNodeSchema{"ellipse node", kEllipseNodeFields};
+constexpr ObjectSchema kLineNodeSchema{"line node", kLineNodeFields};
+constexpr ObjectSchema kPolygonNodeSchema{"polygon node", kPolygonNodeFields};
+constexpr ObjectSchema kPathNodeSchema{"path node", kPathNodeFields};
+constexpr ObjectSchema kTextNodeSchema{"text node", kTextNodeFields};
+constexpr ObjectSchema kImageNodeSchema{"image node", kImageNodeFields};
+constexpr ObjectSchema kGroupNodeSchema{"group node", kGroupNodeFields};
+constexpr ObjectSchema kUseNodeSchema{"use node", kUseNodeFields};
+constexpr ObjectSchema kSlotNodeSchema{"slot node", kSlotNodeFields};
+
+size_t levenshtein_distance(std::string_view a, std::string_view b) {
+    const size_t n = a.size();
+    const size_t m = b.size();
+    std::vector<size_t> prev(m + 1), cur(m + 1);
+    for (size_t j = 0; j <= m; ++j) prev[j] = j;
+    for (size_t i = 1; i <= n; ++i) {
+        cur[0] = i;
+        for (size_t j = 1; j <= m; ++j) {
+            const size_t cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
+            cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost});
+        }
+        std::swap(prev, cur);
+    }
+    return prev[m];
+}
+
+std::string suggest_hint(std::string_view key, const ObjectSchema& schema) {
+    // High-signal contextual hints for common SVG/CSS/schema mistakes.
+    if (schema.context_name == "group node" && key == "children") {
+        return "did you mean 'nodes'?";
+    }
+    if ((schema.context_name == "circle node" || schema.context_name == "ellipse node") &&
+        (key == "cx" || key == "cy")) {
+        return key == "cx" ? "use 'x' or 'pin'" : "use 'y' or 'pin'";
+    }
+    if (schema.context_name == "text node") {
+        if (key == "text" || key == "value") return "did you mean 'content'?";
+        if (key == "font_size" || key == "font-size") return "did you mean 'size'?";
+    }
+    if (schema.context_name == "component" && (key == "width" || key == "height")) {
+        return "use 'bounds: { width: ..., height: ... }'";
+    }
+    if (schema.context_name == "style" && key == "styles") {
+        return "did you mean 'kind: style_collection'?";
+    }
+
+    // Fallback: closest field name within Levenshtein distance <= 2.
+    std::string_view best;
+    size_t best_dist = 3;
+    for (const auto& f : schema.fields) {
+        const size_t d = levenshtein_distance(key, f.name);
+        if (d < best_dist) {
+            best_dist = d;
+            best = f.name;
+        }
+    }
+    if (!best.empty()) {
+        return "did you mean '" + std::string(best) + "'?";
+    }
+    return {};
+}
+
+} // namespace
+
+const ObjectSchema& manifest_schema() noexcept { return kManifestSchema; }
+const ObjectSchema& manifest_paths_schema() noexcept { return kManifestPathsSchema; }
+const ObjectSchema& manifest_defaults_schema() noexcept { return kManifestDefaultsSchema; }
+const ObjectSchema& palette_schema() noexcept { return kPaletteSchema; }
+const ObjectSchema& palette_row_schema() noexcept { return kPaletteRowSchema; }
+const ObjectSchema& style_schema() noexcept { return kStyleSchema; }
+const ObjectSchema& style_collection_schema() noexcept { return kStyleCollectionSchema; }
+const ObjectSchema& style_entry_schema() noexcept { return kStyleEntrySchema; }
+const ObjectSchema& style_row_schema() noexcept { return kStyleRowSchema; }
+const ObjectSchema& stroke_schema() noexcept { return kStrokeSchema; }
+const ObjectSchema& font_file_schema() noexcept { return kFontFileSchema; }
+const ObjectSchema& font_collection_schema() noexcept { return kFontCollectionSchema; }
+const ObjectSchema& font_row_schema() noexcept { return kFontRowSchema; }
+
+const ObjectSchema& graphic_schema(GraphicKind kind) noexcept {
+    switch (kind) {
+        case GraphicKind::Scene: return kSceneSchema;
+        case GraphicKind::Template: return kTemplateSchema;
+        case GraphicKind::Component: return kComponentSchema;
+    }
+    return kSceneSchema;
+}
+
+const ObjectSchema& artboard_schema() noexcept { return kArtboardSchema; }
+const ObjectSchema& bounds_schema() noexcept { return kBoundsSchema; }
+const ObjectSchema& param_decl_schema() noexcept { return kParamDeclSchema; }
+const ObjectSchema& anchor_link_schema() noexcept { return kAnchorLinkSchema; }
+const ObjectSchema& path_command_row_schema() noexcept { return kPathCommandRowSchema; }
+const ObjectSchema& point_object_schema() noexcept { return kPointObjectSchema; }
+const ObjectSchema& timeline_schema() noexcept { return kTimelineSchema; }
+const ObjectSchema& track_schema() noexcept { return kTrackSchema; }
+const ObjectSchema& keyframe_schema() noexcept { return kKeyframeSchema; }
+
+const ObjectSchema* node_schema(std::string_view node_type) noexcept {
+    if (node_type == "rect") return &kRectNodeSchema;
+    if (node_type == "circle") return &kCircleNodeSchema;
+    if (node_type == "ellipse") return &kEllipseNodeSchema;
+    if (node_type == "line") return &kLineNodeSchema;
+    if (node_type == "polygon") return &kPolygonNodeSchema;
+    if (node_type == "path") return &kPathNodeSchema;
+    if (node_type == "text") return &kTextNodeSchema;
+    if (node_type == "image") return &kImageNodeSchema;
+    if (node_type == "group") return &kGroupNodeSchema;
+    if (node_type == "use") return &kUseNodeSchema;
+    if (node_type == "slot") return &kSlotNodeSchema;
+    return nullptr;
+}
+
+bool is_known_animatable_property(std::string_view prop) noexcept {
+    return prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
+           prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
+           prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" ||
+           prop == "stroke.color" || prop == "stroke.width";
+}
+
+bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept {
+    const ObjectSchema* schema = node_schema(node_type);
+    if (!schema) return false;
+    if (prop == "stroke.color" || prop == "stroke.width") {
+        for (const auto& f : schema->fields) {
+            if (f.name == "stroke") return true;
+        }
+        return false;
+    }
+    for (const auto& f : schema->fields) {
+        if (f.name == prop && f.animatable) return true;
+    }
+    return false;
+}
+
+std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs() {
+    static constexpr std::array<std::string_view, 9> kEvaluatedNodeTypes = {{
+        "rect", "circle", "ellipse", "line", "polygon", "path", "text", "image", "group",
+    }};
+    std::vector<std::pair<std::string_view, std::string_view>> out;
+    for (std::string_view ntype : kEvaluatedNodeTypes) {
+        const ObjectSchema* schema = node_schema(ntype);
+        if (!schema) continue;
+        bool has_stroke = false;
+        for (const auto& f : schema->fields) {
+            if (f.animatable) {
+                out.emplace_back(ntype, f.name);
+            }
+            if (f.name == "stroke") {
+                has_stroke = true;
+            }
+        }
+        if (has_stroke) {
+            out.emplace_back(ntype, "stroke.color");
+            out.emplace_back(ntype, "stroke.width");
+        }
+    }
+    return out;
+}
+
+void validate_object_keys(const toon::DocNode& obj, const ObjectSchema& schema,
+                          Diagnostics& diags) {
+    if (!obj.is_object()) return;
+    for (const auto& field : obj.as_object()) {
+        bool allowed = false;
+        for (const auto& spec : schema.fields) {
+            if (field.key == spec.name) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            std::string msg = "unknown property '" + field.key + "' on " +
+                              std::string(schema.context_name);
+            if (const std::string hint = suggest_hint(field.key, schema); !hint.empty()) {
+                msg += " (" + hint + ")";
+            }
+            diags.add_error("E220", std::move(msg), field.key_span);
+        }
+    }
+}
+
+} // namespace codlustrator::ir
