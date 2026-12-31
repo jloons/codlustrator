@@ -13,43 +13,156 @@ namespace fs = std::filesystem;
 
 namespace {
 
+tvg::TextWrap to_tvg_text_wrap(ir::TextWrapMode mode) noexcept {
+    switch (mode) {
+        case ir::TextWrapMode::None: return tvg::TextWrap::None;
+        case ir::TextWrapMode::Word: return tvg::TextWrap::Word;
+        case ir::TextWrapMode::Character: return tvg::TextWrap::Character;
+        case ir::TextWrapMode::Smart: return tvg::TextWrap::Smart;
+        case ir::TextWrapMode::Ellipsis: return tvg::TextWrap::Ellipsis;
+    }
+    return tvg::TextWrap::None;
+}
+
+float to_tvg_text_align_x(ir::TextAlign align) noexcept {
+    switch (align) {
+        case ir::TextAlign::Left: return 0.0f;
+        case ir::TextAlign::Center: return 0.5f;
+        case ir::TextAlign::Right: return 1.0f;
+    }
+    return 0.0f;
+}
+
 class ThorvgTextMeasurer final : public eval::ITextMeasurer {
 public:
     explicit ThorvgTextMeasurer(const RenderSession* session) : session_(session) {}
 
     eval::TextBounds measure(const fs::path& font_path, double font_size_px,
-                             std::string_view text) const override {
+                             std::string_view text,
+                             const eval::TextLayoutOptions& opts = {}) const override {
         if (text.empty()) {
             return eval::TextBounds{0.0, 0.0, 0.0, font_size_px};
         }
         if (!session_ || !session_->is_ready() || font_path.empty() || font_size_px <= 0.0) {
-            return fallback_.measure(font_path, font_size_px, text);
+            return fallback_.measure(font_path, font_size_px, text, opts);
         }
 
         std::string key;
         if (!session_->ensure_font_loaded(font_path, key)) {
-            return fallback_.measure(font_path, font_size_px, text);
+            return fallback_.measure(font_path, font_size_px, text, opts);
         }
 
         auto* t = tvg::Text::gen();
         if (!t) {
-            return fallback_.measure(font_path, font_size_px, text);
+            return fallback_.measure(font_path, font_size_px, text, opts);
         }
 
         std::string utf8(text);
-        eval::TextBounds out = fallback_.measure(font_path, font_size_px, text);
+        eval::TextBounds out = fallback_.measure(font_path, font_size_px, text, opts);
         if (t->font(key.c_str()) == tvg::Result::Success &&
-            t->size(static_cast<float>(font_size_px)) == tvg::Result::Success &&
-            t->text(utf8.c_str()) == tvg::Result::Success) {
-            float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
-            if (t->bounds(&x, &y, &w, &h) == tvg::Result::Success && w > 0.0f && h > 0.0f) {
-                out = eval::TextBounds{static_cast<double>(x), static_cast<double>(y),
-                                       static_cast<double>(w), static_cast<double>(h)};
+            t->size(static_cast<float>(font_size_px)) == tvg::Result::Success) {
+            t->spacing(static_cast<float>(std::max(0.0, opts.letter_spacing)),
+                       static_cast<float>(std::max(0.0, opts.line_height)));
+            if (opts.italic > 0.0) {
+                t->italic(static_cast<float>(std::clamp(opts.italic, 0.0, 0.5)));
+            }
+            if (opts.max_width > 0.0 || opts.max_height > 0.0) {
+                t->layout(static_cast<float>(std::max(0.0, opts.max_width)),
+                          static_cast<float>(std::max(0.0, opts.max_height)));
+            }
+            t->wrap(to_tvg_text_wrap(opts.wrap));
+            t->align(to_tvg_text_align_x(opts.align), 0.0f);
+            if (t->text(utf8.c_str()) == tvg::Result::Success) {
+                float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+                if (t->bounds(&x, &y, &w, &h) == tvg::Result::Success && w > 0.0f && h > 0.0f) {
+                    out = eval::TextBounds{static_cast<double>(x), static_cast<double>(y),
+                                           static_cast<double>(w), static_cast<double>(h)};
+                }
             }
         }
 
         tvg::Paint::rel(t);
         return out;
+    }
+
+    bool measure_glyphs(const fs::path& font_path, double font_size_px, std::string_view text,
+                        double letter_spacing, eval::TextFontMetrics& out_font,
+                        std::vector<eval::GlyphMetricInfo>& out_glyphs) const override {
+        if (!session_ || !session_->is_ready() || font_path.empty() || font_size_px <= 0.0) {
+            return fallback_.measure_glyphs(font_path, font_size_px, text, letter_spacing, out_font,
+                                            out_glyphs);
+        }
+
+        std::string key;
+        if (!session_->ensure_font_loaded(font_path, key)) {
+            return fallback_.measure_glyphs(font_path, font_size_px, text, letter_spacing, out_font,
+                                            out_glyphs);
+        }
+
+        auto* t = tvg::Text::gen();
+        if (!t) {
+            return fallback_.measure_glyphs(font_path, font_size_px, text, letter_spacing, out_font,
+                                            out_glyphs);
+        }
+
+        if (t->font(key.c_str()) != tvg::Result::Success ||
+            t->size(static_cast<float>(font_size_px)) != tvg::Result::Success) {
+            tvg::Paint::rel(t);
+            return fallback_.measure_glyphs(font_path, font_size_px, text, letter_spacing, out_font,
+                                            out_glyphs);
+        }
+
+        tvg::TextMetrics tm{};
+        if (t->metrics(tm) == tvg::Result::Success) {
+            out_font.ascent = static_cast<double>(tm.ascent);
+            out_font.descent = static_cast<double>(tm.descent);
+            out_font.linegap = static_cast<double>(tm.linegap);
+            out_font.advance = static_cast<double>(tm.advance);
+        } else {
+            out_font.ascent = font_size_px * 0.8;
+            out_font.descent = -font_size_px * 0.2;
+            out_font.linegap = 0.0;
+            out_font.advance = font_size_px;
+        }
+
+        out_glyphs.clear();
+        const std::string utf8(text);
+        const char* p = utf8.c_str();
+        const char* end = p + utf8.size();
+        const double sp = std::max(0.0, letter_spacing);
+
+        while (p < end) {
+            tvg::GlyphMetrics gm{};
+            const char* next = nullptr;
+            if (t->metrics(p, gm, &next) == tvg::Result::Success && next && next > p) {
+                eval::GlyphMetricInfo info;
+                info.utf8.assign(p, static_cast<size_t>(next - p));
+                info.advance = static_cast<double>(gm.advance) * sp;
+                info.bearing = static_cast<double>(gm.bearing);
+                info.min_x = static_cast<double>(gm.min.x);
+                info.min_y = static_cast<double>(gm.min.y);
+                info.max_x = static_cast<double>(gm.max.x);
+                info.max_y = static_cast<double>(gm.max.y);
+                out_glyphs.push_back(std::move(info));
+                p = next;
+            } else {
+                // Advance one UTF-8 codepoint on unmapped glyph.
+                const unsigned char c = static_cast<unsigned char>(*p);
+                size_t len = 1;
+                if ((c & 0xE0u) == 0xC0u) len = 2;
+                else if ((c & 0xF0u) == 0xE0u) len = 3;
+                else if ((c & 0xF8u) == 0xF0u) len = 4;
+                if (p + len > end) len = static_cast<size_t>(end - p);
+                eval::GlyphMetricInfo info;
+                info.utf8.assign(p, len);
+                info.advance = font_size_px * 0.35 * sp;
+                out_glyphs.push_back(std::move(info));
+                p += len;
+            }
+        }
+
+        tvg::Paint::rel(t);
+        return true;
     }
 
 private:
