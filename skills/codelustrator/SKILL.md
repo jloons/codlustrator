@@ -1,0 +1,100 @@
+---
+name: codelustrator
+description: Author, validate, inspect, and render declarative multi-file vector illustrations using the codelustrator CLI and .toon format. Use when creating or editing codelustrator projects, templates, palettes, components, or SVG-alternative vector artwork.
+---
+
+# codelustrator — Vector Graphics as Code Guide
+
+Use **codelustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and render them to PNG via ThorVG.
+
+## Recommended AI & Developer Workflow
+
+Always iterate in this tight feedback loop instead of guessing coordinates:
+
+1. **Edit** small `.toon` files (`palettes/`, `styles/`, `fonts/`, `art/`).
+2. **Validate** syntax, imports, params, and anchor cycles:
+   ```bash
+   codelustrator check [--project <dir>] [--strict]
+   ```
+3. **Inspect** computed pixel bounding boxes and resolved anchors in compact TOON:
+   ```bash
+   codelustrator inspect [--project <dir>] --anchors
+   ```
+   Check for text overflow, misalignment, or clipping before rendering.
+4. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`) and visually verify:
+   ```bash
+   codelustrator render [--project <dir>] [entry] [-o out.png]
+   ```
+
+## CLI Quick Reference
+
+| Command | Purpose |
+| --- | --- |
+| `codelustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
+| `codelustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`) |
+| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--param`, `--palette`, `--dpi`) |
+| `codelustrator render [entry]` | Render entry to `renders/<entry>.png` (`-o <file.png>`, `--all`, `--scale F`, `--param`, `--palette`, `--dpi`) |
+| `codelustrator guide` | Print this guide to `stdout` |
+
+Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
+
+## Project Layout (`project.toon`)
+
+```toon
+// Project manifest
+name: my-illustration
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  styles: styles
+  fonts: fonts
+  renders: renders
+
+defaults:
+  dpi: 96
+  palette: @palettes/default
+
+deps:
+  // Local dependency aliases (e.g. icons: ../shared-icons)
+
+entries:
+  default: @art/main
+```
+
+- **Schema dirs:** `palettes/`, `styles/`, `fonts/` hold single-entity or tabular collection `.toon` files.
+- **Graphic dir (`art/` default):** free nested folder tree of `kind: scene | template | component` files.
+- **Output dir (`renders/` default):** generated PNG renders (gitignored).
+
+## TOON Syntax Rules
+
+- **Spaces only:** never use tabs (`E101`).
+- **Comments:** `//` at line start (after indentation) or preceded by a space outside double quotes. Never conflicts with `#RRGGBB` hex colors or `https://...` URLs.
+- **Tabular arrays:** `colors[3]{id,value}:` followed by exactly `3` comma-separated rows (quote cells containing commas).
+- **Inline arrays:** `[50%, 100%]`, `[0px, -12mm]`.
+- **Sequence lists:** `- id: card` followed by aligned sibling fields.
+
+## Coordinates, Units & Pure Expressions
+
+- **Origin:** top-left `(0, 0)`, `+X` right, `+Y` down. Canonical unit: `px`.
+- **Physical units (converted via `dpi`):** `mm`, `cm`, `in`, `pt`.
+- **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal; `anchors:` -> element's own bounding box.
+  - **Rule:** Root `artboard` `width`/`height` CANNOT use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
+- **Expressions:** `+`, `-`, `*`, `/`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), string interpolation `"${title}"`.
+
+## Primitives & Dual `path`
+
+Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
+
+- `path` accepts **either** `d: "M 0 0 L 100 0 Z"` **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- Fonts (`fonts/*.toon`): `source: file` (`path: assets/font.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
+
+## Composition, Templates & Named Anchors
+
+- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
+- Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`).
+- Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }`.
+- **`pin`** (position-only layout): aligns `self` anchor to `<target>.<anchor>` + optional `offset: [dx, dy]` without inheriting target rotation/scale.
+- **`attach`** (rigid joint): inherits target's full translation, rotation, and scale at `<target>.<anchor>`.
+- Circular anchor dependencies are rejected (`E404`).

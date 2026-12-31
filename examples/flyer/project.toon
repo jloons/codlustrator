@@ -7,6 +7,7 @@ paths:
   palettes: palettes
   styles: styles
   fonts: fonts
+  renders: renders
 
 defaults:
   dpi: 96

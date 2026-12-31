@@ -1,12 +1,14 @@
 #include "cli/app.h"
 
 #include "common/version.h"
+#include "embedded_guides.h"
 #include "eval/evaluator.h"
 #include "inspect/inspector.h"
 #include "loader/project_loader.h"
 #include "render/renderer.h"
 #include "render/session.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -28,10 +30,11 @@ void print_usage(std::ostream& out) {
         << "Usage:\n"
         << "  codelustrator <command> [options]\n\n"
         << "Commands:\n"
-        << "  init [dir]              Scaffold a starter codelustrator project\n"
+        << "  init [dir]              Scaffold a starter project (with .gitignore & agent skill)\n"
         << "  check [entry]           Validate project schemas, imports, params, and anchors\n"
-        << "  render [entry] -o FILE  Evaluate and render an entry scene to PNG\n"
-        << "  inspect [entry]         Print evaluated bounding boxes and anchors (TOON/JSON)\n\n"
+        << "  render [entry]          Compile entry scene(s) to PNG (default: renders/<entry>.png)\n"
+        << "  inspect [entry]         Print evaluated bounding boxes and anchors (TOON/JSON)\n"
+        << "  guide                   Print compact .toon language & AI workflow guide\n\n"
         << "Common options:\n"
         << "  -p, --project <dir>     Project root directory (default: .)\n"
         << "  --param <key>=<value>   Override a scene/template parameter (repeatable)\n"
@@ -39,7 +42,67 @@ void print_usage(std::ostream& out) {
         << "  --dpi <number>          Override DPI for physical units (mm/cm/in/pt)\n"
         << "  --strict                Promote portability warnings (e.g. system fonts) to errors\n"
         << "  -v, --version           Print version and exit\n"
-        << "  -h, --help              Show this help message\n";
+        << "  -h, --help              Show help (use '<command> --help' for command details)\n";
+}
+
+void print_subcommand_help(std::string_view cmd, std::ostream& out) {
+    if (cmd == "init") {
+        out << "Usage: codelustrator init [dir] [--force] [--no-agent]\n\n"
+            << "Scaffold a starter codelustrator project with project.toon, palettes/, art/,\n"
+            << ".gitignore (ignoring renders/), AGENTS.md, and .agents/skills/codelustrator/SKILL.md.\n\n"
+            << "Options:\n"
+            << "  --force       Overwrite existing project.toon if present\n"
+            << "  --no-agent    Skip generating AGENTS.md and .agents/skills/codelustrator/SKILL.md\n";
+        return;
+    }
+    if (cmd == "check") {
+        out << "Usage: codelustrator check [entry] [options]\n\n"
+            << "Validate schemas, imports, parameters, fonts, and anchor constraints without\n"
+            << "rasterizing pixels. Uses 'entries.default' from project.toon if [entry] is omitted.\n\n"
+            << "Options:\n"
+            << "  -p, --project <dir>     Project root directory (default: .)\n"
+            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
+            << "  --palette <ref>         Override active palette\n"
+            << "  --dpi <number>          Override DPI\n"
+            << "  --strict                Treat portability warnings (W310) as errors\n";
+        return;
+    }
+    if (cmd == "render") {
+        out << "Usage: codelustrator render [entry] [options]\n\n"
+            << "Evaluate and render an entry scene to PNG.\n"
+            << "If -o/--out is omitted, writes to <project>/<paths.renders>/<entry>.png.\n"
+            << "If [entry] is omitted, renders 'entries.default' from project.toon.\n\n"
+            << "Options:\n"
+            << "  -o, --out <path.png>    Explicit output PNG file path (optional)\n"
+            << "  --all                   Render all entries declared in project.toon into renders/\n"
+            << "  --scale <factor>        Output pixel scale multiplier (default: 1.0)\n"
+            << "  -p, --project <dir>     Project root directory (default: .)\n"
+            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
+            << "  --palette <ref>         Override active palette\n"
+            << "  --dpi <number>          Override DPI\n"
+            << "  --strict                Treat portability warnings (W310) as errors\n";
+        return;
+    }
+    if (cmd == "inspect") {
+        out << "Usage: codelustrator inspect [entry] [options]\n\n"
+            << "Evaluate a scene and emit artboard metadata, world bounding boxes, and optional\n"
+            << "resolved named anchors cleanly to stdout.\n\n"
+            << "Options:\n"
+            << "  --format <toon|json>    Output format (default: toon)\n"
+            << "  --anchors               Include resolved named anchor coordinates\n"
+            << "  -p, --project <dir>     Project root directory (default: .)\n"
+            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
+            << "  --palette <ref>         Override active palette\n"
+            << "  --dpi <number>          Override DPI\n"
+            << "  --strict                Treat portability warnings (W310) as errors\n";
+        return;
+    }
+    if (cmd == "guide") {
+        out << "Usage: codelustrator guide\n\n"
+            << "Print the canonical compact .toon language, CLI, and AI-agent workflow guide.\n";
+        return;
+    }
+    print_usage(out);
 }
 
 bool parse_positive_double(std::string_view sv, double& out) {
@@ -66,17 +129,46 @@ bool write_text_file(const fs::path& path, std::string_view content) {
     return f.good();
 }
 
+std::string derive_output_stem(const ir::ManifestIR& manifest, std::string_view requested_entry) {
+    std::string ref;
+    if (requested_entry.empty()) {
+        for (const auto& e : manifest.entries) {
+            if (e.key == "default") {
+                ref = e.value;
+                break;
+            }
+        }
+        if (ref.empty()) return "default";
+    } else {
+        // If requested_entry matches an entry key in project.toon, use that clean entry key.
+        for (const auto& e : manifest.entries) {
+            if (e.key == requested_entry) {
+                return e.key;
+            }
+        }
+        ref = std::string(requested_entry);
+    }
+
+    // Extract filename stem from '@art/foo/bar' or './bar.toon' or 'bar'.
+    fs::path p(ref);
+    std::string stem = p.stem().string();
+    return stem.empty() ? "output" : stem;
+}
+
 int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
     fs::path target_dir = ".";
     bool force = false;
+    bool include_agent = true;
     bool has_dir = false;
 
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string_view a = args[i];
         if (a == "--force") {
             force = true;
+        } else if (a == "--no-agent") {
+            include_agent = false;
         } else if (a == "-h" || a == "--help") {
-            out << "Usage: codelustrator init [dir] [--force]\n";
+            print_subcommand_help("init", out);
             return 0;
         } else if (a.starts_with("-")) {
             err << "error: unknown option '" << a << "' for 'init'\n";
@@ -115,7 +207,8 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "  art: art\n"
         "  palettes: palettes\n"
         "  styles: styles\n"
-        "  fonts: fonts\n\n"
+        "  fonts: fonts\n"
+        "  renders: renders\n\n"
         "defaults:\n"
         "  dpi: 96\n"
         "  palette: @palettes/default\n\n"
@@ -123,6 +216,10 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "  // Add local or remote dependencies here\n\n"
         "entries:\n"
         "  default: @art/main\n";
+
+    const char* gitignore_src =
+        "# Generated codelustrator renders\n"
+        "/renders/\n";
 
     const char* palette_src =
         "// Starter color palette\n"
@@ -163,9 +260,18 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "      self: center\n"
         "      target: card.badge_pin\n";
 
-    if (!write_text_file(manifest_path, manifest_src) ||
-        !write_text_file(target_dir / "palettes" / "default.toon", palette_src) ||
-        !write_text_file(target_dir / "art" / "main.toon", main_scene_src)) {
+    bool ok = write_text_file(manifest_path, manifest_src) &&
+              write_text_file(target_dir / ".gitignore", gitignore_src) &&
+              write_text_file(target_dir / "palettes" / "default.toon", palette_src) &&
+              write_text_file(target_dir / "art" / "main.toon", main_scene_src);
+
+    if (ok && include_agent) {
+        ok = write_text_file(target_dir / "AGENTS.md", embedded::agents_md()) &&
+             write_text_file(target_dir / ".agents" / "skills" / "codelustrator" / "SKILL.md",
+                             embedded::skill_md());
+    }
+
+    if (!ok) {
         err << "error: failed to write starter project files in '" << target_dir.string() << "'\n";
         return 2;
     }
@@ -179,6 +285,7 @@ struct CommonArgs {
     std::string entry;
     eval::EvalOptions eval_opts;
     fs::path output_path;
+    bool render_all = false;
     double render_scale = 1.0;
     inspect::InspectFormat inspect_format = inspect::InspectFormat::Toon;
     bool include_anchors = false;
@@ -243,6 +350,8 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
             out_args.output_path = fs::path(val);
+        } else if (cmd == "render" && opt == "--all") {
+            out_args.render_all = true;
         } else if (cmd == "render" && opt == "--scale") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -276,9 +385,15 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
         }
     }
 
-    if (cmd == "render" && out_args.output_path.empty()) {
-        err << "error: 'render' requires -o / --out <output.png>\n";
-        return 2;
+    if (cmd == "render" && out_args.render_all) {
+        if (!out_args.output_path.empty()) {
+            err << "error: '--all' cannot be combined with -o / --out\n";
+            return 2;
+        }
+        if (!out_args.entry.empty()) {
+            err << "error: '--all' cannot be combined with an explicit [entry]\n";
+            return 2;
+        }
     }
 
     out_args.eval_opts.entry = out_args.entry;
@@ -289,6 +404,34 @@ void emit_diagnostics(const Diagnostics& diags, std::ostream& err) {
     if (!diags.empty()) {
         err << diags.format_all() << "\n";
     }
+}
+
+int render_single_entry(const ir::ProjectIR& project, const render::RenderSession& session,
+                        const CommonArgs& parsed, const std::string& entry_override,
+                        const fs::path& out_path, std::ostream& out, std::ostream& err) {
+    eval::EvalOptions eval_opts = parsed.eval_opts;
+    eval_opts.entry = entry_override;
+    eval_opts.text_measurer = &session.text_measurer();
+
+    auto evaluated = eval::evaluate_project(project, eval_opts);
+    emit_diagnostics(evaluated.diagnostics(), err);
+    if (!evaluated.ok()) {
+        return 1;
+    }
+
+    const auto& scene = evaluated.value();
+    render::RenderOptions ropts;
+    ropts.scale = parsed.render_scale;
+    auto rendered = render::render_scene_to_png(session, scene, out_path, ropts);
+    emit_diagnostics(rendered.diagnostics(), err);
+    if (!rendered.ok()) {
+        return 1;
+    }
+
+    const long w = std::max<long>(1L, std::lround(scene.artboard_w * parsed.render_scale));
+    const long h = std::max<long>(1L, std::lround(scene.artboard_h * parsed.render_scale));
+    out << "rendered " << out_path.string() << " (" << w << "x" << h << "px)\n";
+    return 0;
 }
 
 int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& out,
@@ -305,10 +448,35 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         return 1;
     }
 
+    const ir::ProjectIR& project = loaded.value();
+
+    if (cmd == "render") {
+        const fs::path renders_dir = parsed.project_dir / project.manifest.paths.renders;
+        if (parsed.render_all) {
+            if (project.manifest.entries.empty()) {
+                err << "error[E400]: no 'entries' declared in project.toon for --all\n";
+                return 1;
+            }
+            for (const auto& entry : project.manifest.entries) {
+                const fs::path dest = renders_dir / (entry.key + ".png");
+                const int rc =
+                    render_single_entry(project, session, parsed, entry.key, dest, out, err);
+                if (rc != 0) return rc;
+            }
+            return 0;
+        }
+
+        const fs::path dest =
+            parsed.output_path.empty()
+                ? (renders_dir / (derive_output_stem(project.manifest, parsed.entry) + ".png"))
+                : parsed.output_path;
+        return render_single_entry(project, session, parsed, parsed.entry, dest, out, err);
+    }
+
     eval::EvalOptions eval_opts = parsed.eval_opts;
     eval_opts.text_measurer = &session.text_measurer();
 
-    auto evaluated = eval::evaluate_project(loaded.value(), eval_opts);
+    auto evaluated = eval::evaluate_project(project, eval_opts);
     emit_diagnostics(evaluated.diagnostics(), err);
     if (!evaluated.ok()) {
         return 1;
@@ -319,8 +487,8 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     if (cmd == "check") {
         const long w = std::lround(scene.artboard_w);
         const long h = std::lround(scene.artboard_h);
-        out << "ok: " << loaded.value().manifest.name << " (" << w << "x" << h << "px @ "
-            << scene.dpi << "dpi)\n";
+        out << "ok: " << project.manifest.name << " (" << w << "x" << h << "px @ " << scene.dpi
+            << "dpi)\n";
         return 0;
     }
 
@@ -329,20 +497,6 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         iopts.format = parsed.inspect_format;
         iopts.include_anchors = parsed.include_anchors;
         out << inspect::inspect_scene(scene, iopts);
-        return 0;
-    }
-
-    if (cmd == "render") {
-        render::RenderOptions ropts;
-        ropts.scale = parsed.render_scale;
-        auto rendered = render::render_scene_to_png(session, scene, parsed.output_path, ropts);
-        emit_diagnostics(rendered.diagnostics(), err);
-        if (!rendered.ok()) {
-            return 1;
-        }
-        const long w = std::max<long>(1L, std::lround(scene.artboard_w * parsed.render_scale));
-        const long h = std::max<long>(1L, std::lround(scene.artboard_h * parsed.render_scale));
-        out << "rendered " << parsed.output_path.string() << " (" << w << "x" << h << "px)\n";
         return 0;
     }
 
@@ -397,6 +551,19 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
         return cmd_init(rest, out, err);
     }
 
+    if (subcmd == "guide") {
+        for (const auto a : rest) {
+            if (a == "-h" || a == "--help") {
+                print_subcommand_help("guide", out);
+                return 0;
+            }
+            err << "error: unknown option '" << a << "' for 'guide'\n";
+            return 2;
+        }
+        out << embedded::cli_guide();
+        return 0;
+    }
+
     if (subcmd == "check" || subcmd == "render" || subcmd == "inspect") {
         CommonArgs parsed;
         const int parse_rc = parse_eval_args(subcmd, rest, parsed, err);
@@ -404,7 +571,7 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             return parse_rc;
         }
         if (parsed.show_help) {
-            print_usage(out);
+            print_subcommand_help(subcmd, out);
             return 0;
         }
         return run_pipeline(subcmd, parsed, out, err);
