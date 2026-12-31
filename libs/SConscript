@@ -18,4 +18,26 @@ toon_lib = env.StaticLibrary(
     ],
 )
 
-Return("common_lib", "toon_lib")
+expr_lib = env.StaticLibrary(
+    target="codelustrator_expr",
+    source=[
+        "expr/evaluator.cpp",
+    ],
+)
+
+fonts_lib = env.StaticLibrary(
+    target="codelustrator_fonts",
+    source=[
+        "fonts/sfnt_reader.cpp",
+        "fonts/font_resolver.cpp",
+    ],
+)
+
+pkg_lib = env.StaticLibrary(
+    target="codelustrator_pkg",
+    source=[
+        "pkg/import_resolver.cpp",
+    ],
+)
+
+Return("common_lib", "toon_lib", "expr_lib", "fonts_lib", "pkg_lib")
