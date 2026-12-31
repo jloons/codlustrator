@@ -543,3 +543,97 @@ nodes:
     REQUIRE(grp.children[0].clip_node != nullptr);
     CHECK(grp.children[0].clip_node->id == "custom_clip");
 }
+
+TEST_CASE("ProjectLoader parses Stage 12 typography, text_path, origin, scale, vars, qualified anchors, and stroke.color: fill") {
+    TempDir tmp("stage12_loader");
+    tmp.write_file("project.toon", "name: s12\n");
+    tmp.write_file("styles/typo.toon", R"(kind: style
+font: @fonts/main
+size: 24px
+text_align: center
+wrap: word
+line_height: 1.3
+letter_spacing: 1.1
+italic: true
+stroke:
+  color: fill
+  width: 1px
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+vars:
+  margin: 40px
+  v_top: [200px, 50px]
+  v_shift: [10px, -5px]
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: title
+    type: text
+    content: "CURVED TITLE"
+    style: @styles/typo
+    max_width: 300px
+    max_height: 120px
+    italic: 0.25
+    path: "M 40 200 A 160 160 0 0 1 360 200"
+    start_offset: 50%
+    side: right
+    path_overflow: extend
+  - id: ring
+    type: ellipse
+    rx: 20px
+    ry: 10px
+    origin: center
+    scale: 2.5
+    fill: #ff8800
+    stroke:
+      color: fill
+      width: 2px
+  - id: tri
+    type: polygon
+    points: [$v_top, [100px, 200px], [300px, 200px]]
+    anchors:
+      tip: $v_top
+    pin:
+      self: center
+      target: cat.body.neck_socket
+      offset: $v_shift
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* st = res.value().find_style("typo");
+    REQUIRE(st != nullptr);
+    REQUIRE(st->text_align.has_value());
+    CHECK(*st->text_align == ir::TextAlign::Center);
+    REQUIRE(st->wrap.has_value());
+    CHECK(*st->wrap == ir::TextWrapMode::Word);
+    REQUIRE(st->stroke.has_value());
+    CHECK(st->stroke->color_from_fill);
+
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->vars.size() == 3);
+    CHECK(std::holds_alternative<ir::RawExpr>(g->vars[0].value));
+    CHECK(std::holds_alternative<ir::PointExprIR>(g->vars[1].value));
+
+    REQUIRE(g->nodes.size() == 3);
+    const auto& txt = std::get<ir::TextIR>(g->nodes[0].payload);
+    CHECK(txt.path.has_value());
+    CHECK(txt.side == ir::TextPathSide::Right);
+    CHECK(txt.path_overflow == ir::TextPathOverflow::Extend);
+
+    REQUIRE(g->nodes[1].origin.has_value());
+    CHECK(g->nodes[1].origin->keyword == "center");
+    CHECK(g->nodes[1].scale.has_value());
+
+    const auto& poly = std::get<ir::PolygonIR>(g->nodes[2].payload);
+    REQUIRE(poly.points.size() == 3);
+    CHECK(poly.points[0].point_ref.has_value());
+    REQUIRE(g->nodes[2].anchor_link.has_value());
+    CHECK(g->nodes[2].anchor_link->target_node_id == "cat.body");
+    CHECK(g->nodes[2].anchor_link->target_anchor == "neck_socket");
+    CHECK(g->nodes[2].anchor_link->offset_point_ref.has_value());
+}

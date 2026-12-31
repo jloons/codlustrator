@@ -813,6 +813,114 @@ private:
         return std::nullopt;
     }
 
+    ir::TextAlign parse_text_align(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222", "'text_align' must be 'left', 'center', or 'right'", n.span);
+            return ir::TextAlign::Left;
+        }
+        const std::string& s = n.as_string();
+        if (s == "left") return ir::TextAlign::Left;
+        if (s == "center") return ir::TextAlign::Center;
+        if (s == "right") return ir::TextAlign::Right;
+        diags_.add_error("E222",
+                         "unknown text_align '" + s + "' (expected 'left', 'center', or 'right')",
+                         n.span);
+        return ir::TextAlign::Left;
+    }
+
+    ir::TextWrapMode parse_text_wrap(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error(
+                "E222", "'wrap' must be 'none', 'word', 'character', 'smart', or 'ellipsis'",
+                n.span);
+            return ir::TextWrapMode::None;
+        }
+        const std::string& s = n.as_string();
+        if (s == "none") return ir::TextWrapMode::None;
+        if (s == "word") return ir::TextWrapMode::Word;
+        if (s == "character") return ir::TextWrapMode::Character;
+        if (s == "smart") return ir::TextWrapMode::Smart;
+        if (s == "ellipsis") return ir::TextWrapMode::Ellipsis;
+        diags_.add_error("E222",
+                         "unknown wrap mode '" + s +
+                             "' (expected 'none', 'word', 'character', 'smart', or 'ellipsis')",
+                         n.span);
+        return ir::TextWrapMode::None;
+    }
+
+    ir::TextPathSide parse_text_path_side(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222", "'side' must be 'left' or 'right'", n.span);
+            return ir::TextPathSide::Left;
+        }
+        const std::string& s = n.as_string();
+        if (s == "left") return ir::TextPathSide::Left;
+        if (s == "right") return ir::TextPathSide::Right;
+        diags_.add_error("E222", "unknown text path side '" + s + "' (expected 'left' or 'right')",
+                         n.span);
+        return ir::TextPathSide::Left;
+    }
+
+    ir::TextPathOverflow parse_text_path_overflow(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222", "'path_overflow' must be 'clip', 'wrap', or 'extend'", n.span);
+            return ir::TextPathOverflow::Auto;
+        }
+        const std::string& s = n.as_string();
+        if (s == "clip") return ir::TextPathOverflow::Clip;
+        if (s == "wrap") return ir::TextPathOverflow::Wrap;
+        if (s == "extend") return ir::TextPathOverflow::Extend;
+        diags_.add_error("E222",
+                         "unknown path_overflow '" + s + "' (expected 'clip', 'wrap', or 'extend')",
+                         n.span);
+        return ir::TextPathOverflow::Auto;
+    }
+
+    ir::NumberProp parse_italic_prop(const toon::DocNode& n) {
+        if (n.is_bool()) {
+            return ir::NumberProp::literal(n.as_bool() ? 0.18 : 0.0, n.span);
+        }
+        return parse_number_prop(n);
+    }
+
+    static bool is_builtin_anchor_keyword(std::string_view s) noexcept {
+        return s == "origin" || s == "top-left" || s == "top-center" || s == "top-right" ||
+               s == "center-left" || s == "center" || s == "center-right" || s == "bottom-left" ||
+               s == "bottom-center" || s == "bottom-right";
+    }
+
+    static bool is_point_var_ref(const toon::DocNode& n) noexcept {
+        return n.is_string() && n.as_string().size() >= 2 && n.as_string()[0] == '$';
+    }
+
+    std::optional<ir::OriginIR> parse_origin(const toon::DocNode& n) {
+        ir::OriginIR out;
+        out.span = n.span;
+        if (n.is_string()) {
+            if (is_point_var_ref(n)) {
+                out.point_ref = ir::RawExpr{n.as_string(), n.span};
+                return out;
+            }
+            if (is_builtin_anchor_keyword(n.as_string())) {
+                out.keyword = n.as_string();
+                return out;
+            }
+            diags_.add_error("E214",
+                             "invalid origin '" + n.as_string() +
+                                 "' (expected built-in anchor keyword, [x, y], or $point_var)",
+                             n.span);
+            return std::nullopt;
+        }
+        if (n.is_array() && n.as_array().size() == 2) {
+            out.point = ir::PointExprIR{parse_length_prop(n.as_array()[0]),
+                                        parse_length_prop(n.as_array()[1]), n.span};
+            return out;
+        }
+        diags_.add_error("E214", "'origin' must be an anchor keyword, [x, y] array, or $point_var",
+                         n.span);
+        return std::nullopt;
+    }
+
     ir::StrokeIR parse_stroke(const toon::DocNode& node) {
         ir::StrokeIR stroke;
         stroke.span = node.span;
@@ -822,7 +930,11 @@ private:
         }
         ir::validate_object_keys(node, ir::stroke_schema(), diags_);
         if (const auto* c = node.get("color")) {
-            stroke.color = parse_paint_prop(*c, /*allow_raster_gradients=*/false);
+            if (c->is_string() && c->as_string() == "fill") {
+                stroke.color_from_fill = true;
+            } else {
+                stroke.color = parse_paint_prop(*c, /*allow_raster_gradients=*/false);
+            }
         }
         if (const auto* w = node.get("width")) {
             stroke.width = parse_length_prop(*w);
@@ -938,7 +1050,13 @@ private:
         } else if (has_flat_stroke) {
             ir::StrokeIR st;
             st.span = obj.span;
-            if (flat_color) st.color = parse_paint_prop(*flat_color, false);
+            if (flat_color) {
+                if (flat_color->is_string() && flat_color->as_string() == "fill") {
+                    st.color_from_fill = true;
+                } else {
+                    st.color = parse_paint_prop(*flat_color, false);
+                }
+            }
             if (flat_width) st.width = parse_length_prop(*flat_width);
             if (flat_cap && flat_cap->is_string()) st.cap = flat_cap->as_string();
             if (flat_join && flat_join->is_string()) st.join = flat_join->as_string();
@@ -954,6 +1072,21 @@ private:
         }
         if (const auto* size = obj.get("size")) {
             style.font_size = parse_length_prop(*size);
+        }
+        if (const auto* ta = obj.get("text_align")) {
+            style.text_align = parse_text_align(*ta);
+        }
+        if (const auto* wr = obj.get("wrap")) {
+            style.wrap = parse_text_wrap(*wr);
+        }
+        if (const auto* lh = obj.get("line_height")) {
+            style.line_height = parse_number_prop(*lh);
+        }
+        if (const auto* ls = obj.get("letter_spacing")) {
+            style.letter_spacing = parse_number_prop(*ls);
+        }
+        if (const auto* it = obj.get("italic")) {
+            style.italic = parse_italic_prop(*it);
         }
         if (const auto* effs = obj.get("effects")) {
             style.effects = parse_effects_list(*effs);
@@ -1130,10 +1263,21 @@ private:
             return out;
         }
         for (const auto& f : anchors_node.as_object()) {
+            if (is_point_var_ref(f.value)) {
+                out.push_back(ir::AnchorDeclIR{
+                    f.key,
+                    ir::LengthProp::literal(0.0),
+                    ir::LengthProp::literal(0.0),
+                    f.key_span,
+                    ir::RawExpr{f.value.as_string(), f.value.span},
+                });
+                continue;
+            }
             if (!f.value.is_array() || f.value.as_array().size() != 2) {
-                diags_.add_error("E214",
-                                 "anchor '" + f.key + "' must be a 2-element coordinate array [x, y]",
-                                 f.value.span);
+                diags_.add_error(
+                    "E214",
+                    "anchor '" + f.key + "' must be a 2-element coordinate array [x, y] or $var",
+                    f.value.span);
                 continue;
             }
             const auto& arr = f.value.as_array();
@@ -1172,12 +1316,17 @@ private:
         }
 
         const std::string& tstr = target->as_string();
-        const size_t dot = tstr.find('.');
-        if (dot == std::string::npos || dot == 0 || dot + 1 >= tstr.size() ||
-            tstr.find('.', dot + 1) != std::string::npos) {
+        const size_t dot = tstr.rfind('.');
+        bool bad_segments = (dot == std::string::npos || dot == 0 || dot + 1 >= tstr.size());
+        if (!bad_segments) {
+            if (tstr.front() == '.' || tstr.find("..") != std::string::npos) {
+                bad_segments = true;
+            }
+        }
+        if (bad_segments) {
             diags_.add_error("E214",
                              "invalid anchor target '" + tstr +
-                                 "' (expected '<node_id>.<anchor_name>')",
+                                 "' (expected '<node_path>.<anchor_name>')",
                              target->span);
             return std::nullopt;
         }
@@ -1185,8 +1334,11 @@ private:
         link.target_anchor = tstr.substr(dot + 1);
 
         if (const auto* offset = link_node.get("offset")) {
-            if (!offset->is_array() || offset->as_array().size() != 2) {
-                diags_.add_error("E214", "anchor 'offset' must be a 2-element array [dx, dy]",
+            if (is_point_var_ref(*offset)) {
+                link.offset_point_ref = ir::RawExpr{offset->as_string(), offset->span};
+            } else if (!offset->is_array() || offset->as_array().size() != 2) {
+                diags_.add_error("E214",
+                                 "anchor 'offset' must be a 2-element array [dx, dy] or $point_var",
                                  offset->span);
             } else {
                 link.offset_x = parse_length_prop(offset->as_array()[0]);
@@ -1327,7 +1479,9 @@ private:
         // Common transform / style fields.
         if (const auto* v = obj.get("x")) node.x = parse_length_prop(*v);
         if (const auto* v = obj.get("y")) node.y = parse_length_prop(*v);
+        if (const auto* v = obj.get("origin")) node.origin = parse_origin(*v);
         if (const auto* v = obj.get("rotate")) node.rotate = parse_angle_prop(*v);
+        if (const auto* v = obj.get("scale")) node.scale = parse_number_prop(*v);
         if (const auto* v = obj.get("scale_x")) node.scale_x = parse_number_prop(*v);
         if (const auto* v = obj.get("scale_y")) node.scale_y = parse_number_prop(*v);
         if (const auto* v = obj.get("opacity")) node.opacity = parse_number_prop(*v);
@@ -1480,7 +1634,11 @@ private:
             }
             ir::PolygonIR p;
             for (const auto& pt : pts->as_array()) {
-                if (pt.is_array() && pt.as_array().size() == 2) {
+                if (is_point_var_ref(pt)) {
+                    p.points.push_back(ir::PointExprIR{ir::LengthProp::literal(0.0),
+                                                       ir::LengthProp::literal(0.0), pt.span,
+                                                       ir::RawExpr{pt.as_string(), pt.span}});
+                } else if (pt.is_array() && pt.as_array().size() == 2) {
                     p.points.push_back(ir::PointExprIR{parse_length_prop(pt.as_array()[0]),
                                                        parse_length_prop(pt.as_array()[1]),
                                                        pt.span});
@@ -1489,7 +1647,8 @@ private:
                     p.points.push_back(ir::PointExprIR{parse_length_prop(*pt.get("x")),
                                                        parse_length_prop(*pt.get("y")), pt.span});
                 } else {
-                    diags_.add_error("E211", "polygon point must be [x, y] or {x, y}", pt.span);
+                    diags_.add_error("E211", "polygon point must be [x, y], {x, y}, or $point_var",
+                                     pt.span);
                 }
             }
             if (const auto* fill = obj.get("fill")) p.fill = parse_paint_prop(*fill, true);
@@ -1518,6 +1677,21 @@ private:
             if (const auto* size = obj.get("size")) t.size = parse_length_prop(*size);
             if (const auto* fill = obj.get("fill")) t.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) t.stroke = parse_stroke(*stroke);
+            if (const auto* ta = obj.get("text_align")) t.text_align = parse_text_align(*ta);
+            if (const auto* mw = obj.get("max_width")) t.max_width = parse_length_prop(*mw);
+            if (const auto* mh = obj.get("max_height")) t.max_height = parse_length_prop(*mh);
+            if (const auto* wr = obj.get("wrap")) t.wrap = parse_text_wrap(*wr);
+            if (const auto* lh = obj.get("line_height")) t.line_height = parse_number_prop(*lh);
+            if (const auto* ls = obj.get("letter_spacing")) {
+                t.letter_spacing = parse_number_prop(*ls);
+            }
+            if (const auto* it = obj.get("italic")) t.italic = parse_italic_prop(*it);
+            if (const auto* pth = obj.get("path")) t.path = parse_string_prop(*pth);
+            if (const auto* so = obj.get("start_offset")) t.start_offset = parse_length_prop(*so);
+            if (const auto* sd = obj.get("side")) t.side = parse_text_path_side(*sd);
+            if (const auto* po = obj.get("path_overflow")) {
+                t.path_overflow = parse_text_path_overflow(*po);
+            }
             node.payload = std::move(t);
         } else if (type == "image") {
             const auto* src = obj.get("src");
@@ -1780,6 +1954,44 @@ private:
                             decl.default_value = ir::RawExpr{node_to_raw_text(*def), def->span};
                         }
                         graphic.params.push_back(std::move(decl));
+                    }
+                }
+            }
+
+            if (const auto* vars = root.get("vars")) {
+                if (!vars->is_object()) {
+                    diags_.add_error("E203", "'vars' must be an object", vars->span);
+                } else {
+                    for (const auto& f : vars->as_object()) {
+                        if (f.value.is_array()) {
+                            if (f.value.as_array().size() != 2) {
+                                diags_.add_error(
+                                    "E203",
+                                    "point var '" + f.key + "' must be a 2-element array [x, y]",
+                                    f.value.span);
+                                continue;
+                            }
+                            const auto& arr = f.value.as_array();
+                            graphic.vars.push_back(ir::VarDeclIR{
+                                f.key,
+                                ir::PointExprIR{parse_length_prop(arr[0]),
+                                                parse_length_prop(arr[1]), f.value.span},
+                                f.key_span,
+                            });
+                        } else if (f.value.is_string() || f.value.is_int() ||
+                                   f.value.is_number() || f.value.is_bool()) {
+                            graphic.vars.push_back(ir::VarDeclIR{
+                                f.key,
+                                ir::RawExpr{node_to_raw_text(f.value), f.value.span},
+                                f.key_span,
+                            });
+                        } else {
+                            diags_.add_error(
+                                "E203",
+                                "var '" + f.key +
+                                    "' must be a scalar expression or 2-element point [x, y]",
+                                f.value.span);
+                        }
                     }
                 }
             }
