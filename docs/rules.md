@@ -1,0 +1,87 @@
+# Engineering Rules & Conventions
+
+This document establishes the engineering standards for **codelustrator**. All contributors—human and AI—must follow these rules.
+
+---
+
+## 1. Language Policy
+
+- **Everything in the repository must be in English:** source code, identifiers, comments, error messages, `README.md`, `GEMINI.md`, `docs/`, `specs/`, commit messages, and every example project tracked by Git.
+
+---
+
+## 2. Git & Commit Discipline
+
+- **Atomic commits:** Keep every commit focused on a single specification, feature slice, or bug fix that can be summarized in one short line.
+- **Commit message style:** Use concise Conventional Commits in English:
+  - `docs: add engineering rules and module guidelines`
+  - `specs: refine stage 02 flyer schema`
+  - `libs/toon: implement tabular array parser`
+  - `core/eval: resolve named anchor pin constraints`
+  - `cli: add inspect subcommand with TOON output`
+- **Clean working tree:** Never commit build artifacts, editor swap files, or temporary rendered images. All build outputs must live under `build/`.
+
+---
+
+## 3. Architectural Boundaries
+
+- **Layered separation:**
+  - `thirdparty/` contains vendored external libraries only.
+  - `libs/` contains self-contained first-party libraries with minimal dependencies (no dependency on `core/` or `cli/`).
+  - `core/` depends only on `libs/` and internal adapters (such as its isolated ThorVG renderer bridge). `core/` is a non-executable library.
+  - `cli/` is a thin shell over `core/` and `libs/`. Business logic must never live in `cli/`.
+- **Strict `thirdparty/` boundary:**
+  - `cli/` must never include headers from `thirdparty/`.
+  - `core/` must isolate ThorVG usage inside a dedicated render bridge (`core/render/`) so the IR and evaluator remain renderer-independent.
+  - Upstream code in `thirdparty/` must remain unmodified except for minimal patches explicitly recorded in `thirdparty/README.md`.
+  - All upstream `LICENSE` files and copyright notices must be preserved verbatim.
+- **UI-agnostic, non-locking `core/`:**
+  - `core/` must never depend on windowing, GUI frameworks, or terminal output.
+  - `core/` must never hold persistent file locks or open file handles on user projects between calls. Source files are read into memory snapshots so external editors, Git, AI agents, and future VS Code-style visual editors can safely read/write the same project simultaneously.
+  - Any future file-writing operation must be atomic (write to temporary sibling file, then rename).
+
+---
+
+## 4. C++20 Coding Standards
+
+- **Standard & Compiler:** C++20 compiled with **Clang**.
+- **Formatting:** Follow [.clang-format](../.clang-format). Run `clang-format` before committing C/C++ files.
+- **Memory safety & RAII:**
+  - Never use raw owning `new`/`delete` in first-party code. Prefer value semantics, `std::unique_ptr`, `std::vector`, `std::string`, and `std::string_view`.
+- **Error handling:**
+  - First-party libraries (`core/`, `libs/`) compile without exceptions (`-fno-exceptions`) and use explicit `Result<T, Diagnostics>` return types.
+  - Diagnostics must carry structured `SourceSpan { file, line, col }`, severity (`error`, `warning`, `note`), and clear actionable messages formatted like compiler diagnostics (`file:line:col: error: ...`).
+  - Validators should collect and report multiple diagnostics in a single pass whenever safe.
+- **Zero-warning policy:** First-party code compiles with `-Wall -Wextra` (and `-Wpedantic` where practical) and must emit zero warnings.
+
+---
+
+## 5. Build System & Sanitizers
+
+- **Build tool:** **SCons** with out-of-tree compilation using `VariantDir` into `build/<mode>/`.
+- **Build modes:**
+  - `debug` (default during development):
+    - First-party code (`core/`, `libs/`, `cli/`, `tests/`): `-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined`
+    - Third-party code (`thirdparty/`): `-O2` without sanitizers (compiled once and cached as static libraries).
+  - `release`:
+    - All code compiled with `-O3 -DNDEBUG` without sanitizers.
+- **Cleanliness:** No `.o`, `.a`, or binary artifacts may ever be emitted outside `build/`.
+
+---
+
+## 6. Testing Policy
+
+- **Framework:** `doctest` (single-header MIT, vendored in `thirdparty/doctest/`).
+- **Mandatory coverage:** Every new module, parser feature, expression operator, anchor rule, or renderer capability in `libs/` or `core/` must add corresponding tests in `tests/`.
+- **Verification gate:** `scons test` must build cleanly and pass all tests under **ASan + UBSan** with zero memory leaks or undefined behavior before a stage or feature is considered done.
+
+---
+
+## 7. Documentation Lifecycle (`specs/` -> `docs/`)
+
+- **`specs/` is temporary:** It holds numbered, forward-looking design specifications (`00_...`, `01_...`, ...) describing what we plan to build.
+- **`docs/` is permanent and distributed:** Root documentation lives in `docs/`, while implementation documentation lives alongside each module (`core/docs/`, `libs/docs/`, `cli/docs/`).
+- **Graduation rule:** A stage in `specs/` is only marked `done` in `specs/README.md` once:
+  1. The implementation builds cleanly and passes `scons test` under ASan + UBSan.
+  2. Real, implementation-accurate documentation has been written in the corresponding module `docs/` directory.
+- Once a milestone's specs have been fully absorbed into `docs/`, those temporary spec files should be removed to keep a single source of truth.

@@ -1,0 +1,28 @@
+# Build outputs (all SCons VariantDir outputs live here)
+/build/
+.sconsign.dblite
+.sconsign.dblite*
+
+# Compiled objects and libraries (safety net outside build/)
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Tooling and IDE metadata
+compile_commands.json
+.cache/
+.clangd/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temporary rendered outputs
+*.tmp.png
+*.tmp.gif
