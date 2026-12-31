@@ -1,0 +1,18 @@
+Import("firstparty_env", "core_lib", "common_lib", "thorvg_lib", "doctest_inc", "build_dir")
+
+env = firstparty_env.Clone()
+env.Append(
+    CXXFLAGS=["-isystem", doctest_inc.abspath],
+    CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"],
+)
+
+test_bin = env.Program(
+    target=f"#{build_dir}/bin/codelustrator_tests",
+    source=[
+        "test_main.cpp",
+        "test_smoke.cpp",
+    ],
+    LIBS=[core_lib, common_lib, thorvg_lib] + list(env["LIBS"]),
+)
+
+Return("test_bin")
