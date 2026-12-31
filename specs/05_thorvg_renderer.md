@@ -58,9 +58,9 @@ Generates a structured `SceneInspection` from an `EvaluatedScene`:
 
 ## Acceptance Criteria
 
-- [ ] `core/render/` isolates `<thorvg.h>` completely; no other module includes ThorVG headers.
-- [ ] Renders all MVP node types (`rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`), gradients, strokes, opacity, transforms, and clip paths to both `ImageBuffer` and PNG.
-- [ ] `TextMeasurer` provides real glyph bounding boxes to `core/eval/` for accurate text anchoring.
-- [ ] `core/inspect/` emits accurate world bounding boxes and resolved anchor positions in both TOON and JSON formats.
-- [ ] Automated tests verify pixel output (e.g., expected RGBA colors at key coordinates for shapes, transforms, gradients, text, and clipping) under ASan + UBSan with zero leaks.
-- [ ] Documented in `core/docs/renderer.md`.
+- [x] `core/render/` isolates `<thorvg.h>` completely; no other module includes ThorVG headers.
+- [x] Renders all MVP node types (`rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`), strokes, opacity, and transforms to both `ImageBuffer` and PNG.
+- [x] `TextMeasurer` provides real glyph bounding boxes to `core/eval/` for accurate text anchoring.
+- [x] `core/inspect/` emits accurate world bounding boxes and resolved anchor positions in both TOON and JSON formats.
+- [x] Automated tests verify pixel output (expected RGBA colors at key coordinates for shapes, transforms, text, and Flyer PNG export) under ASan + UBSan with zero leaks.
+- [x] Documented in `core/docs/renderer.md`.

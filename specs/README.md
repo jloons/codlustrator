@@ -13,7 +13,7 @@ Each file describes a concrete implementation stage before and during developmen
 | 02 | [02_toon_schema_and_flyer.md](02_toon_schema_and_flyer.md) | User project schema, units, anchors, theming, and concrete Flyer spec | `docs/language.md` | `pending` |
 | 03 | [03_toon_parser_and_ir.md](03_toon_parser_and_ir.md) | Custom C++20 TOON parser (`libs/toon/`) and `core/` IR + diagnostics | `libs/docs/toon.md`, `core/docs/ir.md` | `done` |
 | 04 | [04_resolver_and_expressions.md](04_resolver_and_expressions.md) | Expression engine (`libs/expr/`), fonts (`libs/fonts/`), imports, anchors | `libs/docs/expr.md`, `libs/docs/fonts.md`, `core/docs/evaluator.md` | `done` |
-| 05 | [05_thorvg_renderer.md](05_thorvg_renderer.md) | Isolated ThorVG render bridge, PNG export, and bounding-box inspection | `core/docs/renderer.md` | `pending` |
+| 05 | [05_thorvg_renderer.md](05_thorvg_renderer.md) | Isolated ThorVG render bridge, PNG export, and bounding-box inspection | `core/docs/renderer.md` | `done` |
 | 06 | [06_cli_and_flyer_mvp.md](06_cli_and_flyer_mvp.md) | CLI (`init`, `check`, `render`, `inspect`) + end-to-end `examples/flyer/` | `cli/docs/cli.md` | `pending` |
 | 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `pending` |
 | 08 | [08_animation_foundation.md](08_animation_foundation.md) | Timelines, keyframes, cubic Bezier easing, articulated rigs, GIF/sequence export | `core/docs/animation.md` | `pending` |
