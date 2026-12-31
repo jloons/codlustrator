@@ -11,7 +11,7 @@ Use **codlustrator** to build modular, parameterized, Git-friendly 2D vector ill
 
 Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the executable in this order:
 
-1. **System / user `PATH` (including `~/.local/bin/codlustrator` wrapper):** `command -v codlustrator`
+1. **System / user `PATH` (`~/.local/bin/codlustrator` native binary or container wrapper):** `command -v codlustrator`
 2. **Local engine build (if working inside the engine repo):** `./build/release/bin/codlustrator` or `./build/debug/bin/codlustrator`
 3. **Container image (Podman or Docker, no host install required):**
    ```bash
@@ -29,13 +29,12 @@ Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the exec
      ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
    ```
    *(If a project uses local `deps:` outside `$PWD`, mount the shared parent directory via `CODLUSTRATOR_ROOT=<parent>` with the wrapper or adjust `-v <parent>:<parent>`.)*
-4. **Native run via Nix (if Nix with flakes is installed):**
+4. **Linux user installer (if missing):**
    ```bash
-   nix run github:jloons/codlustrator -- <subcommand> [args...]
-   ```
-5. **Linux container wrapper installer (if missing):**
-   ```bash
+   # Native user binary (~/.local/bin/codlustrator; requires host `git` for remote `git:` deps)
    curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+   # Or container-backed wrapper (Podman/Docker):
+   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
    ```
 
 ## Recommended AI & Developer Workflow

@@ -12,13 +12,6 @@ On Debian/Ubuntu:
 sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev scons
 ```
 
-Or enter a reproducible development shell via Nix (`flake.nix`):
-```bash
-nix develop
-# Or build the release package directly:
-nix build && ./result/bin/codlustrator --version
-```
-
 No external system graphics libraries (`libpng`, `libjpeg`, `freetype`, etc.) are required—all third-party dependencies are vendored and built statically from [thirdparty/](../thirdparty/README.md).
 
 ## Common Commands
@@ -32,6 +25,9 @@ scons test -j$(nproc)
 
 # Optimized release build (-O3 -DNDEBUG, no sanitizers)
 scons mode=release -j$(nproc)
+
+# Portable Linux release build (statically links libstdc++ and libgcc)
+scons mode=release portable=yes -j$(nproc)
 
 # Debug build without sanitizers (useful for profiling)
 scons mode=debug sanitize=no -j$(nproc)

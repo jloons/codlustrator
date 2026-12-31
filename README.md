@@ -4,35 +4,26 @@
 
 Instead of storing artwork inside monolithic binary files or giant single-file SVGs, a `codlustrator` project organizes reusable design entities (palettes, styles, fonts) and graphical artwork (scenes, templates, components) as small, human- and AI-friendly `.toon` source files that compose like software libraries and render cleanly via [ThorVG](https://github.com/thorvg/thorvg).
 
-## Quick Install (Linux via Podman or Docker)
+## Quick User Install (Linux)
 
-Install the `~/.local/bin/codlustrator` container wrapper backed by `ghcr.io/jloons/codlustrator:0.1`:
+Install the prebuilt native binary (~600 KB) for your user into `~/.local/bin/codlustrator` (no root or containers required):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
 codlustrator --version
 ```
 
-Or run directly from the OCI image without installing anything:
+> **Host packages (without containers):** Make sure required runtime tools are installed via your distro package manager—currently `git` (for `deps sync`/`update` remote packages) and optional system fonts if not bundling `.ttf` files (e.g., `sudo apt install git fonts-dejavu-core`). See [docs/install.md](docs/install.md) for the full dependency table, manual download, and uninstall steps.
+
+Prefer containerized execution via **Podman** or **Docker** (`ghcr.io/jloons/codlustrator`)? Pass `--container` to `install.sh` or run directly from the OCI image:
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
+# Or run directly without installing:
 podman run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/jloons/codlustrator:0.1 --version
 ```
 
 See [docs/containers.md](docs/containers.md) for Docker usage, local `Containerfile` builds, SELinux notes, and `CODLUSTRATOR_ROOT`.
-
-## Native Install via Nix (Linux & macOS)
-
-If you have Nix with flakes enabled (on Debian: `sudo apt install nix-setup-systemd`), you can run or install a native binary directly from GitHub with no container mount limitations:
-
-```bash
-# Run once without installing
-nix run github:jloons/codlustrator -- --version
-
-# Install into your user profile (PATH)
-nix profile install github:jloons/codlustrator
-codlustrator --version
-```
 
 ## Build from Source & Quickstart
 
@@ -81,16 +72,16 @@ codlustrator/
 ├── tests/         # doctest unit & end-to-end integration tests
 ├── examples/      # Reference projects (`examples/flyer/`, `examples/flyer-lib/`, `examples/rig/`)
 ├── skills/        # Canonical cross-agent Skill (`SKILL.md`) embedded into `codlustrator guide` & `init`
-├── scripts/       # Linux Podman/Docker wrapper installer & uninstaller (`install.sh`, `uninstall.sh`)
+├── scripts/       # Linux user installer & uninstaller (`install.sh` native/--container, `uninstall.sh`)
 ├── Containerfile  # Multi-stage Podman/Docker image definition (published to GHCR)
-├── flake.nix      # Reproducible Nix package & devShell (Linux & macOS)
-├── docs/          # Permanent engineering, architecture, build, container, and language docs
+├── docs/          # Permanent engineering, architecture, install, build, container, and language docs
 ├── specs/         # Graduated stage roadmap archive (see `specs/README.md`)
 └── build/         # Out-of-tree SCons build artifacts (gitignored)
 ```
 
 ## Documentation
 
+- Native Linux user installation & host packages: [docs/install.md](docs/install.md)
 - Container installation & usage (Podman/Docker): [docs/containers.md](docs/containers.md)
 - Architecture overview: [docs/architecture.md](docs/architecture.md)
 - Build & sanitizers guide: [docs/build.md](docs/build.md)

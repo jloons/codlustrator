@@ -11,14 +11,14 @@ Because `codlustrator` is a stateless CLI, you can either install a lightweight 
 Requires **Podman** or **Docker** on Linux. This script detects your container engine, pulls `ghcr.io/jloons/codlustrator:0.1`, and installs an executable wrapper at `~/.local/bin/codlustrator`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
 ```
 
 To pin an exact release version (e.g., `0.1.0`) or select a specific engine:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh \
-  | bash -s -- --tag 0.1.0 --engine podman
+  | bash -s -- --container --tag 0.1.0 --engine podman
 ```
 
 Verify the installation:
@@ -35,10 +35,10 @@ codlustrator guide | head -n 15
 
 ### Updating an Existing Installation
 
-Re-running `scripts/install.sh` is safe and idempotent: it pulls the latest container image for the selected tag and atomically replaces `~/.local/bin/codlustrator` while keeping your cached remote dependencies intact:
+Re-running `scripts/install.sh --container` is safe and idempotent: it pulls the latest container image for the selected tag and atomically replaces `~/.local/bin/codlustrator` while keeping your cached remote dependencies intact:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
 ```
 
 ### How the Wrapper Works
@@ -109,8 +109,8 @@ docker build -t codlustrator:local -f Containerfile .
 You can also install the wrapper pointing at your locally built image without pulling from GHCR:
 
 ```bash
-./scripts/install.sh --image localhost/codlustrator --tag local --no-pull
-# (For Docker: --image codlustrator --tag local --no-pull)
+./scripts/install.sh --container --image localhost/codlustrator --tag local --no-pull
+# (For Docker: --container --image codlustrator --tag local --no-pull)
 ```
 
 ### Optional: Creating a Reusable Named Container
