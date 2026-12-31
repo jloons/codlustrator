@@ -40,11 +40,21 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
 
 ---
 
-## 4. Primitives & Dual `path`
+## 4. Primitives, Gradients & Dual `path`
 
 Supported node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
 
 A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 100 0 Z"`) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+
+**Gradients (`fill`, `artboard.background`, `styles/`, and `stroke.color`):**
+- Native multi-stop gradients (`stops[N]{offset,color}:`, `spread: pad | reflect | repeat`):
+  - `type: linear` (`angle:` or `from: [x1, y1]` + `to: [x2, y2]`)
+  - `type: radial` (`center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`)
+  - `type: conic` (`center: [cx, cy]`, `angle`)
+- 2D node gradients (`fill`, `artboard.background`, `text`, `styles/`):
+  - `type: freeform` (`power`, optional `background`, `points[N]{x,y,color,weight,radius}:`)
+  - `type: mesh` (`rows`, `cols`, `interpolation: smooth | linear`, `points[R*C]{x,y,color}:`)
+- Gradient sub-properties (`fill.angle`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `stroke.color.stops[i].*`) are animatable in `timeline.tracks`.
 
 ---
 

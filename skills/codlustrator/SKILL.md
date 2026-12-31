@@ -123,6 +123,12 @@ entries:
 Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
 
 - `path` accepts **either** `d: "M 0 0 L 100 0 Z"` **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
+  - `linear`: `angle` (or `from: [x1, y1]` + `to: [x2, y2]`), `spread: pad|reflect|repeat`, `stops[N]{offset,color}:`.
+  - `radial`: `center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`, `spread`, `stops[N]{offset,color}:`.
+  - `conic`: `center: [cx, cy]`, `angle`, `stops[N]{offset,color}:`.
+  - `freeform` (arbitrary color nodes): `power`, optional `background`, `points[N]{x,y,color,weight,radius}:`.
+  - `mesh` (`rows × cols` deformable grid): `rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{x,y,color}:`.
 - Fonts (`fonts/*.toon`): `source: file` (`path: assets/font.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
 
 ## Composition, Templates & Named Anchors
@@ -150,6 +156,6 @@ timeline:
         2.0s,-20deg,linear
 ```
 
-- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`.
+- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, plus gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.

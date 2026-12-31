@@ -34,9 +34,10 @@ Result<bool> render_scene_to_png(const RenderSession& session,
                                  const RenderOptions& options = {});
 ```
 
-### Node Mapping
-- `EvaluatedRect`, `EvaluatedCircle`, `EvaluatedEllipse`, `EvaluatedLine`, `EvaluatedPolygon`, `EvaluatedPath` (`M`/`L`/`C`/`Z`) -> `tvg::Shape` with fill, stroke width/color/cap/join.
-- `EvaluatedText` -> `tvg::Text` (loaded via `RenderSession` memory cache, fill, optional outline).
+### Node & Paint Mapping
+- `EvaluatedRect`, `EvaluatedCircle`, `EvaluatedEllipse`, `EvaluatedLine`, `EvaluatedPolygon`, `EvaluatedPath` (`M`/`L`/`C`/`Z`) -> `tvg::Shape` with solid or native ThorVG gradient (`LinearGradient`, `RadialGradient` with focal point/radius, `ConicGradient`) fills and strokes.
+- **CPU 2D Node Gradients (`core/render/gradient_rasterizer.{h,cpp}`):** `EvaluatedFreeformGradient` (Shepard/Gaussian weighted color nodes) and `EvaluatedMeshGradient` (`rows × cols` deformable quad grid with `smooth` Catmull-Rom bicubic or `linear` bilinear interpolation) synthesize premultiplied `ABGR8888` pixel buffers (capped safely at `4096px` per axis, RAII-owned for the canvas lifetime), wrapped in `tvg::Picture` and clipped to the exact vector shape via `Paint::clip(Shape*)` (with strokes rendered cleanly on top) or masked to `EvaluatedText` via `MaskMethod::Alpha`.
+- `EvaluatedText` -> `tvg::Text` (loaded via `RenderSession` memory cache, solid or gradient fill, optional outline).
 - `EvaluatedImage` -> `tvg::Picture` (PNG/JPG/SVG static loaders).
 - `EvaluatedGroup` -> `tvg::Scene` preserving hierarchical transforms and group opacity.
 - Output dimensions match `round(artboard_w * scale)` x `round(artboard_h * scale)`.
