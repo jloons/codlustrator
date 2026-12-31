@@ -1,0 +1,17 @@
+Import("firstparty_env", "thorvg_inc")
+
+# Only core/render/ is permitted to include <thorvg.h>.
+render_env = firstparty_env.Clone()
+render_env.Append(
+    CXXFLAGS=["-isystem", thorvg_inc.abspath],
+    CPPDEFINES=["TVG_STATIC"],
+)
+
+render_objs = render_env.StaticObject(
+    source=[
+        "render/session.cpp",
+    ]
+)
+
+core_lib = firstparty_env.StaticLibrary(target="codelustrator_core", source=render_objs)
+Return("core_lib")

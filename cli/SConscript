@@ -1,0 +1,11 @@
+Import("firstparty_env", "core_lib", "common_lib", "thorvg_lib", "build_dir")
+
+env = firstparty_env.Clone()
+
+cli_bin = env.Program(
+    target=f"#{build_dir}/bin/codelustrator",
+    source=["main.cpp"],
+    LIBS=[core_lib, common_lib, thorvg_lib] + list(env["LIBS"]),
+)
+
+Return("cli_bin")

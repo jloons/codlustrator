@@ -1,0 +1,10 @@
+Import("firstparty_env")
+
+env = firstparty_env.Clone()
+
+common_sources = [
+    "common/version.cpp",
+]
+
+common_lib = env.StaticLibrary(target="codelustrator_common", source=common_sources)
+Return("common_lib")
