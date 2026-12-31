@@ -938,3 +938,134 @@ artboard:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer renders Stage 14 polar/items patterns and watertight animated polymesh with zero ThorVG changes") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage14_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "styles");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage14-render\nentries:\n  default: @art/main\n");
+    write_f("styles/facet.toon", "kind: style\nstroke:\n  color: fill\n  width: 0.8px\n");
+    write_f("art/dot_comp.toon", R"(kind: component
+params:
+  col:
+    type: Color
+bounds:
+  width: 20px
+  height: 20px
+nodes:
+  - id: c
+    type: circle
+    r: 10px
+    fill: $col
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+  background: #000000
+nodes:
+  - id: clock_ticks
+    type: pattern
+    mode: polar
+    x: 70px
+    y: 100px
+    count: 4
+    radius: 40px
+    start_angle: -90deg
+    sweep: 360deg
+    align_rotation: true
+    node:
+      type: rect
+      width: 10px
+      height: 10px
+      origin: center
+      fill: #00ff00
+
+  - id: item_dots
+    type: pattern
+    mode: items
+    items[2]{x,col}:
+      140px,#ff0000
+      170px,#0000ff
+    node:
+      type: use
+      ref: @art/dot_comp
+      x: $item.x
+      y: 20px
+      with:
+        col: $item.col
+
+  - id: gem
+    type: polymesh
+    style: @styles/facet
+    vertices[4]{id,x,y}:
+      top,240px,40px
+      left,200px,100px
+      right,280px,100px
+      bot,240px,160px
+    faces[2]{vertices,fill}:
+      "top left right",#ff4488
+      "left bot right",#4488ff
+
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: gem.vertices.top.y
+      keyframes[2]{time,value,ease}:
+        0.0s,40px,linear
+        1.0s,80px,linear
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0;
+    o0.time_sec = 0.0;
+    auto ev0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(ev0.diagnostics().format_all());
+    REQUIRE(ev0.ok());
+    auto r0 = render::render_scene(session, ev0.value());
+    REQUIRE(r0.ok());
+
+    // 1. Polar clock_ticks: top tick at (70 + 0, 100 - 40) = (70, 60) is green
+    const auto tick_top = sample_pixel(r0.value(), 75, 65);
+    CHECK(tick_top.g > 200);
+
+    // 2. Items component pattern: red dot at (150, 30), blue dot at (180, 30)
+    const auto d0 = sample_pixel(r0.value(), 150, 30);
+    const auto d1 = sample_pixel(r0.value(), 180, 30);
+    CHECK(d0.r > 220);
+    CHECK(d1.b > 220);
+
+    // 3. Watertight polymesh at t=0.0s: upper face pink at (240, 60), lower face blue at (240, 130)
+    const auto g_top_t0 = sample_pixel(r0.value(), 240, 60);
+    const auto g_bot_t0 = sample_pixel(r0.value(), 240, 130);
+    CHECK(g_top_t0.r > 220);
+    CHECK(g_bot_t0.b > 220);
+
+    // 4. At t=1.0s, top vertex moved down to y=80 -> (240, 60) is now black background!
+    eval::EvalOptions o1;
+    o1.time_sec = 1.0;
+    auto ev1 = eval::evaluate_project(loaded.value(), o1);
+    REQUIRE(ev1.ok());
+    auto r1 = render::render_scene(session, ev1.value());
+    REQUIRE(r1.ok());
+    const auto g_top_t1 = sample_pixel(r1.value(), 240, 60);
+    CHECK(g_top_t1.r == 0);
+    CHECK(g_top_t1.b == 0);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
