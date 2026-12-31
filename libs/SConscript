@@ -2,9 +2,20 @@ Import("firstparty_env")
 
 env = firstparty_env.Clone()
 
-common_sources = [
-    "common/version.cpp",
-]
+common_lib = env.StaticLibrary(
+    target="codelustrator_common",
+    source=[
+        "common/version.cpp",
+        "common/diagnostics.cpp",
+    ],
+)
 
-common_lib = env.StaticLibrary(target="codelustrator_common", source=common_sources)
-Return("common_lib")
+toon_lib = env.StaticLibrary(
+    target="codelustrator_toon",
+    source=[
+        "toon/doc_node.cpp",
+        "toon/parser.cpp",
+    ],
+)
+
+Return("common_lib", "toon_lib")
