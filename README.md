@@ -20,7 +20,7 @@ Prefer containerized execution via **Podman** or **Docker** (`ghcr.io/jloons/cod
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
 # Or run directly without installing:
-podman run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/jloons/codlustrator:0.1 --version
+podman run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/jloons/codlustrator:latest --version
 ```
 
 See [docs/containers.md](docs/containers.md) for Docker usage, local `Containerfile` builds, SELinux notes, and `CODLUSTRATOR_ROOT`.

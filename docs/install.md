@@ -14,11 +14,11 @@ Install into `~/.local/bin/codlustrator` (with automatic SHA-256 verification):
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
 ```
 
-Pin a specific release tag (for example `v0.1.1`):
+Pin a specific release tag (replace `vX.Y.Z` with any published GitHub Release tag):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh \
-  | bash -s -- --tag v0.1.1
+  | bash -s -- --tag vX.Y.Z
 ```
 
 If `~/.local/bin` is not yet in your `PATH`, add it and reload your shell:

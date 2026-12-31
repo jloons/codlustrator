@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
 #
 # Pin a specific release tag:
-#   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --tag v0.1.0
+#   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --tag vX.Y.Z
 #
 # Container-backed wrapper mode (requires Podman or Docker):
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
@@ -33,7 +33,7 @@ Modes:
   --container           Install Podman/Docker container wrapper instead of native binary
 
 Common options:
-  --tag <tag>           Release tag (native default: latest, e.g. v0.1.0; container default: 0.1)
+  --tag <tag>           Release or image tag (default: latest; e.g. vX.Y.Z native or X.Y.Z container)
   --bin-dir <dir>       Target user binary directory (default: ~/.local/bin)
   --uninstall           Remove the installed binary or wrapper script
   -h, --help            Show this help message
@@ -210,7 +210,7 @@ install_native() {
 }
 
 install_container() {
-    local tag="${TAG:-0.1}"
+    local tag="${TAG:-latest}"
 
     if [[ -n "$ENGINE" ]]; then
         if [[ "$ENGINE" != "podman" && "$ENGINE" != "docker" ]]; then

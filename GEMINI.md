@@ -25,7 +25,9 @@ This document defines the mandatory operating instructions for AI agents collabo
 7. **Specs-to-Docs Lifecycle & Single-Source-of-Truth Sync:**
    - `specs/` is a **temporary** numbered roadmap for planned work.
    - When completing a stage in `specs/`, write the real, implementation-accurate documentation in the relevant module's `docs/` directory (`core/docs/`, `libs/docs/`, `cli/docs/`, or root `docs/`), update `specs/README.md`, and remove/retire absorbed specs once their milestone is complete.
-   - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++.
+   - **Single source of truth for releases & guides:**
+     - Root **`VERSION`** is the sole source of truth for the engine version (`SConstruct` injects it into C++; `release.yml` enforces `v$(cat VERSION) == tag`). Never hardcode engine version numbers in scripts or docs (use `latest` / `<tag>`).
+     - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++.
    - **Mandatory sync check:** Whenever you modify `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, you MUST review and update in the same feature:
      - `skills/codlustrator/SKILL.md` (and `AGENTS.template.md` if layout/workflow changed),
      - `cli/app.cpp` `--help` messages (if CLI changed), and

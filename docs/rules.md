@@ -85,6 +85,9 @@ This document establishes the engineering standards for **codlustrator**. All co
   1. The implementation builds cleanly and passes `scons test` under ASan + UBSan.
   2. Real, implementation-accurate documentation has been written in the corresponding module `docs/` directory.
 - Once a milestone's specs have been fully absorbed into `docs/`, those temporary spec files should be removed to keep a single source of truth.
+- **Canonical Version (`VERSION`):**
+  - The root `VERSION` file is the single source of truth for the `codlustrator` release version (`SConstruct` injects it into `libs/common/version.cpp`, and `.github/workflows/release.yml` fails immediately if a `v*` Git tag does not match `v$(cat VERSION)`).
+  - Never hardcode engine version numbers in scripts, docs, or `SKILL.md` default commands (use `latest` or `<tag>` placeholders).
 - **Canonical Agent Skill & CLI Guide (Single Source of Truth):**
   - `skills/codlustrator/SKILL.md` and `skills/codlustrator/AGENTS.template.md` are the single canonical sources for agent skills and compact CLI help.
   - `cli/SConscript` embeds them at build time into `build/<mode>/cli/embedded_guides.h`, which directly powers both `codlustrator guide` and `codlustrator init` (`.agents/skills/codlustrator/SKILL.md` + `AGENTS.md`). Never duplicate guide text manually inside C++ source files.

@@ -8,17 +8,17 @@ Because `codlustrator` is a stateless CLI, you can either install a lightweight 
 
 ## 1. Quick Linux Install (Recommended Wrapper Script)
 
-Requires **Podman** or **Docker** on Linux. This script detects your container engine, pulls `ghcr.io/jloons/codlustrator:0.1`, and installs an executable wrapper at `~/.local/bin/codlustrator`:
+Requires **Podman** or **Docker** on Linux. This script detects your container engine, pulls `ghcr.io/jloons/codlustrator:latest`, and installs an executable wrapper at `~/.local/bin/codlustrator`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
 ```
 
-To pin an exact release version (e.g., `0.1.0`) or select a specific engine:
+To pin an exact release version (e.g., `X.Y.Z`) or select a specific engine:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh \
-  | bash -s -- --container --tag 0.1.0 --engine podman
+  | bash -s -- --container --tag X.Y.Z --engine podman
 ```
 
 Verify the installation:
@@ -67,18 +67,18 @@ You do not need to create a persistent container first—the image sets `ENTRYPO
 ### Podman
 ```bash
 # Pull once (or let `podman run` pull automatically)
-podman pull ghcr.io/jloons/codlustrator:0.1
+podman pull ghcr.io/jloons/codlustrator:latest
 
 # Run commands in the current project directory
 podman run --rm \
   -v "$PWD:$PWD" -w "$PWD" \
   -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
   -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
-  ghcr.io/jloons/codlustrator:0.1 check --strict
+  ghcr.io/jloons/codlustrator:latest check --strict
 
 podman run --rm \
   -v "$PWD:$PWD" -w "$PWD" \
-  ghcr.io/jloons/codlustrator:0.1 render
+  ghcr.io/jloons/codlustrator:latest render
 ```
 
 ### Docker
@@ -89,7 +89,7 @@ docker run --rm \
   -v "$PWD:$PWD" -w "$PWD" \
   -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
   -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
-  ghcr.io/jloons/codlustrator:0.1 render
+  ghcr.io/jloons/codlustrator:latest render
 ```
 
 *(On SELinux-enforcing hosts such as Fedora/RHEL, append `:z` to the writable `-v` mounts, e.g., `-v "$PWD:$PWD:z"`.)*
@@ -121,7 +121,7 @@ If you prefer an interactive shell inside a container rather than ephemeral `--r
 podman run -it --name codlustrator-dev \
   --entrypoint /bin/bash \
   -v "$PWD:$PWD" -w "$PWD" \
-  ghcr.io/jloons/codlustrator:0.1
+  ghcr.io/jloons/codlustrator:latest
 ```
 
 ---
@@ -136,13 +136,13 @@ Remove only the `~/.local/bin/codlustrator` wrapper script:
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash
 ```
 
-Remove the wrapper **plus** the local container image and `~/.cache/codlustrator` package cache (`--purge`):
+Remove the wrapper **plus** ALL local `ghcr.io/jloons/codlustrator` image tags (regardless of version) and `~/.cache/codlustrator` package cache (`--purge`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash -s -- --purge
 ```
 
-*(You can also pass `--remove-image`, `--remove-cache`, `--tag <tag>`, or `--bin-dir <dir>` individually.)*
+*(You can also pass `--remove-image`, `--remove-cache`, `--tag <tag>` to remove only one specific tag, or `--bin-dir <dir>` individually.)*
 
 ### Manual Removal
 
@@ -150,9 +150,9 @@ curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/un
 # 1. Remove the CLI wrapper script
 rm -f "$HOME/.local/bin/codlustrator"
 
-# 2. Remove the local OCI image (Podman or Docker)
-podman rmi ghcr.io/jloons/codlustrator:0.1
-# or: docker rmi ghcr.io/jloons/codlustrator:0.1
+# 2. Remove all local OCI images for codlustrator (Podman or Docker)
+podman images --format '{{.Repository}}:{{.Tag}}' --filter reference=ghcr.io/jloons/codlustrator | xargs -r podman rmi
+# or: docker images --format '{{.Repository}}:{{.Tag}}' --filter reference=ghcr.io/jloons/codlustrator | xargs -r docker rmi
 
 # 3. Remove cached remote git: dependencies (optional)
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/codlustrator"

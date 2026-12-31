@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Linux uninstaller for codlustrator (works for both native binary and container wrapper installs).
 #
-# Quick uninstall (removes wrapper script only):
+# Quick uninstall (removes ~/.local/bin/codlustrator only):
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash
 #
-# Full cleanup (wrapper + pulled container image + local dependency cache):
+# Full cleanup (removes binary/wrapper, ALL local container image tags, and package cache):
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash -s -- --purge
 
 set -euo pipefail
 
 IMAGE="${CODLUSTRATOR_IMAGE:-ghcr.io/jloons/codlustrator}"
-TAG="${CODLUSTRATOR_TAG:-0.1}"
+TAG="${CODLUSTRATOR_TAG:-}"
 ENGINE="${CODLUSTRATOR_ENGINE:-}"
 BIN_DIR="${CODLUSTRATOR_BIN_DIR:-$HOME/.local/bin}"
 CACHE_DIR="${CODLUSTRATOR_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/codlustrator}"
@@ -27,9 +27,9 @@ Usage:
 Options:
   --bin-dir <dir>       Directory where codlustrator was installed (default: ~/.local/bin)
   --remove-cache        Also remove the local package cache (~/.cache/codlustrator)
-  --remove-image        Also remove the local container image (<image>:<tag>) if present
-  --purge               Remove binary/wrapper, local package cache, and container image (if present)
-  --tag <tag>           Container image tag to remove with --remove-image/--purge (default: 0.1)
+  --remove-image        Also remove local container image(s) for ghcr.io/jloons/codlustrator
+  --purge               Remove binary/wrapper, local package cache, and ALL local image tags
+  --tag <tag>           Remove only a specific container image tag (default: all local tags)
   --image <repo>        Container image repository (default: ghcr.io/jloons/codlustrator)
   --engine <name>       Force container engine: podman or docker (default: auto-detect)
   -h, --help            Show this help message
@@ -104,16 +104,30 @@ if [[ "$REMOVE_IMAGE" -eq 1 ]]; then
         fi
     fi
 
-    IMAGE_REF="${IMAGE}:${TAG}"
     if [[ -n "$ENGINE" ]]; then
-        if "$ENGINE" image inspect "$IMAGE_REF" >/dev/null 2>&1; then
-            "$ENGINE" rmi "$IMAGE_REF"
-            echo "Removed container image: ${IMAGE_REF}"
+        if [[ -n "$TAG" ]]; then
+            IMAGE_REF="${IMAGE}:${TAG}"
+            if "$ENGINE" image inspect "$IMAGE_REF" >/dev/null 2>&1; then
+                "$ENGINE" rmi "$IMAGE_REF"
+                echo "Removed container image: ${IMAGE_REF}"
+            else
+                echo "Container image not found locally: ${IMAGE_REF}"
+            fi
         else
-            echo "Container image not found locally: ${IMAGE_REF}"
+            mapfile -t IMAGE_REFS < <(
+                "$ENGINE" images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE}" 2>/dev/null \
+                    | awk 'NF && $0 !~ /:<none>$/' \
+                    | sort -u
+            )
+            if [[ "${#IMAGE_REFS[@]}" -gt 0 ]]; then
+                "$ENGINE" rmi "${IMAGE_REFS[@]}"
+                printf 'Removed container image: %s\n' "${IMAGE_REFS[@]}"
+            else
+                echo "No local container images found for ${IMAGE}"
+            fi
         fi
     else
-        echo "warning: neither podman nor docker found; skipped removing image ${IMAGE_REF}" >&2
+        echo "warning: neither podman nor docker found; skipped removing container images for ${IMAGE}" >&2
     fi
 fi
 
@@ -127,5 +141,5 @@ if [[ "$REMOVE_CACHE" -eq 1 ]]; then
 fi
 
 if [[ "$REMOVE_IMAGE" -eq 0 && "$REMOVE_CACHE" -eq 0 ]]; then
-    echo "Tip: pass --remove-cache (or --purge) to also remove cached packages (${CACHE_DIR}) and any local OCI image."
+    echo "Tip: pass --remove-cache (or --purge) to also remove cached packages (${CACHE_DIR}) and any local OCI images."
 fi

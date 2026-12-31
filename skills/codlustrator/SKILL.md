@@ -19,14 +19,14 @@ Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the exec
    podman run --rm -v "$PWD:$PWD" -w "$PWD" \
      -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
      -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
-     ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
+     ghcr.io/jloons/codlustrator:latest <subcommand> [args...]
 
    # Docker (Linux UID-safe)
    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
      -v "$PWD:$PWD" -w "$PWD" \
      -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
      -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
-     ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
+     ghcr.io/jloons/codlustrator:latest <subcommand> [args...]
    ```
    *(If a project uses local `deps:` outside `$PWD`, mount the shared parent directory via `CODLUSTRATOR_ROOT=<parent>` with the wrapper or adjust `-v <parent>:<parent>`.)*
 4. **Linux user installer (if missing):**
