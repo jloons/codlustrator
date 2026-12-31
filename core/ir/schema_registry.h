@@ -4,6 +4,8 @@
 #include "ir/graphic.h"
 #include "toon/doc_node.h"
 
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -46,8 +48,49 @@ const ObjectSchema& point_object_schema() noexcept;
 const ObjectSchema& timeline_schema() noexcept;
 const ObjectSchema& track_schema() noexcept;
 const ObjectSchema& keyframe_schema() noexcept;
+const ObjectSchema& linear_gradient_schema() noexcept;
+const ObjectSchema& radial_gradient_schema() noexcept;
+const ObjectSchema& conic_gradient_schema() noexcept;
+const ObjectSchema& gradient_stop_row_schema() noexcept;
+const ObjectSchema& freeform_gradient_schema() noexcept;
+const ObjectSchema& freeform_point_row_schema() noexcept;
+const ObjectSchema& mesh_gradient_schema() noexcept;
+const ObjectSchema& mesh_point_row_schema() noexcept;
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept;
+
+enum class GradientTrackTarget {
+    Fill,
+    StrokeColor,
+};
+
+enum class GradientTrackField {
+    Angle,
+    FromX,
+    FromY,
+    ToX,
+    ToY,
+    CenterX,
+    CenterY,
+    R,
+    FocalX,
+    FocalY,
+    Fr,
+    StopColor,
+    StopOffset,
+    PointColor,
+    PointX,
+    PointY,
+    PointWeight,
+};
+
+struct ParsedGradientTrackProp {
+    GradientTrackTarget target = GradientTrackTarget::Fill;
+    GradientTrackField field = GradientTrackField::Angle;
+    size_t index = 0;
+};
+
+std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_view prop) noexcept;
 
 // Animatable property registry (single source of truth for loader and evaluator).
 bool is_known_animatable_property(std::string_view prop) noexcept;

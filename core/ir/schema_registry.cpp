@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -200,6 +201,66 @@ constexpr std::array<FieldSpec, 3> kKeyframeFields = {{
     {"ease", "Easing", false, false},
 }};
 
+constexpr std::array<FieldSpec, 6> kLinearGradientFields = {{
+    {"type", "String", true, false},
+    {"angle", "Angle", false, true},
+    {"from", "Vec2", false, false},
+    {"to", "Vec2", false, false},
+    {"spread", "String", false, false},
+    {"stops", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 7> kRadialGradientFields = {{
+    {"type", "String", true, false},
+    {"center", "Vec2", false, false},
+    {"r", "Length", false, true},
+    {"focal", "Vec2", false, false},
+    {"fr", "Length", false, true},
+    {"spread", "String", false, false},
+    {"stops", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 4> kConicGradientFields = {{
+    {"type", "String", true, false},
+    {"center", "Vec2", false, false},
+    {"angle", "Angle", false, true},
+    {"stops", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kGradientStopRowFields = {{
+    {"offset", "Number|Percent", true, false},
+    {"color", "Color", true, false},
+}};
+
+constexpr std::array<FieldSpec, 4> kFreeformGradientFields = {{
+    {"type", "String", true, false},
+    {"power", "Number", false, false},
+    {"background", "Color", false, false},
+    {"points", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kFreeformPointRowFields = {{
+    {"x", "Length", true, false},
+    {"y", "Length", true, false},
+    {"color", "Color", true, false},
+    {"weight", "Number", false, false},
+    {"radius", "Length", false, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kMeshGradientFields = {{
+    {"type", "String", true, false},
+    {"rows", "Int", true, false},
+    {"cols", "Int", true, false},
+    {"interpolation", "String", false, false},
+    {"points", "Table", true, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kMeshPointRowFields = {{
+    {"x", "Length", true, false},
+    {"y", "Length", true, false},
+    {"color", "Color", true, false},
+}};
+
 // Per-node schemas (14 common fields + payload-specific fields).
 #define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
     {"id", "String", false, false},                                                                \
@@ -329,6 +390,14 @@ constexpr ObjectSchema kPointObjectSchema{"point", kPointObjectFields};
 constexpr ObjectSchema kTimelineSchema{"timeline", kTimelineFields};
 constexpr ObjectSchema kTrackSchema{"timeline track", kTrackFields};
 constexpr ObjectSchema kKeyframeSchema{"keyframe row", kKeyframeFields};
+constexpr ObjectSchema kLinearGradientSchema{"linear gradient", kLinearGradientFields};
+constexpr ObjectSchema kRadialGradientSchema{"radial gradient", kRadialGradientFields};
+constexpr ObjectSchema kConicGradientSchema{"conic gradient", kConicGradientFields};
+constexpr ObjectSchema kGradientStopRowSchema{"gradient stop row", kGradientStopRowFields};
+constexpr ObjectSchema kFreeformGradientSchema{"freeform gradient", kFreeformGradientFields};
+constexpr ObjectSchema kFreeformPointRowSchema{"freeform point row", kFreeformPointRowFields};
+constexpr ObjectSchema kMeshGradientSchema{"mesh gradient", kMeshGradientFields};
+constexpr ObjectSchema kMeshPointRowSchema{"mesh point row", kMeshPointRowFields};
 
 constexpr ObjectSchema kRectNodeSchema{"rect node", kRectNodeFields};
 constexpr ObjectSchema kCircleNodeSchema{"circle node", kCircleNodeFields};
@@ -428,6 +497,14 @@ const ObjectSchema& point_object_schema() noexcept { return kPointObjectSchema; 
 const ObjectSchema& timeline_schema() noexcept { return kTimelineSchema; }
 const ObjectSchema& track_schema() noexcept { return kTrackSchema; }
 const ObjectSchema& keyframe_schema() noexcept { return kKeyframeSchema; }
+const ObjectSchema& linear_gradient_schema() noexcept { return kLinearGradientSchema; }
+const ObjectSchema& radial_gradient_schema() noexcept { return kRadialGradientSchema; }
+const ObjectSchema& conic_gradient_schema() noexcept { return kConicGradientSchema; }
+const ObjectSchema& gradient_stop_row_schema() noexcept { return kGradientStopRowSchema; }
+const ObjectSchema& freeform_gradient_schema() noexcept { return kFreeformGradientSchema; }
+const ObjectSchema& freeform_point_row_schema() noexcept { return kFreeformPointRowSchema; }
+const ObjectSchema& mesh_gradient_schema() noexcept { return kMeshGradientSchema; }
+const ObjectSchema& mesh_point_row_schema() noexcept { return kMeshPointRowSchema; }
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept {
     if (node_type == "rect") return &kRectNodeSchema;
@@ -444,16 +521,97 @@ const ObjectSchema* node_schema(std::string_view node_type) noexcept {
     return nullptr;
 }
 
+std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_view prop) noexcept {
+    GradientTrackTarget target = GradientTrackTarget::Fill;
+    std::string_view rest;
+    if (prop.starts_with("fill.")) {
+        target = GradientTrackTarget::Fill;
+        rest = prop.substr(5);
+    } else if (prop.starts_with("stroke.color.")) {
+        target = GradientTrackTarget::StrokeColor;
+        rest = prop.substr(13);
+    } else {
+        return std::nullopt;
+    }
+
+    if (rest == "angle") return ParsedGradientTrackProp{target, GradientTrackField::Angle, 0};
+    if (rest == "from.x") return ParsedGradientTrackProp{target, GradientTrackField::FromX, 0};
+    if (rest == "from.y") return ParsedGradientTrackProp{target, GradientTrackField::FromY, 0};
+    if (rest == "to.x") return ParsedGradientTrackProp{target, GradientTrackField::ToX, 0};
+    if (rest == "to.y") return ParsedGradientTrackProp{target, GradientTrackField::ToY, 0};
+    if (rest == "center.x") return ParsedGradientTrackProp{target, GradientTrackField::CenterX, 0};
+    if (rest == "center.y") return ParsedGradientTrackProp{target, GradientTrackField::CenterY, 0};
+    if (rest == "r") return ParsedGradientTrackProp{target, GradientTrackField::R, 0};
+    if (rest == "focal.x") return ParsedGradientTrackProp{target, GradientTrackField::FocalX, 0};
+    if (rest == "focal.y") return ParsedGradientTrackProp{target, GradientTrackField::FocalY, 0};
+    if (rest == "fr") return ParsedGradientTrackProp{target, GradientTrackField::Fr, 0};
+
+    auto parse_indexed = [&](std::string_view prefix, size_t& out_idx,
+                             std::string_view& out_member) -> bool {
+        if (!rest.starts_with(prefix)) return false;
+        std::string_view tail = rest.substr(prefix.size());
+        const size_t rbrack = tail.find("].");
+        if (rbrack == std::string_view::npos || rbrack == 0) return false;
+        std::string_view idx_sv = tail.substr(0, rbrack);
+        size_t idx = 0;
+        const auto res = std::from_chars(idx_sv.data(), idx_sv.data() + idx_sv.size(), idx);
+        if (res.ec != std::errc{} || res.ptr != idx_sv.data() + idx_sv.size()) return false;
+        out_idx = idx;
+        out_member = tail.substr(rbrack + 2);
+        return true;
+    };
+
+    size_t idx = 0;
+    std::string_view member;
+    if (parse_indexed("stops[", idx, member)) {
+        if (member == "color") {
+            return ParsedGradientTrackProp{target, GradientTrackField::StopColor, idx};
+        }
+        if (member == "offset") {
+            return ParsedGradientTrackProp{target, GradientTrackField::StopOffset, idx};
+        }
+        return std::nullopt;
+    }
+
+    if (target == GradientTrackTarget::Fill && parse_indexed("points[", idx, member)) {
+        if (member == "color") {
+            return ParsedGradientTrackProp{target, GradientTrackField::PointColor, idx};
+        }
+        if (member == "x") {
+            return ParsedGradientTrackProp{target, GradientTrackField::PointX, idx};
+        }
+        if (member == "y") {
+            return ParsedGradientTrackProp{target, GradientTrackField::PointY, idx};
+        }
+        if (member == "weight") {
+            return ParsedGradientTrackProp{target, GradientTrackField::PointWeight, idx};
+        }
+        return std::nullopt;
+    }
+
+    return std::nullopt;
+}
+
 bool is_known_animatable_property(std::string_view prop) noexcept {
-    return prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
-           prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
-           prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" ||
-           prop == "stroke.color" || prop == "stroke.width";
+    if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" || prop == "scale_y" ||
+        prop == "opacity" || prop == "width" || prop == "height" || prop == "r" || prop == "rx" ||
+        prop == "ry" || prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
+        return true;
+    }
+    return parse_gradient_track_prop(prop).has_value();
 }
 
 bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept {
     const ObjectSchema* schema = node_schema(node_type);
     if (!schema) return false;
+    if (auto gprop = parse_gradient_track_prop(prop)) {
+        const std::string_view required_field =
+            (gprop->target == GradientTrackTarget::Fill) ? "fill" : "stroke";
+        for (const auto& f : schema->fields) {
+            if (f.name == required_field) return true;
+        }
+        return false;
+    }
     if (prop == "stroke.color" || prop == "stroke.width") {
         for (const auto& f : schema->fields) {
             if (f.name == "stroke") return true;
