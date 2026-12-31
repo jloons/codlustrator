@@ -236,7 +236,9 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"effects", &ir::inner_glow_effect_schema()},
         {"effects", &ir::blur_effect_schema()},
     };
-    for (const auto& [topic, schema] : topic_schemas) {
+    for (const auto& entry : topic_schemas) {
+        const std::string_view topic = entry.first;
+        const ir::ObjectSchema* schema = entry.second;
         REQUIRE(invoke_cli({"schema", std::string(topic)}, out, err) == 0);
         validate_schema_fields_in_output(topic, *schema, out);
     }
@@ -321,7 +323,9 @@ TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and val
     for (const auto& p : doc_files) {
         const std::string text = read_file_text(p);
         const auto blocks = extract_toon_fences(text);
-        for (const auto& [line_no, src] : blocks) {
+        for (const auto& block : blocks) {
+            const size_t line_no = block.first;
+            const std::string& src = block.second;
             auto parsed = toon::parse_string(src, p.filename().string() + ":" +
                                                       std::to_string(line_no));
             INFO("Doc block at " << p.string() << ":" << line_no << "\n"

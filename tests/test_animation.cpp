@@ -439,7 +439,9 @@ timeline:
 
         const auto pairs = ir::all_animatable_pairs();
         REQUIRE(!pairs.empty());
-        for (const auto& [ntype, prop] : pairs) {
+        for (const auto& entry : pairs) {
+            const std::string_view ntype = entry.first;
+            const std::string_view prop = entry.second;
             TempProject tmp("parity_" + std::string(ntype) + "_" + std::string(prop));
             tmp.write_file("project.toon", "name: parity\nentries:\n  default: @art/main\n");
             if (ntype == "image") {
