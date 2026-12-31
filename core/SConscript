@@ -1,5 +1,12 @@
 Import("firstparty_env", "thorvg_inc")
 
+# Core IR and loader compile strictly without <thorvg.h> or -DTVG_STATIC.
+core_objs = firstparty_env.StaticObject(
+    source=[
+        "loader/project_loader.cpp",
+    ]
+)
+
 # Only core/render/ is permitted to include <thorvg.h>.
 render_env = firstparty_env.Clone()
 render_env.Append(
@@ -13,5 +20,8 @@ render_objs = render_env.StaticObject(
     ]
 )
 
-core_lib = firstparty_env.StaticLibrary(target="codelustrator_core", source=render_objs)
+core_lib = firstparty_env.StaticLibrary(
+    target="codelustrator_core",
+    source=core_objs + render_objs,
+)
 Return("core_lib")

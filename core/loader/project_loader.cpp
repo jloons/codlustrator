@@ -1,0 +1,1033 @@
+#include "loader/project_loader.h"
+
+#include "toon/parser.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace codelustrator::loader {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string node_to_raw_text(const toon::DocNode& node) {
+    if (node.is_string()) {
+        return node.as_string();
+    }
+    if (node.is_int()) {
+        return std::to_string(node.as_int());
+    }
+    if (node.is_double()) {
+        return std::to_string(node.as_number());
+    }
+    if (node.is_bool()) {
+        return node.as_bool() ? "true" : "false";
+    }
+    return {};
+}
+
+ir::LengthProp parse_length_prop(const toon::DocNode& node) {
+    if (node.is_number()) {
+        return ir::LengthProp::literal(node.as_number(), node.span);
+    }
+    return ir::LengthProp::expr(node_to_raw_text(node), node.span);
+}
+
+ir::NumberProp parse_number_prop(const toon::DocNode& node) {
+    if (node.is_number()) {
+        return ir::NumberProp::literal(node.as_number(), node.span);
+    }
+    return ir::NumberProp::expr(node_to_raw_text(node), node.span);
+}
+
+ir::AngleProp parse_angle_prop(const toon::DocNode& node) {
+    if (node.is_number()) {
+        return ir::AngleProp::literal(node.as_number(), node.span);
+    }
+    return ir::AngleProp::expr(node_to_raw_text(node), node.span);
+}
+
+ir::ColorProp parse_color_prop(const toon::DocNode& node) {
+    std::string text = node_to_raw_text(node);
+    if (!text.empty() && text[0] == '#') {
+        return ir::ColorProp::literal(std::move(text), node.span);
+    }
+    return ir::ColorProp::expr(std::move(text), node.span);
+}
+
+ir::StringProp parse_string_prop(const toon::DocNode& node) {
+    std::string text = node_to_raw_text(node);
+    if (text.find("${") != std::string::npos) {
+        return ir::StringProp::expr(std::move(text), node.span);
+    }
+    return ir::StringProp::literal(std::move(text), node.span);
+}
+
+ir::BoolProp parse_bool_prop(const toon::DocNode& node) {
+    if (node.is_bool()) {
+        return ir::BoolProp::literal(node.as_bool(), node.span);
+    }
+    return ir::BoolProp::expr(node_to_raw_text(node), node.span);
+}
+
+std::optional<ir::ParamType> parse_param_type(std::string_view sv) noexcept {
+    if (sv == "Length") {
+        return ir::ParamType::Length;
+    }
+    if (sv == "Number") {
+        return ir::ParamType::Number;
+    }
+    if (sv == "String") {
+        return ir::ParamType::String;
+    }
+    if (sv == "Color") {
+        return ir::ParamType::Color;
+    }
+    if (sv == "Bool") {
+        return ir::ParamType::Bool;
+    }
+    if (sv == "Palette") {
+        return ir::ParamType::Palette;
+    }
+    if (sv == "Font") {
+        return ir::ParamType::Font;
+    }
+    if (sv == "Style") {
+        return ir::ParamType::Style;
+    }
+    return std::nullopt;
+}
+
+std::vector<fs::path> collect_toon_files(const fs::path& dir, bool recursive) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) {
+        return files;
+    }
+    if (recursive) {
+        for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
+            if (!ec && entry.is_regular_file() && entry.path().extension() == ".toon") {
+                files.push_back(entry.path());
+            }
+        }
+    } else {
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (!ec && entry.is_regular_file() && entry.path().extension() == ".toon") {
+                files.push_back(entry.path());
+            }
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+class ProjectLoader {
+public:
+    explicit ProjectLoader(fs::path root_dir) : root_dir_(std::move(root_dir)) {}
+
+    Result<ir::ProjectIR> load() {
+        ir::ProjectIR project;
+        project.root_dir = root_dir_;
+
+        const fs::path manifest_path = root_dir_ / "project.toon";
+        std::error_code ec;
+        if (!fs::exists(manifest_path, ec)) {
+            diags_.add_error("E200", "missing project manifest 'project.toon'",
+                             SourceSpan{manifest_path.string(), 0, 0, 0});
+            return Result<ir::ProjectIR>::err(std::move(diags_));
+        }
+
+        auto manifest_doc = toon::parse_file(manifest_path);
+        diags_.append(manifest_doc.take_diagnostics());
+        if (!manifest_doc.has_value()) {
+            return Result<ir::ProjectIR>::err(std::move(diags_));
+        }
+
+        project.manifest = load_manifest(manifest_doc.value());
+
+        load_palettes(root_dir_ / project.manifest.paths.palettes, project);
+        load_styles(root_dir_ / project.manifest.paths.styles, project);
+        load_fonts(root_dir_ / project.manifest.paths.fonts, project);
+        load_graphics(root_dir_ / project.manifest.paths.art, project);
+
+        if (diags_.has_errors()) {
+            return Result<ir::ProjectIR>::err(std::move(diags_));
+        }
+        return Result<ir::ProjectIR>::ok(std::move(project), std::move(diags_));
+    }
+
+private:
+    ir::ManifestIR load_manifest(const toon::DocNode& root) {
+        ir::ManifestIR manifest;
+        manifest.span = root.span;
+
+        if (!root.is_object()) {
+            diags_.add_error("E201", "project manifest must be a key-value object", root.span);
+            return manifest;
+        }
+
+        if (const auto* name = root.get("name"); name && name->is_string()) {
+            manifest.name = name->as_string();
+        } else {
+            diags_.add_error("E201", "project manifest requires string field 'name'", root.span);
+        }
+
+        if (const auto* ver = root.get("version"); ver) {
+            manifest.version = node_to_raw_text(*ver);
+        }
+
+        if (const auto* paths = root.get("paths")) {
+            if (!paths->is_object()) {
+                diags_.add_error("E201", "'paths' in project.toon must be an object", paths->span);
+            } else {
+                if (const auto* v = paths->get("art"); v && v->is_string()) {
+                    manifest.paths.art = v->as_string();
+                }
+                if (const auto* v = paths->get("palettes"); v && v->is_string()) {
+                    manifest.paths.palettes = v->as_string();
+                }
+                if (const auto* v = paths->get("styles"); v && v->is_string()) {
+                    manifest.paths.styles = v->as_string();
+                }
+                if (const auto* v = paths->get("fonts"); v && v->is_string()) {
+                    manifest.paths.fonts = v->as_string();
+                }
+            }
+        }
+
+        if (const auto* defaults = root.get("defaults")) {
+            if (!defaults->is_object()) {
+                diags_.add_error("E201", "'defaults' in project.toon must be an object",
+                                 defaults->span);
+            } else {
+                if (const auto* dpi = defaults->get("dpi")) {
+                    if (!dpi->is_number() || dpi->as_number() <= 0.0) {
+                        diags_.add_error("E201", "'defaults.dpi' must be a positive number",
+                                         dpi->span);
+                    } else {
+                        manifest.defaults.dpi = dpi->as_number();
+                    }
+                }
+                if (const auto* pal = defaults->get("palette"); pal && pal->is_string()) {
+                    manifest.defaults.palette = pal->as_string();
+                }
+            }
+        }
+
+        if (const auto* deps = root.get("deps")) {
+            if (!deps->is_object()) {
+                diags_.add_error("E201", "'deps' in project.toon must be an object", deps->span);
+            } else {
+                for (const auto& f : deps->as_object()) {
+                    manifest.deps.push_back(
+                        ir::NamedEntry{f.key, node_to_raw_text(f.value), f.key_span});
+                }
+            }
+        }
+
+        if (const auto* entries = root.get("entries")) {
+            if (!entries->is_object()) {
+                diags_.add_error("E201", "'entries' in project.toon must be an object",
+                                 entries->span);
+            } else {
+                for (const auto& f : entries->as_object()) {
+                    manifest.entries.push_back(
+                        ir::NamedEntry{f.key, node_to_raw_text(f.value), f.key_span});
+                }
+            }
+        }
+
+        return manifest;
+    }
+
+    ir::StrokeIR parse_stroke(const toon::DocNode& node) {
+        ir::StrokeIR stroke;
+        stroke.span = node.span;
+        if (!node.is_object()) {
+            diags_.add_error("E203", "'stroke' must be an object", node.span);
+            return stroke;
+        }
+        if (const auto* c = node.get("color")) {
+            stroke.color = parse_color_prop(*c);
+        }
+        if (const auto* w = node.get("width")) {
+            stroke.width = parse_length_prop(*w);
+        }
+        if (const auto* cap = node.get("cap"); cap && cap->is_string()) {
+            stroke.cap = cap->as_string();
+        }
+        if (const auto* join = node.get("join"); join && join->is_string()) {
+            stroke.join = join->as_string();
+        }
+        return stroke;
+    }
+
+    void load_palettes(const fs::path& dir, ir::ProjectIR& project) {
+        std::unordered_map<std::string, SourceSpan> seen;
+        for (const auto& file : collect_toon_files(dir, false)) {
+            auto doc_res = toon::parse_file(file);
+            diags_.append(doc_res.take_diagnostics());
+            if (!doc_res.has_value()) {
+                continue;
+            }
+            const auto& root = doc_res.value();
+            const std::string stem = file.stem().string();
+            const auto* kind = root.get("kind");
+            if (!kind || !kind->is_string() || kind->as_string() != "palette") {
+                diags_.add_error("E203", "palette file must declare 'kind: palette'", root.span);
+                continue;
+            }
+
+            if (auto it = seen.find(stem); it != seen.end()) {
+                diags_.add_error("E202", "duplicate palette id '" + stem + "'", root.span,
+                                 {DiagnosticNote{"first defined here", it->second}});
+                continue;
+            }
+            seen.emplace(stem, root.span);
+
+            ir::PaletteIR pal;
+            pal.id = stem;
+            pal.span = root.span;
+
+            const auto* colors = root.get("colors");
+            if (!colors) {
+                diags_.add_error("E203", "palette '" + stem + "' requires 'colors'", root.span);
+                continue;
+            }
+
+            if (colors->is_array()) {
+                for (const auto& row : colors->as_array()) {
+                    const auto* cid = row.get("id");
+                    const auto* cval = row.get("value");
+                    if (!cid || !cval) {
+                        diags_.add_error("E203", "palette color row requires 'id' and 'value'",
+                                         row.span);
+                        continue;
+                    }
+                    pal.colors.push_back(
+                        ir::PaletteColorIR{cid->as_string(), parse_color_prop(*cval), row.span});
+                }
+            } else if (colors->is_object()) {
+                for (const auto& f : colors->as_object()) {
+                    pal.colors.push_back(
+                        ir::PaletteColorIR{f.key, parse_color_prop(f.value), f.key_span});
+                }
+            } else {
+                diags_.add_error("E203", "'colors' in palette must be a table/array or object",
+                                 colors->span);
+            }
+
+            project.palettes.push_back(std::move(pal));
+        }
+    }
+
+    ir::StyleIR parse_style_obj(std::string id, const toon::DocNode& obj) {
+        ir::StyleIR style;
+        style.id = std::move(id);
+        style.span = obj.span;
+        if (const auto* fill = obj.get("fill")) {
+            style.fill = parse_color_prop(*fill);
+        }
+        if (const auto* stroke = obj.get("stroke")) {
+            style.stroke = parse_stroke(*stroke);
+        }
+        if (const auto* opacity = obj.get("opacity")) {
+            style.opacity = parse_number_prop(*opacity);
+        }
+        if (const auto* font = obj.get("font"); font && font->is_string()) {
+            style.font = font->as_string();
+        }
+        if (const auto* size = obj.get("size")) {
+            style.font_size = parse_length_prop(*size);
+        }
+        return style;
+    }
+
+    void load_styles(const fs::path& dir, ir::ProjectIR& project) {
+        std::unordered_map<std::string, SourceSpan> seen;
+        auto register_style = [&](ir::StyleIR style) {
+            if (auto it = seen.find(style.id); it != seen.end()) {
+                diags_.add_error("E202", "duplicate style id '" + style.id + "'", style.span,
+                                 {DiagnosticNote{"first defined here", it->second}});
+                return;
+            }
+            seen.emplace(style.id, style.span);
+            project.styles.push_back(std::move(style));
+        };
+
+        for (const auto& file : collect_toon_files(dir, false)) {
+            auto doc_res = toon::parse_file(file);
+            diags_.append(doc_res.take_diagnostics());
+            if (!doc_res.has_value()) {
+                continue;
+            }
+            const auto& root = doc_res.value();
+            const std::string stem = file.stem().string();
+            const auto* kind = root.get("kind");
+            if (!kind || !kind->is_string()) {
+                diags_.add_error("E203", "style file must declare 'kind: style' or 'style_collection'",
+                                 root.span);
+                continue;
+            }
+
+            if (kind->as_string() == "style") {
+                register_style(parse_style_obj(stem, root));
+            } else if (kind->as_string() == "style_collection") {
+                const auto* styles = root.get("styles");
+                if (!styles) {
+                    diags_.add_error("E203", "style_collection requires 'styles'", root.span);
+                    continue;
+                }
+                if (styles->is_object()) {
+                    for (const auto& f : styles->as_object()) {
+                        register_style(parse_style_obj(stem + "." + f.key, f.value));
+                    }
+                } else if (styles->is_array()) {
+                    for (const auto& row : styles->as_array()) {
+                        const auto* sid = row.get("id");
+                        if (!sid || !sid->is_string()) {
+                            diags_.add_error("E203", "style_collection row requires 'id'", row.span);
+                            continue;
+                        }
+                        register_style(parse_style_obj(stem + "." + sid->as_string(), row));
+                    }
+                }
+            } else {
+                diags_.add_error("E203", "unknown style file kind '" + kind->as_string() + "'",
+                                 kind->span);
+            }
+        }
+    }
+
+    std::optional<ir::FontDeclIR> parse_font_entry(std::string id, const toon::DocNode& obj) {
+        ir::FontDeclIR font;
+        font.id = std::move(id);
+        font.span = obj.span;
+
+        const auto* src = obj.get("source");
+        if (!src || !src->is_string()) {
+            diags_.add_error("E203", "font entry requires 'source' ('file' or 'system')", obj.span);
+            return std::nullopt;
+        }
+        if (src->as_string() == "file") {
+            font.source = ir::FontSource::File;
+            const auto* p = obj.get("path");
+            if (!p || !p->is_string()) {
+                diags_.add_error("E203", "file font requires 'path'", obj.span);
+                return std::nullopt;
+            }
+            font.path = p->as_string();
+        } else if (src->as_string() == "system") {
+            font.source = ir::FontSource::System;
+            const auto* fam = obj.get("family");
+            if (!fam || !fam->is_string()) {
+                diags_.add_error("E203", "system font requires 'family'", obj.span);
+                return std::nullopt;
+            }
+            font.family = fam->as_string();
+        } else {
+            diags_.add_error("E203", "unknown font source '" + src->as_string() + "'", src->span);
+            return std::nullopt;
+        }
+
+        if (const auto* w = obj.get("weight"); w && w->is_int() && w->as_int() > 0) {
+            font.weight = static_cast<uint32_t>(w->as_int());
+        }
+        if (const auto* it = obj.get("italic"); it && it->is_bool()) {
+            font.italic = it->as_bool();
+        }
+        return font;
+    }
+
+    void load_fonts(const fs::path& dir, ir::ProjectIR& project) {
+        std::unordered_map<std::string, SourceSpan> seen;
+        auto register_font = [&](ir::FontDeclIR font) {
+            if (auto it = seen.find(font.id); it != seen.end()) {
+                diags_.add_error("E202", "duplicate font id '" + font.id + "'", font.span,
+                                 {DiagnosticNote{"first defined here", it->second}});
+                return;
+            }
+            seen.emplace(font.id, font.span);
+            project.fonts.push_back(std::move(font));
+        };
+
+        for (const auto& file : collect_toon_files(dir, false)) {
+            auto doc_res = toon::parse_file(file);
+            diags_.append(doc_res.take_diagnostics());
+            if (!doc_res.has_value()) {
+                continue;
+            }
+            const auto& root = doc_res.value();
+            const std::string stem = file.stem().string();
+            const auto* kind = root.get("kind");
+            if (!kind || !kind->is_string()) {
+                diags_.add_error("E203", "font file must declare 'kind: font' or 'font_collection'",
+                                 root.span);
+                continue;
+            }
+
+            if (kind->as_string() == "font") {
+                if (auto f = parse_font_entry(stem, root)) {
+                    register_font(std::move(*f));
+                }
+            } else if (kind->as_string() == "font_collection") {
+                const auto* fonts = root.get("fonts");
+                if (!fonts || !fonts->is_array()) {
+                    diags_.add_error("E203", "font_collection requires tabular/array 'fonts'",
+                                     root.span);
+                    continue;
+                }
+                for (const auto& row : fonts->as_array()) {
+                    const auto* fid = row.get("id");
+                    if (!fid || !fid->is_string()) {
+                        diags_.add_error("E203", "font_collection row requires 'id'", row.span);
+                        continue;
+                    }
+                    if (auto f = parse_font_entry(stem + "." + fid->as_string(), row)) {
+                        register_font(std::move(*f));
+                    }
+                }
+            } else {
+                diags_.add_error("E203", "unknown font file kind '" + kind->as_string() + "'",
+                                 kind->span);
+            }
+        }
+    }
+
+    std::vector<ir::AnchorDeclIR> parse_anchors(const toon::DocNode& anchors_node) {
+        std::vector<ir::AnchorDeclIR> out;
+        if (!anchors_node.is_object()) {
+            diags_.add_error("E214", "'anchors' must be an object mapping name -> [x, y]",
+                             anchors_node.span);
+            return out;
+        }
+        for (const auto& f : anchors_node.as_object()) {
+            if (!f.value.is_array() || f.value.as_array().size() != 2) {
+                diags_.add_error("E214",
+                                 "anchor '" + f.key + "' must be a 2-element coordinate array [x, y]",
+                                 f.value.span);
+                continue;
+            }
+            const auto& arr = f.value.as_array();
+            out.push_back(ir::AnchorDeclIR{
+                f.key,
+                parse_length_prop(arr[0]),
+                parse_length_prop(arr[1]),
+                f.key_span,
+            });
+        }
+        return out;
+    }
+
+    std::optional<ir::AnchorLinkIR> parse_anchor_link(const toon::DocNode& link_node,
+                                                      ir::AnchorMode mode) {
+        if (!link_node.is_object()) {
+            diags_.add_error("E214", "anchor constraint ('pin'/'attach') must be an object",
+                             link_node.span);
+            return std::nullopt;
+        }
+        ir::AnchorLinkIR link;
+        link.mode = mode;
+        link.span = link_node.span;
+        link.self_anchor = (mode == ir::AnchorMode::Pin) ? "top-left" : "origin";
+
+        if (const auto* self = link_node.get("self"); self && self->is_string()) {
+            link.self_anchor = self->as_string();
+        }
+
+        const auto* target = link_node.get("target");
+        if (!target || !target->is_string()) {
+            diags_.add_error("E214", "anchor constraint requires 'target: <node_id>.<anchor>'",
+                             link_node.span);
+            return std::nullopt;
+        }
+
+        const std::string& tstr = target->as_string();
+        const size_t dot = tstr.find('.');
+        if (dot == std::string::npos || dot == 0 || dot + 1 >= tstr.size() ||
+            tstr.find('.', dot + 1) != std::string::npos) {
+            diags_.add_error("E214",
+                             "invalid anchor target '" + tstr +
+                                 "' (expected '<node_id>.<anchor_name>')",
+                             target->span);
+            return std::nullopt;
+        }
+        link.target_node_id = tstr.substr(0, dot);
+        link.target_anchor = tstr.substr(dot + 1);
+
+        if (const auto* offset = link_node.get("offset")) {
+            if (!offset->is_array() || offset->as_array().size() != 2) {
+                diags_.add_error("E214", "anchor 'offset' must be a 2-element array [dx, dy]",
+                                 offset->span);
+            } else {
+                link.offset_x = parse_length_prop(offset->as_array()[0]);
+                link.offset_y = parse_length_prop(offset->as_array()[1]);
+            }
+        }
+
+        return link;
+    }
+
+    std::vector<ir::ParamBindingIR> parse_with_bindings(const toon::DocNode& with_node) {
+        std::vector<ir::ParamBindingIR> out;
+        if (!with_node.is_object()) {
+            diags_.add_error("E203", "'with' must be a key-value object", with_node.span);
+            return out;
+        }
+        for (const auto& f : with_node.as_object()) {
+            out.push_back(ir::ParamBindingIR{
+                f.key,
+                ir::RawExpr{node_to_raw_text(f.value), f.value.span},
+                f.key_span,
+            });
+        }
+        return out;
+    }
+
+    std::vector<ir::SlotBindingIR> parse_slot_bindings(
+        const toon::DocNode& slots_node, std::unordered_map<std::string, SourceSpan>& seen_ids) {
+        std::vector<ir::SlotBindingIR> out;
+        if (!slots_node.is_object()) {
+            diags_.add_error("E203", "'slots' must be an object mapping slot name -> node list",
+                             slots_node.span);
+            return out;
+        }
+        for (const auto& f : slots_node.as_object()) {
+            if (!f.value.is_array()) {
+                diags_.add_error("E203", "slot '" + f.key + "' must contain a list of nodes",
+                                 f.value.span);
+                continue;
+            }
+            ir::SlotBindingIR binding;
+            binding.name = f.key;
+            binding.span = f.key_span;
+            binding.nodes = parse_node_list(f.value, seen_ids);
+            out.push_back(std::move(binding));
+        }
+        return out;
+    }
+
+    std::optional<ir::PathDataIR> parse_path_data(const toon::DocNode& node) {
+        const auto* d_field = node.get("d");
+        const auto* cmds_field = node.get("commands");
+
+        if (d_field && cmds_field) {
+            diags_.add_error("E212", "path node cannot specify both 'd' and 'commands'", node.span);
+            return std::nullopt;
+        }
+        if (!d_field && !cmds_field) {
+            diags_.add_error("E212", "path node requires either 'd' or 'commands'", node.span);
+            return std::nullopt;
+        }
+
+        if (d_field) {
+            if (!d_field->is_string()) {
+                diags_.add_error("E212", "path 'd' must be a string", d_field->span);
+                return std::nullopt;
+            }
+            return ir::PathDataIR{ir::RawExpr{d_field->as_string(), d_field->span}, d_field->span};
+        }
+
+        if (!cmds_field->is_array()) {
+            diags_.add_error("E212", "path 'commands' must be a tabular array", cmds_field->span);
+            return std::nullopt;
+        }
+
+        std::vector<ir::PathCommandIR> cmds;
+        cmds.reserve(cmds_field->as_array().size());
+        for (const auto& row : cmds_field->as_array()) {
+            const auto* op_node = row.get("op");
+            if (!op_node || !op_node->is_string() || op_node->as_string().size() != 1) {
+                diags_.add_error("E212", "path command row requires single-character 'op'",
+                                 row.span);
+                continue;
+            }
+            ir::PathCommandIR cmd;
+            cmd.op = op_node->as_string()[0];
+            cmd.span = row.span;
+            if (const auto* v = row.get("x1")) cmd.x1 = parse_number_prop(*v);
+            if (const auto* v = row.get("y1")) cmd.y1 = parse_number_prop(*v);
+            if (const auto* v = row.get("x2")) cmd.x2 = parse_number_prop(*v);
+            if (const auto* v = row.get("y2")) cmd.y2 = parse_number_prop(*v);
+            if (const auto* v = row.get("x")) cmd.x = parse_number_prop(*v);
+            if (const auto* v = row.get("y")) cmd.y = parse_number_prop(*v);
+            cmds.push_back(std::move(cmd));
+        }
+        return ir::PathDataIR{std::move(cmds), cmds_field->span};
+    }
+
+    std::vector<ir::NodeIR> parse_node_list(const toon::DocNode& list_node,
+                                            std::unordered_map<std::string, SourceSpan>& seen_ids) {
+        std::vector<ir::NodeIR> out;
+        if (!list_node.is_array()) {
+            diags_.add_error("E203", "expected a list of nodes", list_node.span);
+            return out;
+        }
+        for (const auto& item : list_node.as_array()) {
+            if (auto parsed = parse_node(item, seen_ids)) {
+                out.push_back(std::move(*parsed));
+            }
+        }
+        return out;
+    }
+
+    std::optional<ir::NodeIR> parse_node(const toon::DocNode& obj,
+                                         std::unordered_map<std::string, SourceSpan>& seen_ids) {
+        if (!obj.is_object()) {
+            diags_.add_error("E203", "node entry must be an object", obj.span);
+            return std::nullopt;
+        }
+
+        ir::NodeIR node;
+        node.span = obj.span;
+
+        if (const auto* id_field = obj.find_field("id")) {
+            node.id = node_to_raw_text(id_field->value);
+            if (!node.id.empty()) {
+                if (auto it = seen_ids.find(node.id); it != seen_ids.end()) {
+                    diags_.add_error("E216", "duplicate node id '" + node.id + "'",
+                                     id_field->value.span,
+                                     {DiagnosticNote{"first defined here", it->second}});
+                } else {
+                    seen_ids.emplace(node.id, id_field->value.span);
+                }
+            }
+        }
+
+        // Common transform / style fields.
+        if (const auto* v = obj.get("x")) node.x = parse_length_prop(*v);
+        if (const auto* v = obj.get("y")) node.y = parse_length_prop(*v);
+        if (const auto* v = obj.get("rotate")) node.rotate = parse_angle_prop(*v);
+        if (const auto* v = obj.get("scale_x")) node.scale_x = parse_number_prop(*v);
+        if (const auto* v = obj.get("scale_y")) node.scale_y = parse_number_prop(*v);
+        if (const auto* v = obj.get("opacity")) node.opacity = parse_number_prop(*v);
+        if (const auto* v = obj.get("visible")) node.visible = parse_bool_prop(*v);
+        if (const auto* v = obj.get("style"); v && v->is_string()) node.style_ref = v->as_string();
+        if (const auto* v = obj.get("clip_path"); v && v->is_string()) {
+            node.clip_path = v->as_string();
+        }
+        if (const auto* v = obj.get("anchors")) {
+            node.anchors = parse_anchors(*v);
+        }
+
+        const auto* pin = obj.get("pin");
+        const auto* attach = obj.get("attach");
+        if (pin && attach) {
+            diags_.add_error("E213", "node cannot specify both 'pin' and 'attach'", obj.span);
+        } else if (pin) {
+            node.anchor_link = parse_anchor_link(*pin, ir::AnchorMode::Pin);
+        } else if (attach) {
+            node.anchor_link = parse_anchor_link(*attach, ir::AnchorMode::Attach);
+        }
+
+        const auto* type_node = obj.get("type");
+        if (!type_node || !type_node->is_string()) {
+            diags_.add_error("E210", "node requires string field 'type'", obj.span);
+            return std::nullopt;
+        }
+        const std::string& type = type_node->as_string();
+
+        if (type == "rect") {
+            const auto* w = obj.get("width");
+            const auto* h = obj.get("height");
+            if (!w || !h) {
+                diags_.add_error("E211", "rect node requires 'width' and 'height'", obj.span);
+                return std::nullopt;
+            }
+            ir::RectIR r;
+            r.width = parse_length_prop(*w);
+            r.height = parse_length_prop(*h);
+            if (const auto* rx = obj.get("rx")) r.rx = parse_length_prop(*rx);
+            if (const auto* ry = obj.get("ry")) r.ry = parse_length_prop(*ry);
+            if (const auto* fill = obj.get("fill")) r.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) r.stroke = parse_stroke(*stroke);
+            node.payload = std::move(r);
+        } else if (type == "circle") {
+            const auto* r = obj.get("r");
+            if (!r) {
+                diags_.add_error("E211", "circle node requires 'r'", obj.span);
+                return std::nullopt;
+            }
+            ir::CircleIR c;
+            c.r = parse_length_prop(*r);
+            if (const auto* fill = obj.get("fill")) c.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) c.stroke = parse_stroke(*stroke);
+            node.payload = std::move(c);
+        } else if (type == "ellipse") {
+            const auto* rx = obj.get("rx");
+            const auto* ry = obj.get("ry");
+            if (!rx || !ry) {
+                diags_.add_error("E211", "ellipse node requires 'rx' and 'ry'", obj.span);
+                return std::nullopt;
+            }
+            ir::EllipseIR e;
+            e.rx = parse_length_prop(*rx);
+            e.ry = parse_length_prop(*ry);
+            if (const auto* fill = obj.get("fill")) e.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) e.stroke = parse_stroke(*stroke);
+            node.payload = std::move(e);
+        } else if (type == "line") {
+            const auto* x1 = obj.get("x1");
+            const auto* y1 = obj.get("y1");
+            const auto* x2 = obj.get("x2");
+            const auto* y2 = obj.get("y2");
+            if (!x1 || !y1 || !x2 || !y2) {
+                diags_.add_error("E211", "line node requires 'x1', 'y1', 'x2', and 'y2'", obj.span);
+                return std::nullopt;
+            }
+            ir::LineIR l;
+            l.x1 = parse_length_prop(*x1);
+            l.y1 = parse_length_prop(*y1);
+            l.x2 = parse_length_prop(*x2);
+            l.y2 = parse_length_prop(*y2);
+            if (const auto* stroke = obj.get("stroke")) l.stroke = parse_stroke(*stroke);
+            node.payload = std::move(l);
+        } else if (type == "polygon") {
+            const auto* pts = obj.get("points");
+            if (!pts || !pts->is_array()) {
+                diags_.add_error("E211", "polygon node requires 'points' array", obj.span);
+                return std::nullopt;
+            }
+            ir::PolygonIR p;
+            for (const auto& pt : pts->as_array()) {
+                if (pt.is_array() && pt.as_array().size() == 2) {
+                    p.points.push_back(ir::PointExprIR{parse_length_prop(pt.as_array()[0]),
+                                                       parse_length_prop(pt.as_array()[1]),
+                                                       pt.span});
+                } else if (pt.is_object() && pt.get("x") && pt.get("y")) {
+                    p.points.push_back(ir::PointExprIR{parse_length_prop(*pt.get("x")),
+                                                       parse_length_prop(*pt.get("y")), pt.span});
+                } else {
+                    diags_.add_error("E211", "polygon point must be [x, y] or {x, y}", pt.span);
+                }
+            }
+            if (const auto* fill = obj.get("fill")) p.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) p.stroke = parse_stroke(*stroke);
+            node.payload = std::move(p);
+        } else if (type == "path") {
+            auto pdata = parse_path_data(obj);
+            if (!pdata.has_value()) {
+                return std::nullopt;
+            }
+            ir::PathIR p{std::move(*pdata), std::nullopt, std::nullopt};
+            if (const auto* fill = obj.get("fill")) p.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) p.stroke = parse_stroke(*stroke);
+            node.payload = std::move(p);
+        } else if (type == "text") {
+            const auto* content = obj.get("content");
+            if (!content) {
+                diags_.add_error("E211", "text node requires 'content'", obj.span);
+                return std::nullopt;
+            }
+            ir::TextIR t;
+            t.content = parse_string_prop(*content);
+            if (const auto* font = obj.get("font"); font && font->is_string()) {
+                t.font = font->as_string();
+            }
+            if (const auto* size = obj.get("size")) t.size = parse_length_prop(*size);
+            if (const auto* fill = obj.get("fill")) t.fill = parse_color_prop(*fill);
+            if (const auto* stroke = obj.get("stroke")) t.stroke = parse_stroke(*stroke);
+            node.payload = std::move(t);
+        } else if (type == "image") {
+            const auto* src = obj.get("src");
+            if (!src) {
+                diags_.add_error("E211", "image node requires 'src'", obj.span);
+                return std::nullopt;
+            }
+            ir::ImageIR img;
+            img.src = parse_string_prop(*src);
+            if (const auto* w = obj.get("width")) img.width = parse_length_prop(*w);
+            if (const auto* h = obj.get("height")) img.height = parse_length_prop(*h);
+            node.payload = std::move(img);
+        } else if (type == "group") {
+            ir::GroupIR g;
+            if (const auto* w = obj.get("width")) g.width = parse_length_prop(*w);
+            if (const auto* h = obj.get("height")) g.height = parse_length_prop(*h);
+            if (const auto* children = obj.get("nodes")) {
+                g.children = parse_node_list(*children, seen_ids);
+            }
+            node.payload = std::move(g);
+        } else if (type == "use") {
+            const auto* ref = obj.get("ref");
+            if (!ref || !ref->is_string()) {
+                diags_.add_error("E211", "use node requires string field 'ref'", obj.span);
+                return std::nullopt;
+            }
+            ir::UseIR u;
+            u.ref = ref->as_string();
+            u.ref_span = ref->span;
+            if (const auto* with = obj.get("with")) u.with = parse_with_bindings(*with);
+            if (const auto* slots = obj.get("slots")) u.slots = parse_slot_bindings(*slots, seen_ids);
+            node.payload = std::move(u);
+        } else if (type == "slot") {
+            const auto* name = obj.get("name");
+            if (!name || !name->is_string()) {
+                diags_.add_error("E211", "slot node requires string field 'name'", obj.span);
+                return std::nullopt;
+            }
+            ir::SlotIR s;
+            s.name = name->as_string();
+            if (const auto* fb = obj.get("nodes")) {
+                s.fallback = parse_node_list(*fb, seen_ids);
+            }
+            node.payload = std::move(s);
+        } else {
+            diags_.add_error("E210", "unknown node type '" + type + "'", type_node->span);
+            return std::nullopt;
+        }
+
+        return node;
+    }
+
+    void load_graphics(const fs::path& art_dir, ir::ProjectIR& project) {
+        std::unordered_map<std::string, SourceSpan> seen_graphics;
+        for (const auto& file : collect_toon_files(art_dir, true)) {
+            auto doc_res = toon::parse_file(file);
+            diags_.append(doc_res.take_diagnostics());
+            if (!doc_res.has_value()) {
+                continue;
+            }
+            const auto& root = doc_res.value();
+
+            std::error_code ec;
+            fs::path rel = fs::relative(file, art_dir, ec);
+            rel.replace_extension("");
+            const std::string canonical_id = rel.generic_string();
+
+            if (auto it = seen_graphics.find(canonical_id); it != seen_graphics.end()) {
+                diags_.add_error("E202", "duplicate graphic id '" + canonical_id + "'", root.span,
+                                 {DiagnosticNote{"first defined here", it->second}});
+                continue;
+            }
+            seen_graphics.emplace(canonical_id, root.span);
+
+            ir::GraphicIR graphic;
+            graphic.canonical_id = canonical_id;
+            graphic.source_file = file.string();
+            graphic.span = root.span;
+
+            const auto* kind = root.get("kind");
+            if (!kind || !kind->is_string()) {
+                diags_.add_error("E203", "graphic file requires 'kind' (scene/template/component)",
+                                 root.span);
+                continue;
+            }
+            if (kind->as_string() == "scene") {
+                graphic.kind = ir::GraphicKind::Scene;
+            } else if (kind->as_string() == "template") {
+                graphic.kind = ir::GraphicKind::Template;
+            } else if (kind->as_string() == "component") {
+                graphic.kind = ir::GraphicKind::Component;
+            } else {
+                diags_.add_error("E203", "unknown graphic kind '" + kind->as_string() + "'",
+                                 kind->span);
+                continue;
+            }
+
+            if (const auto* params = root.get("params")) {
+                if (!params->is_object()) {
+                    diags_.add_error("E215", "'params' must be an object", params->span);
+                } else {
+                    for (const auto& f : params->as_object()) {
+                        const auto* type_field = f.value.get("type");
+                        if (!type_field || !type_field->is_string()) {
+                            diags_.add_error("E215",
+                                             "parameter '" + f.key + "' requires 'type' field",
+                                             f.key_span);
+                            continue;
+                        }
+                        auto ptype = parse_param_type(type_field->as_string());
+                        if (!ptype.has_value()) {
+                            diags_.add_error("E215",
+                                             "unknown parameter type '" + type_field->as_string() +
+                                                 "'",
+                                             type_field->span);
+                            continue;
+                        }
+                        ir::ParamDeclIR decl;
+                        decl.name = f.key;
+                        decl.type = *ptype;
+                        decl.span = f.key_span;
+                        if (const auto* def = f.value.get("default")) {
+                            decl.default_value = ir::RawExpr{node_to_raw_text(*def), def->span};
+                        }
+                        graphic.params.push_back(std::move(decl));
+                    }
+                }
+            }
+
+            if (const auto* ab = root.get("artboard")) {
+                const auto* w = ab->get("width");
+                const auto* h = ab->get("height");
+                if (!w || !h) {
+                    diags_.add_error("E203", "'artboard' requires 'width' and 'height'", ab->span);
+                } else {
+                    ir::ArtboardIR a;
+                    a.width = parse_length_prop(*w);
+                    a.height = parse_length_prop(*h);
+                    if (const auto* bg = ab->get("background")) {
+                        a.background = parse_color_prop(*bg);
+                    }
+                    a.span = ab->span;
+                    graphic.artboard = std::move(a);
+                }
+            }
+
+            if (const auto* b = root.get("bounds")) {
+                const auto* w = b->get("width");
+                const auto* h = b->get("height");
+                if (!w || !h) {
+                    diags_.add_error("E203", "'bounds' requires 'width' and 'height'", b->span);
+                } else {
+                    graphic.bounds =
+                        ir::BoundsIR{parse_length_prop(*w), parse_length_prop(*h), b->span};
+                }
+            }
+
+            if (const auto* anchors = root.get("anchors")) {
+                graphic.anchors = parse_anchors(*anchors);
+            }
+
+            std::unordered_map<std::string, SourceSpan> seen_node_ids;
+
+            if (const auto* use = root.get("use")) {
+                if (!use->is_string()) {
+                    diags_.add_error("E203", "top-level 'use' must be a reference string",
+                                     use->span);
+                } else {
+                    graphic.use_ref = use->as_string();
+                    graphic.use_span = use->span;
+                }
+            }
+            if (const auto* with = root.get("with")) {
+                graphic.with = parse_with_bindings(*with);
+            }
+            if (const auto* slots = root.get("slots")) {
+                graphic.slots = parse_slot_bindings(*slots, seen_node_ids);
+            }
+            if (const auto* nodes = root.get("nodes")) {
+                graphic.nodes = parse_node_list(*nodes, seen_node_ids);
+            }
+
+            project.graphics.push_back(std::move(graphic));
+        }
+    }
+
+    fs::path root_dir_;
+    Diagnostics diags_;
+};
+
+} // namespace
+
+Result<ir::ProjectIR> load_project(const fs::path& project_dir) {
+    ProjectLoader loader(project_dir);
+    return loader.load();
+}
+
+} // namespace codelustrator::loader

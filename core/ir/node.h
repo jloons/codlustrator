@@ -1,0 +1,153 @@
+#pragma once
+
+#include "common/source_span.h"
+#include "ir/anchor.h"
+#include "ir/prop.h"
+#include "ir/resources.h"
+
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace codelustrator::ir {
+
+struct NodeIR;
+
+struct PathCommandIR {
+    char op = 'M';
+    NumberProp x1 = NumberProp::literal(0.0);
+    NumberProp y1 = NumberProp::literal(0.0);
+    NumberProp x2 = NumberProp::literal(0.0);
+    NumberProp y2 = NumberProp::literal(0.0);
+    NumberProp x = NumberProp::literal(0.0);
+    NumberProp y = NumberProp::literal(0.0);
+    SourceSpan span;
+};
+
+struct PathDataIR {
+    std::variant<RawExpr, std::vector<PathCommandIR>> data;
+    SourceSpan span;
+
+    bool is_svg_d() const noexcept { return std::holds_alternative<RawExpr>(data); }
+    bool is_command_table() const noexcept {
+        return std::holds_alternative<std::vector<PathCommandIR>>(data);
+    }
+};
+
+struct RectIR {
+    LengthProp width;
+    LengthProp height;
+    std::optional<LengthProp> rx;
+    std::optional<LengthProp> ry;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct CircleIR {
+    LengthProp r;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct EllipseIR {
+    LengthProp rx;
+    LengthProp ry;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct LineIR {
+    LengthProp x1;
+    LengthProp y1;
+    LengthProp x2;
+    LengthProp y2;
+    std::optional<StrokeIR> stroke;
+};
+
+struct PointExprIR {
+    LengthProp x;
+    LengthProp y;
+    SourceSpan span;
+};
+
+struct PolygonIR {
+    std::vector<PointExprIR> points;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct PathIR {
+    PathDataIR path;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct TextIR {
+    StringProp content;
+    std::optional<std::string> font;
+    std::optional<LengthProp> size;
+    std::optional<ColorProp> fill;
+    std::optional<StrokeIR> stroke;
+};
+
+struct ImageIR {
+    StringProp src;
+    std::optional<LengthProp> width;
+    std::optional<LengthProp> height;
+};
+
+struct GroupIR {
+    std::optional<LengthProp> width;
+    std::optional<LengthProp> height;
+    std::vector<NodeIR> children;
+};
+
+struct ParamBindingIR {
+    std::string name;
+    RawExpr value;
+    SourceSpan span;
+};
+
+struct SlotBindingIR {
+    std::string name;
+    std::vector<NodeIR> nodes;
+    SourceSpan span;
+};
+
+struct UseIR {
+    std::string ref;
+    SourceSpan ref_span;
+    std::vector<ParamBindingIR> with;
+    std::vector<SlotBindingIR> slots;
+};
+
+struct SlotIR {
+    std::string name;
+    std::vector<NodeIR> fallback;
+};
+
+struct NodeIR {
+    using Payload = std::variant<RectIR, CircleIR, EllipseIR, LineIR, PolygonIR, PathIR, TextIR,
+                                 ImageIR, GroupIR, UseIR, SlotIR>;
+
+    std::string id;
+    SourceSpan span;
+
+    std::optional<LengthProp> x;
+    std::optional<LengthProp> y;
+    std::optional<AngleProp> rotate;
+    std::optional<NumberProp> scale_x;
+    std::optional<NumberProp> scale_y;
+    std::optional<NumberProp> opacity;
+    std::optional<BoolProp> visible;
+    std::optional<std::string> style_ref;
+    std::optional<std::string> clip_path;
+
+    std::vector<AnchorDeclIR> anchors;
+    std::optional<AnchorLinkIR> anchor_link;
+
+    Payload payload;
+};
+
+} // namespace codelustrator::ir

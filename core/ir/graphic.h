@@ -1,0 +1,71 @@
+#pragma once
+
+#include "common/source_span.h"
+#include "ir/anchor.h"
+#include "ir/node.h"
+#include "ir/prop.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace codelustrator::ir {
+
+enum class GraphicKind {
+    Scene,
+    Template,
+    Component,
+};
+
+enum class ParamType {
+    Length,
+    Number,
+    String,
+    Color,
+    Bool,
+    Palette,
+    Font,
+    Style,
+};
+
+struct ParamDeclIR {
+    std::string name;
+    ParamType type = ParamType::String;
+    std::optional<RawExpr> default_value;
+    SourceSpan span;
+};
+
+struct ArtboardIR {
+    LengthProp width;
+    LengthProp height;
+    std::optional<ColorProp> background;
+    SourceSpan span;
+};
+
+struct BoundsIR {
+    LengthProp width;
+    LengthProp height;
+    SourceSpan span;
+};
+
+struct GraphicIR {
+    std::string canonical_id;
+    std::string source_file;
+    GraphicKind kind = GraphicKind::Scene;
+    SourceSpan span;
+
+    std::vector<ParamDeclIR> params;
+    std::optional<ArtboardIR> artboard;
+    std::optional<BoundsIR> bounds;
+    std::vector<AnchorDeclIR> anchors;
+
+    // Optional top-level template instantiation (e.g. a scene using a template).
+    std::optional<std::string> use_ref;
+    SourceSpan use_span;
+    std::vector<ParamBindingIR> with;
+    std::vector<SlotBindingIR> slots;
+
+    std::vector<NodeIR> nodes;
+};
+
+} // namespace codelustrator::ir

@@ -71,7 +71,7 @@ thorvg_lib, thorvg_inc, doctest_inc = SConscript(
     exports="thirdparty_env",
 )
 
-common_lib = SConscript(
+common_lib, toon_lib = SConscript(
     "libs/SConscript",
     variant_dir=f"{build_dir}/libs",
     duplicate=0,
@@ -89,14 +89,22 @@ cli_bin = SConscript(
     "cli/SConscript",
     variant_dir=f"{build_dir}/cli",
     duplicate=0,
-    exports=["firstparty_env", "core_lib", "common_lib", "thorvg_lib", "build_dir"],
+    exports=["firstparty_env", "core_lib", "toon_lib", "common_lib", "thorvg_lib", "build_dir"],
 )
 
 test_bin = SConscript(
     "tests/SConscript",
     variant_dir=f"{build_dir}/tests",
     duplicate=0,
-    exports=["firstparty_env", "core_lib", "common_lib", "thorvg_lib", "doctest_inc", "build_dir"],
+    exports=[
+        "firstparty_env",
+        "core_lib",
+        "toon_lib",
+        "common_lib",
+        "thorvg_lib",
+        "doctest_inc",
+        "build_dir",
+    ],
 )
 
 Default(cli_bin)
