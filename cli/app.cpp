@@ -5,6 +5,7 @@
 #include "eval/evaluator.h"
 #include "inspect/inspector.h"
 #include "loader/project_loader.h"
+#include "pkg/package_manager.h"
 #include "render/renderer.h"
 #include "render/session.h"
 
@@ -34,6 +35,7 @@ void print_usage(std::ostream& out) {
         << "  check [entry]           Validate project schemas, imports, params, and anchors\n"
         << "  render [entry]          Compile entry scene(s) to PNG (default: renders/<entry>.png)\n"
         << "  inspect [entry]         Print evaluated bounding boxes and anchors (TOON/JSON)\n"
+        << "  deps <sync|update>      Sync or update remote Git dependencies and lockfile\n"
         << "  guide                   Print compact .toon language & AI workflow guide\n\n"
         << "Common options:\n"
         << "  -p, --project <dir>     Project root directory (default: .)\n"
@@ -41,6 +43,7 @@ void print_usage(std::ostream& out) {
         << "  --palette <ref>         Override active palette (e.g. @palettes/warm-paper)\n"
         << "  --dpi <number>          Override DPI for physical units (mm/cm/in/pt)\n"
         << "  --strict                Promote portability warnings (e.g. system fonts) to errors\n"
+        << "  --offline               Forbid network fetches; require cached remote dependencies\n"
         << "  -v, --version           Print version and exit\n"
         << "  -h, --help              Show help (use '<command> --help' for command details)\n";
 }
@@ -95,6 +98,17 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
             << "  --palette <ref>         Override active palette\n"
             << "  --dpi <number>          Override DPI\n"
             << "  --strict                Treat portability warnings (W310) as errors\n";
+        return;
+    }
+    if (cmd == "deps") {
+        out << "Usage:\n"
+            << "  codelustrator deps sync [-p/--project <dir>]\n"
+            << "  codelustrator deps update [alias] [-p/--project <dir>]\n\n"
+            << "Manage remote Git dependencies declared in project.toon and pinned in\n"
+            << "codelustrator.lock.\n\n"
+            << "Subcommands:\n"
+            << "  sync             Fetch missing dependencies into local cache and write lockfile\n"
+            << "  update [alias]   Re-resolve tag(s) to latest commit(s) and update lockfile\n";
         return;
     }
     if (cmd == "guide") {
@@ -346,6 +360,8 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
                                                             std::string(val.substr(peq + 1)));
         } else if (opt == "--strict") {
             out_args.eval_opts.strict = true;
+        } else if (opt == "--offline") {
+            out_args.eval_opts.offline = true;
         } else if (cmd == "render" && (opt == "-o" || opt == "--out")) {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -503,6 +519,69 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     return 2;
 }
 
+int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
+    if (args.empty()) {
+        print_subcommand_help("deps", out);
+        return 0;
+    }
+
+    std::string_view action;
+    fs::path project_dir = ".";
+    std::string alias_filter;
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        const size_t eq = a.find('=');
+        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
+
+        if (opt == "-h" || opt == "--help") {
+            print_subcommand_help("deps", out);
+            return 0;
+        }
+        if (opt == "-p" || opt == "--project") {
+            if (eq != std::string_view::npos) {
+                project_dir = fs::path(a.substr(eq + 1));
+            } else if (i + 1 < args.size()) {
+                project_dir = fs::path(args[++i]);
+            } else {
+                err << "error: missing value for option '" << a << "'\n";
+                return 2;
+            }
+        } else if (a.starts_with("-")) {
+            err << "error: unknown option '" << a << "' for 'deps'\n";
+            return 2;
+        } else if (action.empty()) {
+            action = a;
+        } else if (action == "update" && alias_filter.empty()) {
+            alias_filter = std::string(a);
+        } else {
+            err << "error: unexpected argument '" << a << "' for 'deps'\n";
+            return 2;
+        }
+    }
+
+    if (action != "sync" && action != "update") {
+        err << "error: unknown 'deps' action '" << action << "' (expected 'sync' or 'update')\n";
+        return 2;
+    }
+
+    pkg::PackageOptions opts;
+    auto res = (action == "sync") ? pkg::sync_dependencies(project_dir, opts)
+                                  : pkg::update_dependencies(project_dir, alias_filter, opts);
+    emit_diagnostics(res.diagnostics(), err);
+    if (!res.ok()) {
+        return 1;
+    }
+
+    const auto& lock = res.value();
+    out << (action == "sync" ? "synced " : "updated ") << lock.packages.size()
+        << " remote package(s) -> " << (project_dir / "codelustrator.lock").string() << "\n";
+    for (const auto& p : lock.packages) {
+        out << "  " << p.alias << " @ " << p.ref << " (" << p.commit.substr(0, 12) << ")\n";
+    }
+    return 0;
+}
+
 } // namespace
 
 int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err) {
@@ -551,6 +630,10 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
         return cmd_init(rest, out, err);
     }
 
+    if (subcmd == "deps") {
+        return cmd_deps(rest, out, err);
+    }
+
     if (subcmd == "guide") {
         for (const auto a : rest) {
             if (a == "-h" || a == "--help") {
@@ -580,6 +663,69 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
     err << "error: unknown command '" << subcmd << "'\n";
     print_usage(err);
     return 2;
+}
+
+int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
+    if (args.empty()) {
+        print_subcommand_help("deps", out);
+        return 0;
+    }
+
+    std::string_view action;
+    fs::path project_dir = ".";
+    std::string alias_filter;
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        const size_t eq = a.find('=');
+        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
+
+        if (opt == "-h" || opt == "--help") {
+            print_subcommand_help("deps", out);
+            return 0;
+        }
+        if (opt == "-p" || opt == "--project") {
+            if (eq != std::string_view::npos) {
+                project_dir = fs::path(a.substr(eq + 1));
+            } else if (i + 1 < args.size()) {
+                project_dir = fs::path(args[++i]);
+            } else {
+                err << "error: missing value for option '" << a << "'\n";
+                return 2;
+            }
+        } else if (a.starts_with("-")) {
+            err << "error: unknown option '" << a << "' for 'deps'\n";
+            return 2;
+        } else if (action.empty()) {
+            action = a;
+        } else if (action == "update" && alias_filter.empty()) {
+            alias_filter = std::string(a);
+        } else {
+            err << "error: unexpected argument '" << a << "' for 'deps'\n";
+            return 2;
+        }
+    }
+
+    if (action != "sync" && action != "update") {
+        err << "error: unknown 'deps' action '" << action << "' (expected 'sync' or 'update')\n";
+        return 2;
+    }
+
+    pkg::PackageOptions opts;
+    auto res = (action == "sync") ? pkg::sync_dependencies(project_dir, opts)
+                                  : pkg::update_dependencies(project_dir, alias_filter, opts);
+    emit_diagnostics(res.diagnostics(), err);
+    if (!res.ok()) {
+        return 1;
+    }
+
+    const auto& lock = res.value();
+    out << (action == "sync" ? "synced " : "updated ") << lock.packages.size()
+        << " remote package(s) -> " << (project_dir / "codelustrator.lock").string() << "\n";
+    for (const auto& p : lock.packages) {
+        out << "  " << p.alias << " @ " << p.ref << " (" << p.commit.substr(0, 12) << ")\n";
+    }
+    return 0;
 }
 
 } // namespace codelustrator::cli
