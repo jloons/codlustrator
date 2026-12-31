@@ -82,6 +82,7 @@ codlustrator/
 
 ## Documentation
 
+- Release changelog: [CHANGELOG.md](CHANGELOG.md)
 - Native Linux user installation & host packages: [docs/install.md](docs/install.md)
 - Container installation & usage (Podman/Docker): [docs/containers.md](docs/containers.md)
 - Architecture overview: [docs/architecture.md](docs/architecture.md)

@@ -58,6 +58,7 @@ jobs:
         run: |
           scons mode=release -j"$(nproc)"
           scons mode=release test -j"$(nproc)"
+          python3 scripts/sync_docs.py --check --bin build/release/bin/codlustrator
 
   build-linux-binary:
     name: Build Portable Linux Binary (${{ matrix.arch }})
