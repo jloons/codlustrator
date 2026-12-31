@@ -833,4 +833,173 @@ void validate_object_keys(const toon::DocNode& obj, const ObjectSchema& schema,
     }
 }
 
+namespace {
+
+std::string join_csv(const std::vector<std::string_view>& items) {
+    std::string out;
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += "`";
+        out += items[i];
+        out += "`";
+    }
+    return out;
+}
+
+std::string format_object_schema_table(const ObjectSchema& s) {
+    std::string out;
+    out += "### `" + std::string(s.context_name) + "`\n\n";
+    out += "| Field | Type | Required | Animatable |\n";
+    out += "| --- | --- | --- | --- |\n";
+    for (const auto& f : s.fields) {
+        out += "| `" + std::string(f.name) + "` | `" + std::string(f.type_desc) + "` | " +
+               (f.required ? "yes" : "no") + " | " + (f.animatable ? "yes" : "no") + " |\n";
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<std::string_view> all_entity_kinds() {
+    return {"palette", "style", "style_collection", "font",
+            "font_collection", "scene", "template", "component"};
+}
+
+std::vector<std::string_view> all_node_types() {
+    return {"rect", "circle", "ellipse", "line", "polygon", "path",
+            "text", "image",  "group",   "use",  "slot"};
+}
+
+std::vector<std::string_view> all_gradient_types() {
+    return {"linear", "radial", "conic", "freeform", "mesh"};
+}
+
+std::vector<std::string_view> all_effect_types() {
+    return {"drop_shadow", "inner_shadow", "outer_glow", "inner_glow", "blur"};
+}
+
+std::vector<std::string_view> all_mask_methods() {
+    return {"alpha",     "inv-alpha",  "luma",       "inv-luma", "add",
+            "subtract",  "intersect",  "difference", "lighten",  "darken"};
+}
+
+std::vector<std::string_view> all_blend_modes() {
+    return {"normal",     "multiply",   "screen",    "overlay",    "darken",   "lighten",
+            "color-dodge","color-burn", "hard-light","soft-light", "difference","exclusion",
+            "hue",        "saturation", "color",     "luminosity", "add"};
+}
+
+std::vector<std::string_view> all_expression_functions() {
+    return {"abs", "round", "floor", "ceil", "min", "max", "clamp", "lerp",
+            "sin", "cos",   "tan",   "sqrt", "pow", "atan2",
+            "rgb", "rgba",  "hsl",   "alpha","darken","lighten","mix"};
+}
+
+std::vector<std::string_view> all_schema_topics() {
+    return {"project",    "palette",    "style",       "stroke",      "font",
+            "scene",      "template",   "component",   "timeline",    "pin",
+            "rect",       "circle",     "ellipse",     "line",        "polygon",
+            "path",       "text",       "image",       "group",       "use",
+            "slot",       "gradients",  "linear",      "radial",      "conic",
+            "freeform",   "mesh",       "image_fill",  "mask",        "effects",
+            "drop_shadow","inner_shadow","outer_glow", "inner_glow",  "blur",
+            "expr",       "cli"};
+}
+
+const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
+    if (const ObjectSchema* ns = node_schema(topic)) return ns;
+    if (topic == "project" || topic == "manifest") return &manifest_schema();
+    if (topic == "palette") return &palette_schema();
+    if (topic == "style") return &style_schema();
+    if (topic == "stroke") return &stroke_schema();
+    if (topic == "font") return &font_file_schema();
+    if (topic == "scene") return &graphic_schema(GraphicKind::Scene);
+    if (topic == "template") return &graphic_schema(GraphicKind::Template);
+    if (topic == "component") return &graphic_schema(GraphicKind::Component);
+    if (topic == "timeline") return &timeline_schema();
+    if (topic == "pin" || topic == "attach") return &anchor_link_schema();
+    if (topic == "linear") return &linear_gradient_schema();
+    if (topic == "radial") return &radial_gradient_schema();
+    if (topic == "conic") return &conic_gradient_schema();
+    if (topic == "freeform") return &freeform_gradient_schema();
+    if (topic == "mesh") return &mesh_gradient_schema();
+    if (topic == "image_fill") return &image_fill_schema();
+    if (topic == "mask") return &mask_schema();
+    if (topic == "drop_shadow") return &drop_shadow_effect_schema();
+    if (topic == "inner_shadow") return &inner_shadow_effect_schema();
+    if (topic == "outer_glow") return &outer_glow_effect_schema();
+    if (topic == "inner_glow") return &inner_glow_effect_schema();
+    if (topic == "blur") return &blur_effect_schema();
+    return nullptr;
+}
+
+std::string format_schema_overview() {
+    std::string out;
+    out += "# codlustrator Live Schema Overview\n\n";
+    out += "- **Entity `kind`s:** " + join_csv(all_entity_kinds()) + "\n";
+    out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
+    out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
+    out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
+    out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";
+    out += "- **Blend modes:** " + join_csv(all_blend_modes()) + "\n";
+    out += "- **Expression functions:** " + join_csv(all_expression_functions()) + "\n\n";
+    out += "Run `codlustrator schema <topic>` for full field tables.\n";
+    out += "Topics: " + join_csv(all_schema_topics()) + "\n";
+    return out;
+}
+
+std::optional<std::string> format_schema_topic(std::string_view topic) {
+    if (topic == "gradients") {
+        std::string out = "## Gradient Schemas\n\n";
+        out += format_object_schema_table(linear_gradient_schema()) + "\n";
+        out += format_object_schema_table(radial_gradient_schema()) + "\n";
+        out += format_object_schema_table(conic_gradient_schema()) + "\n";
+        out += format_object_schema_table(freeform_gradient_schema()) + "\n";
+        out += format_object_schema_table(mesh_gradient_schema());
+        return out;
+    }
+    if (topic == "effects") {
+        std::string out = "## Visual Effects Schemas\n\n";
+        out += format_object_schema_table(drop_shadow_effect_schema()) + "\n";
+        out += format_object_schema_table(inner_shadow_effect_schema()) + "\n";
+        out += format_object_schema_table(outer_glow_effect_schema()) + "\n";
+        out += format_object_schema_table(inner_glow_effect_schema()) + "\n";
+        out += format_object_schema_table(blur_effect_schema());
+        return out;
+    }
+    if (topic == "expr") {
+        std::string out = "## Expression Functions & Constants\n\n";
+        out += "- **Constants:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`\n";
+        out += "- **Functions:** " + join_csv(all_expression_functions()) + "\n";
+        return out;
+    }
+    if (const ObjectSchema* s = schema_by_topic(topic)) {
+        return format_object_schema_table(*s);
+    }
+    return std::nullopt;
+}
+
+std::string format_schema_markdown_reference() {
+    std::string out;
+    out += "- **Entity `kind`s:** " + join_csv(all_entity_kinds()) + "\n";
+    out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
+    out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
+    out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
+    out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";
+    out += "- **Blend modes:** " + join_csv(all_blend_modes()) + "\n";
+    out += "- **Expression functions:** " + join_csv(all_expression_functions()) + "\n\n";
+
+    out += "| Node Type | Fields |\n";
+    out += "| --- | --- |\n";
+    for (std::string_view ntype : all_node_types()) {
+        const ObjectSchema* s = node_schema(ntype);
+        if (!s) continue;
+        std::vector<std::string_view> names;
+        names.reserve(s->fields.size());
+        for (const auto& f : s->fields) names.push_back(f.name);
+        out += "| `" + std::string(ntype) + "` | " + join_csv(names) + " |\n";
+    }
+    return out;
+}
+
 } // namespace codlustrator::ir

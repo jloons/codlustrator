@@ -71,10 +71,11 @@ embedded_hdr = env.Command(
 
 app_obj = env.StaticObject("app.cpp")
 env.Depends(app_obj, embedded_hdr)
+cli_reg_obj = env.StaticObject("cli_registry.cpp")
 
 cli_lib = env.StaticLibrary(
     target="codlustrator_cli",
-    source=[app_obj],
+    source=[app_obj, cli_reg_obj],
 )
 
 cli_bin = env.Program(

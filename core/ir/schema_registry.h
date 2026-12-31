@@ -125,6 +125,21 @@ bool is_known_animatable_property(std::string_view prop) noexcept;
 bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept;
 std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs();
 
+// Programmatic introspection APIs (drives `codlustrator schema`, docs sync, and anti-drift tests).
+std::vector<std::string_view> all_entity_kinds();
+std::vector<std::string_view> all_node_types();
+std::vector<std::string_view> all_gradient_types();
+std::vector<std::string_view> all_effect_types();
+std::vector<std::string_view> all_mask_methods();
+std::vector<std::string_view> all_blend_modes();
+std::vector<std::string_view> all_expression_functions();
+std::vector<std::string_view> all_schema_topics();
+const ObjectSchema* schema_by_topic(std::string_view topic) noexcept;
+
+std::string format_schema_overview();
+std::optional<std::string> format_schema_topic(std::string_view topic);
+std::string format_schema_markdown_reference();
+
 // Validates that every key in `obj` exists in `schema`. Emits E220 errors with
 // actionable "did you mean ...?" hints for unknown keys.
 void validate_object_keys(const toon::DocNode& obj, const ObjectSchema& schema, Diagnostics& diags);
