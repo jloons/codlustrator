@@ -1,0 +1,21 @@
+kind: component
+params:
+  color:
+    type: Color
+    default: "#ffd166"
+  size:
+    type: Length
+    default: 40px
+
+bounds:
+  width: $size
+  height: $size
+
+anchors:
+  tip: [50%, 0%]
+
+nodes:
+  - id: diamond
+    type: path
+    d: "M 20 0 L 40 20 L 20 40 L 0 20 Z"
+    fill: $color

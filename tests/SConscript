@@ -1,6 +1,9 @@
 Import(
     "firstparty_env",
     "core_lib",
+    "expr_lib",
+    "fonts_lib",
+    "pkg_lib",
     "toon_lib",
     "common_lib",
     "thorvg_lib",
@@ -25,8 +28,13 @@ test_bin = env.Program(
         "test_diagnostics.cpp",
         "test_toon.cpp",
         "test_loader.cpp",
+        "test_expr.cpp",
+        "test_fonts.cpp",
+        "test_pkg.cpp",
+        "test_eval.cpp",
     ],
-    LIBS=[core_lib, toon_lib, common_lib, thorvg_lib] + list(env["LIBS"]),
+    LIBS=[core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
+    list(env["LIBS"]),
 )
 
 Return("test_bin")

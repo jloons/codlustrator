@@ -1,0 +1,9 @@
+// Local reusable vector component library fixture
+name: flyer-lib
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  styles: styles
+  fonts: fonts
