@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string_view>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 struct TextBounds {
     double x = 0.0;
@@ -31,4 +31,4 @@ public:
     }
 };
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval

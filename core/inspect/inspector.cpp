@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace codelustrator::inspect {
+namespace codlustrator::inspect {
 
 namespace {
 
@@ -184,4 +184,4 @@ std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOption
     return format_toon(scene, flat_nodes, flat_anchors, options.include_anchors);
 }
 
-} // namespace codelustrator::inspect
+} // namespace codlustrator::inspect

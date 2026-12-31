@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 class IPackageFetcher {
 public:
@@ -34,4 +34,4 @@ public:
                               const SourceSpan& span) const override;
 };
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

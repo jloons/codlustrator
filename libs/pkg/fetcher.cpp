@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 namespace fs = std::filesystem;
 
@@ -290,4 +290,4 @@ Result<bool> GitCliFetcher::fetch_commit(std::string_view url, std::string_view 
     return Result<bool>::ok(true);
 }
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

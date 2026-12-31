@@ -18,7 +18,7 @@
 #include <unistd.h>
 #endif
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
@@ -28,7 +28,7 @@ struct TempWorkspace {
     fs::path path;
 
     explicit TempWorkspace(const std::string& name) {
-        path = fs::temp_directory_path() / ("codelustrator_pkg_" + name);
+        path = fs::temp_directory_path() / ("codlustrator_pkg_" + name);
         std::error_code ec;
         fs::remove_all(path, ec);
         fs::create_directories(path);
@@ -95,7 +95,7 @@ int run_cmd(const std::vector<std::string>& args) {
 
 int invoke_cli(const std::vector<std::string>& args, std::string& out_str, std::string& err_str) {
     std::vector<const char*> argv;
-    argv.push_back("codelustrator");
+    argv.push_back("codlustrator");
     for (const auto& a : args) argv.push_back(a.c_str());
     std::ostringstream out, err;
     const int rc = cli::run(static_cast<int>(argv.size()), argv.data(), out, err);
@@ -156,7 +156,7 @@ TEST_CASE("Lockfile round-trips deterministically through libs/toon") {
         {"brand", "https://github.com/acme/brand.git", "v2.0.1",
          "fedcba9876543210fedcba9876543210fedcba98"});
 
-    const fs::path lock_path = tmp.path / "codelustrator.lock";
+    const fs::path lock_path = tmp.path / "codlustrator.lock";
     REQUIRE(pkg::save_lockfile_atomic(lock_path, lock).ok());
 
     auto loaded = pkg::load_lockfile(lock_path);
@@ -172,7 +172,7 @@ TEST_CASE("Lockfile round-trips deterministically through libs/toon") {
 TEST_CASE("Remote bare-git sync, offline render after origin deletion, pinning, and deps update") {
     TempWorkspace tmp("bare_git_e2e");
     const fs::path cache_dir = tmp.path / "cache";
-    ScopedEnvVar env_cache("CODELUSTRATOR_CACHE_DIR", cache_dir.string());
+    ScopedEnvVar env_cache("CODLUSTRATOR_CACHE_DIR", cache_dir.string());
 
     // 1. Create a reusable remote library repo tagged v1.0.0 (#ff0000 red square).
     const fs::path lib_work = tmp.path / "lib_work";
@@ -216,12 +216,12 @@ nodes:
     CHECK(invoke_cli({"check", "--offline", "--project", app_dir.string()}, out, err) == 1);
     CHECK(err.find("E324") != std::string::npos);
 
-    // Run `codelustrator deps sync`
+    // Run `codlustrator deps sync`
     REQUIRE(invoke_cli({"deps", "sync", "--project", app_dir.string()}, out, err) == 0);
     CHECK(out.find("synced 1 remote package(s)") != std::string::npos);
-    REQUIRE(fs::exists(app_dir / "codelustrator.lock"));
+    REQUIRE(fs::exists(app_dir / "codlustrator.lock"));
 
-    auto lock1 = pkg::load_lockfile(app_dir / "codelustrator.lock");
+    auto lock1 = pkg::load_lockfile(app_dir / "codlustrator.lock");
     REQUIRE(lock1.ok());
     REQUIRE(lock1.value().packages.size() == 1);
     const std::string commit_v1 = lock1.value().packages[0].commit;
@@ -247,14 +247,14 @@ nodes:
 
     // Re-running `deps sync` MUST remain pinned to commit_v1 (reproducibility!).
     REQUIRE(invoke_cli({"deps", "sync", "--project", app_dir.string()}, out, err) == 0);
-    auto lock_still = pkg::load_lockfile(app_dir / "codelustrator.lock");
+    auto lock_still = pkg::load_lockfile(app_dir / "codlustrator.lock");
     REQUIRE(lock_still.ok());
     CHECK(lock_still.value().packages[0].commit == commit_v1);
 
     // Running `deps update remotelib` advances lockfile to the new commit!
     REQUIRE(invoke_cli({"deps", "update", "remotelib", "--project", app_dir.string()}, out, err) ==
             0);
-    auto lock2 = pkg::load_lockfile(app_dir / "codelustrator.lock");
+    auto lock2 = pkg::load_lockfile(app_dir / "codlustrator.lock");
     REQUIRE(lock2.ok());
     CHECK(lock2.value().packages[0].commit != commit_v1);
 

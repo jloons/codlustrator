@@ -2,9 +2,9 @@
 
 ## Overview
 
-`libs/common/` and `libs/toon/` form the exception-free foundation of **codelustrator** (`-fno-exceptions`, C++20, zero third-party dependencies):
-- **`libs/common/`** (`libcodelustrator_common.a`): `SourceSpan`, `Diagnostic`, `Diagnostics`, and `Result<T>`.
-- **`libs/toon/`** (`libcodelustrator_toon.a`): first-party C++20 TOON (Token-Oriented Object Notation) parser producing an ordered `DocNode` AST with exact 1-based `file:line:col` spans.
+`libs/common/` and `libs/toon/` form the exception-free foundation of **codlustrator** (`-fno-exceptions`, C++20, zero third-party dependencies):
+- **`libs/common/`** (`libcodlustrator_common.a`): `SourceSpan`, `Diagnostic`, `Diagnostics`, and `Result<T>`.
+- **`libs/toon/`** (`libcodlustrator_toon.a`): first-party C++20 TOON (Token-Oriented Object Notation) parser producing an ordered `DocNode` AST with exact 1-based `file:line:col` spans.
 
 ---
 
@@ -26,8 +26,8 @@
 
 ### Entry Points
 ```cpp
-Result<DocNode> codelustrator::toon::parse_string(std::string_view source, std::string_view filename);
-Result<DocNode> codelustrator::toon::parse_file(const std::filesystem::path& path);
+Result<DocNode> codlustrator::toon::parse_string(std::string_view source, std::string_view filename);
+Result<DocNode> codlustrator::toon::parse_file(const std::filesystem::path& path);
 ```
 `parse_file` reads the file into a memory buffer and immediately closes the file handle (non-locking contract).
 

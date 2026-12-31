@@ -2,7 +2,7 @@
 
 #include <ostream>
 
-namespace codelustrator::cli {
+namespace codlustrator::cli {
 
 // Exit codes:
 //   0 = success
@@ -10,4 +10,4 @@ namespace codelustrator::cli {
 //   2 = CLI usage or I/O error
 int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err);
 
-} // namespace codelustrator::cli
+} // namespace codlustrator::cli

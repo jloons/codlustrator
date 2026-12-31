@@ -2,7 +2,7 @@
 kind: scene
 use: ./templates/event-flyer.toon
 with:
-  title: "CODELUSTRATOR LIVE"
+  title: "CODLUSTRATOR LIVE"
   subtitle: "Vector Graphics as Code"
   date: "2026-12-31"
 slots:
@@ -11,7 +11,7 @@ slots:
       type: use
       ref: ./components/header.toon
       with:
-        eyebrow: "CODELUSTRATOR · MVP DEMO"
+        eyebrow: "CODLUSTRATOR · MVP DEMO"
   corner_badge:
     - id: featured_badge
       type: use

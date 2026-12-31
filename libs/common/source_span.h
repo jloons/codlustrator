@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace codelustrator {
+namespace codlustrator {
 
 struct SourceSpan {
     std::string file;
@@ -14,4 +14,4 @@ struct SourceSpan {
     bool is_valid() const noexcept { return !file.empty() || line > 0; }
 };
 
-} // namespace codelustrator
+} // namespace codlustrator

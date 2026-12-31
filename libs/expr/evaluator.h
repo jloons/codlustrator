@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace codelustrator::expr {
+namespace codlustrator::expr {
 
 struct ExprContext {
     double dpi = 96.0;
@@ -38,4 +38,4 @@ Result<ColorValue> eval_color(std::string_view text, const SourceSpan& span,
 Result<std::string> eval_interpolated_string(std::string_view text, const SourceSpan& span,
                                              const ExprContext& ctx);
 
-} // namespace codelustrator::expr
+} // namespace codlustrator::expr

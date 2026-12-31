@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-namespace codelustrator {
+namespace codlustrator {
 
 template <typename T>
 class Result {
@@ -59,4 +59,4 @@ private:
     Diagnostics diagnostics_;
 };
 
-} // namespace codelustrator
+} // namespace codlustrator

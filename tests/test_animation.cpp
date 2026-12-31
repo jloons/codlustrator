@@ -13,18 +13,18 @@
 #include <string>
 #include <vector>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path examples_dir() {
-    return std::filesystem::path(CODELUSTRATOR_EXAMPLES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_EXAMPLES_DIR);
 }
 
 int invoke_cli(const std::vector<std::string>& args, std::string& out_str, std::string& err_str) {
     std::vector<const char*> argv;
     argv.reserve(args.size() + 1);
-    argv.push_back("codelustrator");
+    argv.push_back("codlustrator");
     for (const auto& a : args) {
         argv.push_back(a.c_str());
     }
@@ -57,7 +57,7 @@ struct TempProject {
     std::filesystem::path path;
 
     explicit TempProject(const std::string& name) {
-        path = std::filesystem::temp_directory_path() / ("codelustrator_anim_" + name);
+        path = std::filesystem::temp_directory_path() / ("codlustrator_anim_" + name);
         std::error_code ec;
         std::filesystem::remove_all(path, ec);
         std::filesystem::create_directories(path);

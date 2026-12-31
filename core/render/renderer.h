@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <vector>
 
-namespace codelustrator::render {
+namespace codlustrator::render {
 
 struct RenderOptions {
     double scale = 1.0;
@@ -52,4 +52,4 @@ Result<uint32_t> render_animation_to_frames(const RenderSession& session,
                                             const std::filesystem::path& frames_dir,
                                             const AnimationExportOptions& anim_opts = {});
 
-} // namespace codelustrator::render
+} // namespace codlustrator::render

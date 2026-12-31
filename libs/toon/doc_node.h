@@ -8,7 +8,7 @@
 #include <variant>
 #include <vector>
 
-namespace codelustrator::toon {
+namespace codlustrator::toon {
 
 struct DocField;
 
@@ -53,4 +53,4 @@ struct DocField {
     DocNode value;
 };
 
-} // namespace codelustrator::toon
+} // namespace codlustrator::toon

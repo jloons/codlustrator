@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 struct PackageOptions {
     bool offline = false;
@@ -29,15 +29,15 @@ Result<std::filesystem::path> resolve_dependency_dir(const std::filesystem::path
                                                      const PackageOptions& opts,
                                                      const SourceSpan& span);
 
-// Syncs all direct and transitive 'git:' dependencies from project.toon + codelustrator.lock
-// into the local cache and writes codelustrator.lock atomically.
+// Syncs all direct and transitive 'git:' dependencies from project.toon + codlustrator.lock
+// into the local cache and writes codlustrator.lock atomically.
 Result<Lockfile> sync_dependencies(const std::filesystem::path& project_root,
                                    const PackageOptions& opts = {});
 
 // Re-resolves tag(s) for `alias_filter` (or all remote deps if empty) to latest commit SHAs,
-// fetches updated snapshots into the cache, and rewrites codelustrator.lock atomically.
+// fetches updated snapshots into the cache, and rewrites codlustrator.lock atomically.
 Result<Lockfile> update_dependencies(const std::filesystem::path& project_root,
                                      std::string_view alias_filter = "",
                                      const PackageOptions& opts = {});
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

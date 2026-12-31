@@ -10,7 +10,7 @@
 #include <variant>
 #include <vector>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 struct NodeIR;
 
@@ -150,4 +150,4 @@ struct NodeIR {
     Payload payload;
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

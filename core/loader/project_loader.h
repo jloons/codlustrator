@@ -5,8 +5,8 @@
 
 #include <filesystem>
 
-namespace codelustrator::loader {
+namespace codlustrator::loader {
 
 Result<ir::ProjectIR> load_project(const std::filesystem::path& project_dir);
 
-} // namespace codelustrator::loader
+} // namespace codlustrator::loader

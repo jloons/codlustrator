@@ -1,6 +1,6 @@
 # Engineering Rules & Conventions
 
-This document establishes the engineering standards for **codelustrator**. All contributors—human and AI—must follow these rules.
+This document establishes the engineering standards for **codlustrator**. All contributors—human and AI—must follow these rules.
 
 ---
 
@@ -86,10 +86,10 @@ This document establishes the engineering standards for **codelustrator**. All c
   2. Real, implementation-accurate documentation has been written in the corresponding module `docs/` directory.
 - Once a milestone's specs have been fully absorbed into `docs/`, those temporary spec files should be removed to keep a single source of truth.
 - **Canonical Agent Skill & CLI Guide (Single Source of Truth):**
-  - `skills/codelustrator/SKILL.md` and `skills/codelustrator/AGENTS.template.md` are the single canonical sources for agent skills and compact CLI help.
-  - `cli/SConscript` embeds them at build time into `build/<mode>/cli/embedded_guides.h`, which directly powers both `codelustrator guide` and `codelustrator init` (`.agents/skills/codelustrator/SKILL.md` + `AGENTS.md`). Never duplicate guide text manually inside C++ source files.
+  - `skills/codlustrator/SKILL.md` and `skills/codlustrator/AGENTS.template.md` are the single canonical sources for agent skills and compact CLI help.
+  - `cli/SConscript` embeds them at build time into `build/<mode>/cli/embedded_guides.h`, which directly powers both `codlustrator guide` and `codlustrator init` (`.agents/skills/codlustrator/SKILL.md` + `AGENTS.md`). Never duplicate guide text manually inside C++ source files.
 - **Mandatory Documentation & Guide Sync Rule:**
   - Whenever any change modifies `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, contributors MUST review and update all affected sources before finishing:
-    1. `skills/codelustrator/SKILL.md` (and `AGENTS.template.md` if project layout or workflow changed) — rebuild automatically refreshes `codelustrator guide` and `codelustrator init`.
+    1. `skills/codlustrator/SKILL.md` (and `AGENTS.template.md` if project layout or workflow changed) — rebuild automatically refreshes `codlustrator guide` and `codlustrator init`.
     2. `cli/app.cpp` `--help` usage strings (if CLI commands or flags changed).
     3. Long-form reference docs (`docs/language.md`, `cli/docs/cli.md`, and relevant module `docs/`).

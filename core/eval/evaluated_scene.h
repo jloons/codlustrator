@@ -10,7 +10,7 @@
 #include <variant>
 #include <vector>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 struct EvaluatedNode;
 
@@ -145,4 +145,4 @@ struct EvaluatedScene {
     }
 };
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval

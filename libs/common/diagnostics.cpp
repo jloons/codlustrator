@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace codelustrator {
+namespace codlustrator {
 
 std::string_view severity_name(Severity severity) noexcept {
     switch (severity) {
@@ -114,4 +114,4 @@ std::string Diagnostics::format_all() const {
     return out;
 }
 
-} // namespace codelustrator
+} // namespace codlustrator

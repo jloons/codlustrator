@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 namespace {
 
@@ -120,4 +120,4 @@ KeyframeSample find_keyframe_sample(const ir::TrackIR& track, double sampled_tim
     return out;
 }
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval

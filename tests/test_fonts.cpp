@@ -4,8 +4,8 @@
 #include <doctest.h>
 #include <filesystem>
 
-using namespace codelustrator;
-using namespace codelustrator::fonts;
+using namespace codlustrator;
+using namespace codlustrator::fonts;
 
 TEST_CASE("FontResolver scans real host TTF and OTF system fonts and emits portability warning") {
     FontResolver resolver;

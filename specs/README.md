@@ -1,6 +1,6 @@
 # Specification Roadmap (`specs/`)
 
-This directory is a **temporary, numbered specification roadmap** for upcoming work in **codelustrator**.
+This directory is a **temporary, numbered specification roadmap** for upcoming work in **codlustrator**.
 
 ## Completed Stages (00–08 — All Graduated & Retired)
 

@@ -10,12 +10,12 @@
 #include <filesystem>
 #include <fstream>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path fixtures_dir() {
-    return std::filesystem::path(CODELUSTRATOR_FIXTURES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_FIXTURES_DIR);
 }
 
 struct PixelRgba {
@@ -43,8 +43,8 @@ TEST_CASE("RenderSession::text_measurer returns proportional real glyph bounds v
     REQUIRE(font.ok());
 
     const auto& measurer = session.text_measurer();
-    const eval::TextBounds small = measurer.measure(font.value().file_path, 16.0, "CODELUSTRATOR");
-    const eval::TextBounds large = measurer.measure(font.value().file_path, 42.0, "CODELUSTRATOR");
+    const eval::TextBounds small = measurer.measure(font.value().file_path, 16.0, "CODLUSTRATOR");
+    const eval::TextBounds large = measurer.measure(font.value().file_path, 42.0, "CODLUSTRATOR");
 
     CHECK(small.w > 20.0);
     CHECK(small.h > 8.0);
@@ -159,7 +159,7 @@ TEST_CASE("Full Flyer fixture renders to valid PNG atomically and reflects palet
 
     // Save to PNG atomically and verify PNG magic header.
     const std::filesystem::path out_png =
-        std::filesystem::temp_directory_path() / "codelustrator_stage05_flyer_neon.png";
+        std::filesystem::temp_directory_path() / "codlustrator_stage05_flyer_neon.png";
     std::error_code ec;
     std::filesystem::remove(out_png, ec);
 

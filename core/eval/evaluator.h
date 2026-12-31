@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 struct EvalOptions {
     std::string entry; // Empty uses manifest.entries["default"]
@@ -28,4 +28,4 @@ struct EvalOptions {
 Result<EvaluatedScene> evaluate_project(const ir::ProjectIR& root_project,
                                         const EvalOptions& options = {});
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval

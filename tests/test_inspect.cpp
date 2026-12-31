@@ -7,12 +7,12 @@
 #include <doctest.h>
 #include <filesystem>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path fixtures_dir() {
-    return std::filesystem::path(CODELUSTRATOR_FIXTURES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_FIXTURES_DIR);
 }
 
 } // namespace

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 enum class RefKind {
     Palette,
@@ -41,4 +41,4 @@ Result<std::filesystem::path> resolve_local_dep_dir(const std::filesystem::path&
                                                     std::string_view dep_spec,
                                                     const SourceSpan& span);
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

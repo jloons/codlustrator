@@ -6,9 +6,9 @@
 #include <filesystem>
 #include <string_view>
 
-namespace codelustrator::toon {
+namespace codlustrator::toon {
 
 Result<DocNode> parse_string(std::string_view source, std::string_view filename);
 Result<DocNode> parse_file(const std::filesystem::path& path);
 
-} // namespace codelustrator::toon
+} // namespace codlustrator::toon

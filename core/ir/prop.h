@@ -6,7 +6,7 @@
 #include <utility>
 #include <variant>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 struct RawExpr {
     std::string text;
@@ -41,4 +41,4 @@ using ColorProp = EvaluableProp<std::string>;
 using StringProp = EvaluableProp<std::string>;
 using BoolProp = EvaluableProp<bool>;
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

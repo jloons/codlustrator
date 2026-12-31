@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 struct Vec2 {
     double x = 0.0;
@@ -86,4 +86,4 @@ inline WorldBounds union_bounds(const WorldBounds& a, const WorldBounds& b) noex
     return WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y};
 }
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval

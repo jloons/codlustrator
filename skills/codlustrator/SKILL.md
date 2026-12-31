@@ -1,11 +1,11 @@
 ---
-name: codelustrator
-description: Author, validate, inspect, and render declarative multi-file vector illustrations using the codelustrator CLI and .toon format. Use when creating or editing codelustrator projects, templates, palettes, components, or SVG-alternative vector artwork.
+name: codlustrator
+description: Author, validate, inspect, and render declarative multi-file vector illustrations using the codlustrator CLI and .toon format. Use when creating or editing codlustrator projects, templates, palettes, components, or SVG-alternative vector artwork.
 ---
 
-# codelustrator — Vector Graphics as Code Guide
+# codlustrator — Vector Graphics as Code Guide
 
-Use **codelustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, or PNG frame sequences via ThorVG.
+Use **codlustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, or PNG frame sequences via ThorVG.
 
 ## Recommended AI & Developer Workflow
 
@@ -14,29 +14,29 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 1. **Edit** small `.toon` files (`palettes/`, `styles/`, `fonts/`, `art/`).
 2. **Validate** syntax, imports, params, and anchor cycles:
    ```bash
-   codelustrator check [--project <dir>] [--strict]
+   codlustrator check [--project <dir>] [--strict]
    ```
 3. **Inspect** computed pixel bounding boxes and resolved anchors in compact TOON:
    ```bash
-   codelustrator inspect [--project <dir>] --anchors
+   codlustrator inspect [--project <dir>] --anchors
    ```
    Check for text overflow, misalignment, or clipping before rendering.
 4. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`) and visually verify:
    ```bash
-   codelustrator render [--project <dir>] [entry] [-o out.png]
+   codlustrator render [--project <dir>] [entry] [-o out.png]
    ```
 
 ## CLI Quick Reference
 
 | Command | Purpose |
 | --- | --- |
-| `codelustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
-| `codelustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
-| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--offline`) |
-| `codelustrator render [entry]` | Render PNG, GIF, or PNG sequence (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
-| `codelustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codelustrator.lock` |
-| `codelustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codelustrator.lock` |
-| `codelustrator guide` | Print this guide to `stdout` |
+| `codlustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
+| `codlustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
+| `codlustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codlustrator render [entry]` | Render PNG, GIF, or PNG sequence (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codlustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codlustrator.lock` |
+| `codlustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codlustrator.lock` |
+| `codlustrator guide` | Print this guide to `stdout` |
 
 Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
 
@@ -59,7 +59,7 @@ defaults:
   palette: @palettes/default
 
 deps:
-  // Local paths or remote Git tags/commits (pinned in codelustrator.lock via `deps sync`)
+  // Local paths or remote Git tags/commits (pinned in codlustrator.lock via `deps sync`)
   // icons: ../shared-icons
   // brand: git:github.com/acme/brand-tokens@v1.0.0
 
@@ -121,4 +121,4 @@ timeline:
 
 - **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`.
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
-- **Render & inspect:** `codelustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
+- **Render & inspect:** `codlustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.

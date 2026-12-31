@@ -2,8 +2,8 @@
 
 #include <doctest.h>
 
-using namespace codelustrator;
-using namespace codelustrator::toon;
+using namespace codlustrator;
+using namespace codlustrator::toon;
 
 TEST_CASE("TOON parses scalars, hex colors, URLs, and // comments without collision") {
     const char* src = R"(// Header comment

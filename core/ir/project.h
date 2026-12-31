@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 struct ProjectIR {
     std::filesystem::path root_dir;
@@ -55,4 +55,4 @@ struct ProjectIR {
     }
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

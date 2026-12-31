@@ -1,8 +1,8 @@
-# `codelustrator` CLI Reference (`cli/`)
+# `codlustrator` CLI Reference (`cli/`)
 
 ## Overview
 
-The `codelustrator` executable (`build/<mode>/bin/codelustrator`) is a thin shell over `core/` and `libs/` with zero direct third-party dependencies.
+The `codlustrator` executable (`build/<mode>/bin/codlustrator`) is a thin shell over `core/` and `libs/` with zero direct third-party dependencies.
 
 ## Exit Codes
 
@@ -16,14 +16,14 @@ The `codelustrator` executable (`build/<mode>/bin/codelustrator`) is a thin shel
 
 ## Commands
 
-Run `codelustrator <command> --help` for concise per-command usage.
+Run `codlustrator <command> --help` for concise per-command usage.
 
-### `codelustrator init [dir] [--force] [--no-agent]`
-Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore` ignoring `/renders/`, `palettes/default.toon`, `fonts/`, `styles/`, `art/main.toon`, plus `AGENTS.md` and `.agents/skills/codelustrator/SKILL.md`) that passes `check --strict` and `render` out of the box.
+### `codlustrator init [dir] [--force] [--no-agent]`
+Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore` ignoring `/renders/`, `palettes/default.toon`, `fonts/`, `styles/`, `art/main.toon`, plus `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`) that passes `check --strict` and `render` out of the box.
 - `--force`: Overwrite an existing `project.toon` (without `--force`, exits `2`).
-- `--no-agent`: Skip generating `AGENTS.md` and `.agents/skills/codelustrator/SKILL.md`.
+- `--no-agent`: Skip generating `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`.
 
-### `codelustrator check [entry]`
+### `codlustrator check [entry]`
 Loads and evaluates the project (including real glyph text measurement) without rasterizing pixels. Emits compiler-style diagnostics (`file:line:col: error[E...]: ...`) to `stderr`.
 - `[entry]`: Optional; accepts a short key from `entries:` in `project.toon`, `@art/...`, or a canonical ID (default: `entries.default`).
 - `-p, --project <dir>`: Project root directory (default: `.`)
@@ -33,7 +33,7 @@ Loads and evaluates the project (including real glyph text measurement) without 
 - `--strict`: Promote portability warnings (such as `W310` unbundled system fonts) to errors (`E312`)
 - `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
-### `codelustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>]`
+### `codlustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>]`
 Evaluates the entry scene(s) and writes PNG, animated GIF, or PNG frame-sequence outputs atomically (temp file + rename) using ThorVG's CPU engine.
 - `[entry]`: Optional; short key from `entries:` in `project.toon`, `@art/...`, or canonical ID (default: `entries.default`).
 - `-o, --out <path>`: Optional explicit `.png` or `.gif` output path. When omitted, writes to `<project>/<paths.renders>/<entry_stem>.png` (or `.gif` when `--fps` is set without `--frames-dir`).
@@ -44,20 +44,20 @@ Evaluates the entry scene(s) and writes PNG, animated GIF, or PNG frame-sequence
 - `--scale <factor>`: Output resolution multiplier (default: `1.0`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
-### `codelustrator inspect [entry]`
+### `codlustrator inspect [entry]`
 Evaluates the scene and writes artboard metadata, world bounding boxes, and optional named anchor coordinates cleanly to `stdout` (warnings/errors go to `stderr`).
 - `--format <toon|json>`: Output format (default: `toon`, compact and parseable by `libs/toon/`)
 - `--anchors`: Include the `anchors` table/array with resolved world positions
 - `--time <t>`: Evaluate scene at animation timestamp `t` (e.g., `0.5s`, `500ms`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
-### `codelustrator deps sync` / `codelustrator deps update [alias]`
-Manages remote `git:` dependencies declared in `project.toon` and pinned in `codelustrator.lock`.
-- `deps sync [-p/--project <dir>]`: Fetches missing direct and transitive remote dependencies into the local cache (`~/.cache/codelustrator/pkgs/` or `$CODELUSTRATOR_CACHE_DIR`) and writes `codelustrator.lock` atomically, preserving already-pinned commits.
-- `deps update [alias] [-p/--project <dir>]`: Re-resolves the specified alias (or all remote dependencies if omitted) to the latest commit for its tag and updates `codelustrator.lock`.
+### `codlustrator deps sync` / `codlustrator deps update [alias]`
+Manages remote `git:` dependencies declared in `project.toon` and pinned in `codlustrator.lock`.
+- `deps sync [-p/--project <dir>]`: Fetches missing direct and transitive remote dependencies into the local cache (`~/.cache/codlustrator/pkgs/` or `$CODLUSTRATOR_CACHE_DIR`) and writes `codlustrator.lock` atomically, preserving already-pinned commits.
+- `deps update [alias] [-p/--project <dir>]`: Re-resolves the specified alias (or all remote dependencies if omitted) to the latest commit for its tag and updates `codlustrator.lock`.
 
-### `codelustrator guide`
-Prints the canonical, token-optimized `.toon` language, CLI, and AI-agent workflow guide to `stdout`. Embedded directly at build time by `cli/SConscript` from [skills/codelustrator/SKILL.md](../../skills/codelustrator/SKILL.md) (YAML frontmatter stripped) so CLI help and agent skills stay 100% synchronized.
+### `codlustrator guide`
+Prints the canonical, token-optimized `.toon` language, CLI, and AI-agent workflow guide to `stdout`. Embedded directly at build time by `cli/SConscript` from [skills/codlustrator/SKILL.md](../../skills/codlustrator/SKILL.md) (YAML frontmatter stripped) so CLI help and agent skills stay 100% synchronized.
 
 ---
 
@@ -65,26 +65,26 @@ Prints the canonical, token-optimized `.toon` language, CLI, and AI-agent workfl
 
 ```bash
 # Validate the reference flyer project
-./build/debug/bin/codelustrator check --project examples/flyer
+./build/debug/bin/codlustrator check --project examples/flyer
 
 # Inspect bounding boxes and named anchors in compact TOON format
-./build/debug/bin/codelustrator inspect --project examples/flyer --anchors
+./build/debug/bin/codlustrator inspect --project examples/flyer --anchors
 
 # Compile default entry into examples/flyer/renders/concert-flyer.png
-./build/debug/bin/codelustrator render --project examples/flyer
+./build/debug/bin/codlustrator render --project examples/flyer
 
 # Render a 300 DPI print variant with swapped palette and explicit output path
-./build/debug/bin/codelustrator render --project examples/flyer \
+./build/debug/bin/codlustrator render --project examples/flyer \
   --palette @palettes/warm-paper \
   --param "title=DESIGN SUMMIT" \
   --dpi 300 \
   -o flyer_print.png
 
 # Print the embedded AI/developer guide
-./build/debug/bin/codelustrator guide
+./build/debug/bin/codlustrator guide
 
 # Inspect an animated articulated rig at t=0.5s and export as GIF or PNG sequence
-./build/debug/bin/codelustrator inspect --project examples/rig --time 0.5s --anchors
-./build/debug/bin/codelustrator render --project examples/rig --fps 15 -o waving-arm.gif
-./build/debug/bin/codelustrator render --project examples/rig --fps 10 --frames-dir frames/
+./build/debug/bin/codlustrator inspect --project examples/rig --time 0.5s --anchors
+./build/debug/bin/codlustrator render --project examples/rig --fps 15 -o waving-arm.gif
+./build/debug/bin/codlustrator render --project examples/rig --fps 10 --frames-dir frames/
 ```

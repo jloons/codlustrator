@@ -15,7 +15,7 @@
 
 #include <thorvg.h>
 
-namespace codelustrator::render {
+namespace codlustrator::render {
 
 namespace fs = std::filesystem;
 
@@ -309,7 +309,7 @@ Result<bool> save_image_png(const RenderSession& session, const ImageBuffer& ima
 
     // ThorVG Saver detects PNG strictly via the '.png' file extension.
     const std::string tmp_name =
-        "." + output_path.stem().string() + ".codelustrator.tmp." + std::to_string(current_pid()) +
+        "." + output_path.stem().string() + ".codlustrator.tmp." + std::to_string(current_pid()) +
         ".png";
     const fs::path tmp_path = parent / tmp_name;
 
@@ -363,4 +363,4 @@ Result<bool> render_scene_to_png(const RenderSession& session, const eval::Evalu
     return Result<bool>::ok(true, img.take_diagnostics());
 }
 
-} // namespace codelustrator::render
+} // namespace codlustrator::render

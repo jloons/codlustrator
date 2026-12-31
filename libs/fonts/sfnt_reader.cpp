@@ -5,7 +5,7 @@
 #include <fstream>
 #include <vector>
 
-namespace codelustrator::fonts {
+namespace codlustrator::fonts {
 
 namespace {
 
@@ -219,4 +219,4 @@ std::optional<FontMetadata> read_sfnt_metadata(const std::filesystem::path& path
     return meta;
 }
 
-} // namespace codelustrator::fonts
+} // namespace codlustrator::fonts

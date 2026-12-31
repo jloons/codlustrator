@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace codelustrator::fonts {
+namespace codlustrator::fonts {
 
 struct FontMetadata {
     std::string family;
@@ -17,4 +17,4 @@ struct FontMetadata {
 // Reads OpenType/SFNT (.ttf/.otf) name and OS/2 tables with strict bounds checking.
 std::optional<FontMetadata> read_sfnt_metadata(const std::filesystem::path& path);
 
-} // namespace codelustrator::fonts
+} // namespace codlustrator::fonts

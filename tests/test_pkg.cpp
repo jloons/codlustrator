@@ -2,8 +2,8 @@
 
 #include <doctest.h>
 
-using namespace codelustrator;
-using namespace codelustrator::pkg;
+using namespace codlustrator;
+using namespace codlustrator::pkg;
 
 TEST_CASE("pkg parses @project, project resources, and @dep_alias references") {
     const std::vector<std::string> deps = {"flyerlib", "icons"};

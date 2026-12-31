@@ -14,7 +14,7 @@
 
 #include <tvgGifEncoder.h>
 
-namespace codelustrator::render {
+namespace codlustrator::render {
 
 namespace fs = std::filesystem;
 
@@ -81,7 +81,7 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
         }
     }
 
-    const fs::path tmp_gif = parent / ("." + output_gif.stem().string() + ".codelustrator.tmp." +
+    const fs::path tmp_gif = parent / ("." + output_gif.stem().string() + ".codlustrator.tmp." +
                                        std::to_string(gif_pid()) + ".gif");
 
     GifWriter writer{};
@@ -213,4 +213,4 @@ Result<uint32_t> render_animation_to_frames(const RenderSession& session,
     return Result<uint32_t>::ok(total_frames, std::move(diags));
 }
 
-} // namespace codelustrator::render
+} // namespace codlustrator::render

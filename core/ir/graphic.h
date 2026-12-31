@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 enum class GraphicKind {
     Scene,
@@ -70,4 +70,4 @@ struct GraphicIR {
     std::optional<TimelineIR> timeline;
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

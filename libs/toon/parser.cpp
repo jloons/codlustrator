@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace codelustrator::toon {
+namespace codlustrator::toon {
 
 namespace {
 
@@ -823,4 +823,4 @@ Result<DocNode> parse_file(const std::filesystem::path& path) {
     return parse_string(ss.str(), path.string());
 }
 
-} // namespace codelustrator::toon
+} // namespace codlustrator::toon

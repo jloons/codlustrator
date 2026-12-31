@@ -4,19 +4,19 @@
 #include <filesystem>
 #include <fstream>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path fixtures_dir() {
-    return std::filesystem::path(CODELUSTRATOR_FIXTURES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_FIXTURES_DIR);
 }
 
 struct TempDir {
     std::filesystem::path path;
 
     explicit TempDir(const std::string& name) {
-        path = std::filesystem::temp_directory_path() / ("codelustrator_test_" + name);
+        path = std::filesystem::temp_directory_path() / ("codlustrator_test_" + name);
         std::error_code ec;
         std::filesystem::remove_all(path, ec);
         std::filesystem::create_directories(path);

@@ -4,7 +4,7 @@
 #include <string>
 #include <variant>
 
-namespace codelustrator::expr {
+namespace codlustrator::expr {
 
 enum class LengthUnit {
     Px,
@@ -83,4 +83,4 @@ struct ExprValue {
     }
 };
 
-} // namespace codelustrator::expr
+} // namespace codlustrator::expr

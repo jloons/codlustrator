@@ -1,7 +1,7 @@
 kind: scene
 use: ./templates/event-flyer.toon
 with:
-  title: "CODELUSTRATOR LIVE"
+  title: "CODLUSTRATOR LIVE"
   subtitle: "Vector Graphics as Code"
   date: "2026-12-31"
 slots:

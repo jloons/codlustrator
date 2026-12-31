@@ -3,8 +3,8 @@
 #include <cmath>
 #include <doctest.h>
 
-using namespace codelustrator;
-using namespace codelustrator::expr;
+using namespace codlustrator;
+using namespace codlustrator::expr;
 
 TEST_CASE("expr converts physical units, percentages, fractions, and mixed arithmetic") {
     ExprContext ctx;

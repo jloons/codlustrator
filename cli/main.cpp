@@ -3,5 +3,5 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-    return codelustrator::cli::run(argc, argv, std::cout, std::cerr);
+    return codlustrator::cli::run(argc, argv, std::cout, std::cerr);
 }

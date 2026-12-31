@@ -1,6 +1,6 @@
 # `.toon` Project & Vector Language Reference
 
-This document describes the implemented **codelustrator** project layout and `.toon` schema (Milestone 1).
+This document describes the implemented **codlustrator** project layout and `.toon` schema (Milestone 1).
 
 ---
 
@@ -9,7 +9,7 @@ This document describes the implemented **codelustrator** project layout and `.t
 A project is a directory with a root `project.toon` manifest:
 - `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `fonts`, `renders`).
 - `defaults:` sets default `dpi` (default `96`) and active `palette` (e.g., `@palettes/neon-night`).
-- `deps:` maps stable dependency aliases to local project directories (`flyerlib: ../flyer-lib`) or remote Git repositories by tag/commit (`brand: git:github.com/acme/brand-tokens@v1.0.0`, pinned in `codelustrator.lock` via `codelustrator deps sync`).
+- `deps:` maps stable dependency aliases to local project directories (`flyerlib: ../flyer-lib`) or remote Git repositories by tag/commit (`brand: git:github.com/acme/brand-tokens@v1.0.0`, pinned in `codlustrator.lock` via `codlustrator deps sync`).
 - `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`, `poster: @art/poster`), addressable by short name in `check`, `inspect`, and `render` (or compiled together via `render --all` into `<paths.renders>/`).
 
 Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define either a single entity (`kind: palette | style | font`) or a collection (`kind: style_collection | font_collection`). Graphic files under `art/` (`kind: scene | template | component`) may be organized in any nested folder hierarchy.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-`libs/expr/` (`libcodelustrator_expr.a`) implements a side-effect-free, exception-free (`-fno-exceptions`) typed expression evaluator for lengths, angles, colors, numbers, booleans, and `${...}` string interpolation.
+`libs/expr/` (`libcodlustrator_expr.a`) implements a side-effect-free, exception-free (`-fno-exceptions`) typed expression evaluator for lengths, angles, colors, numbers, booleans, and `${...}` string interpolation.
 
 ## Supported Types (`libs/expr/value.h`)
 

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 namespace fs = std::filesystem;
 
@@ -190,4 +190,4 @@ Result<fs::path> resolve_local_dep_dir(const fs::path& owner_root, std::string_v
     return Result<fs::path>::ok(std::move(canonical));
 }
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace codelustrator::loader {
+namespace codlustrator::loader {
 
 namespace fs = std::filesystem;
 
@@ -1233,4 +1233,4 @@ Result<ir::ProjectIR> load_project(const fs::path& project_dir) {
     return loader.load();
 }
 
-} // namespace codelustrator::loader
+} // namespace codlustrator::loader

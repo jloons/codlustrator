@@ -2,7 +2,7 @@
 
 #include <cctype>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 namespace {
 
@@ -149,4 +149,4 @@ Result<GitDepSpec> parse_git_dep(std::string_view dep_spec, const SourceSpan& sp
     return Result<GitDepSpec>::ok(std::move(out));
 }
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

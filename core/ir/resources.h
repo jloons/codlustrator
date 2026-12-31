@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 struct PathsIR {
     std::string art = "art";
@@ -85,4 +85,4 @@ struct FontDeclIR {
     SourceSpan span;
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

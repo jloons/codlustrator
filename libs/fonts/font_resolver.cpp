@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <limits>
 
-namespace codelustrator::fonts {
+namespace codlustrator::fonts {
 
 namespace fs = std::filesystem;
 
@@ -154,4 +154,4 @@ Result<ResolvedFont> FontResolver::resolve_system_font(std::string_view family, 
     return Result<ResolvedFont>::ok(std::move(out), std::move(diags));
 }
 
-} // namespace codelustrator::fonts
+} // namespace codlustrator::fonts

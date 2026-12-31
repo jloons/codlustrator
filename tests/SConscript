@@ -18,13 +18,13 @@ env.Append(
     CXXFLAGS=["-isystem", doctest_inc.abspath],
     CPPDEFINES=[
         "DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS",
-        f'CODELUSTRATOR_FIXTURES_DIR=\\"{Dir("#tests/fixtures").abspath}\\"',
-        f'CODELUSTRATOR_EXAMPLES_DIR=\\"{Dir("#examples").abspath}\\"',
+        f'CODLUSTRATOR_FIXTURES_DIR=\\"{Dir("#tests/fixtures").abspath}\\"',
+        f'CODLUSTRATOR_EXAMPLES_DIR=\\"{Dir("#examples").abspath}\\"',
     ],
 )
 
 test_bin = env.Program(
-    target=f"#{build_dir}/bin/codelustrator_tests",
+    target=f"#{build_dir}/bin/codlustrator_tests",
     source=[
         "test_main.cpp",
         "test_smoke.cpp",

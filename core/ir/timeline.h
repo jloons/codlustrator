@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 enum class EaseKind {
     Linear,
@@ -46,4 +46,4 @@ struct TimelineIR {
     SourceSpan span;
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

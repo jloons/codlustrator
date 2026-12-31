@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace codelustrator::ir {
+namespace codlustrator::ir {
 
 struct AnchorDeclIR {
     std::string name;
@@ -30,4 +30,4 @@ struct AnchorLinkIR {
     SourceSpan span;
 };
 
-} // namespace codelustrator::ir
+} // namespace codlustrator::ir

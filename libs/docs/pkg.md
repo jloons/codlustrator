@@ -2,7 +2,7 @@
 
 ## Overview
 
-`libs/pkg/` (`libcodelustrator_pkg.a`) resolves project-internal references, local path dependencies, and remote Git packages (tags and commit SHAs) with deterministic lockfiles and an offline-safe local cache.
+`libs/pkg/` (`libcodlustrator_pkg.a`) resolves project-internal references, local path dependencies, and remote Git packages (tags and commit SHAs) with deterministic lockfiles and an offline-safe local cache.
 
 ---
 
@@ -27,13 +27,13 @@ Declared in `project.toon` under `deps:` using `git:<url>@<tag-or-commit>`:
 ## 3. Safe Fetcher, Lockfile & Offline Cache (`fetcher`, `lockfile`, `package_manager`)
 
 - **`IPackageFetcher` / `GitCliFetcher`:** Abstract fetcher interface whose default implementation invokes `git` via POSIX `fork` + `execvp` (never a shell), disables interactive prompts (`GIT_TERMINAL_PROMPT=0`), rejects `-`-prefixed URLs/refs, dereferences annotated tags (`refs/tags/<tag>^{}`), verifies `HEAD == commit`, and strips `.git/` before moving snapshots atomically into the cache.
-- **`codelustrator.lock`:** Stored alongside `project.toon` in deterministic TOON tabular format (`packages[N]{alias,url,ref,commit}:`), written atomically (temp sibling + rename). Once pinned, `deps sync` preserves locked commits even if an upstream tag moves; `deps update [alias]` advances pinned commits.
+- **`codlustrator.lock`:** Stored alongside `project.toon` in deterministic TOON tabular format (`packages[N]{alias,url,ref,commit}:`), written atomically (temp sibling + rename). Once pinned, `deps sync` preserves locked commits even if an upstream tag moves; `deps update [alias]` advances pinned commits.
 - **Local Cache Directory:**
-  - Override: `$CODELUSTRATOR_CACHE_DIR`
-  - Linux: `$XDG_CACHE_HOME/codelustrator/pkgs/<host>/<repo>/<commit>/` (default `~/.cache/codelustrator/pkgs/...`)
-  - macOS: `~/Library/Caches/codelustrator/pkgs/...`
-  - Windows: `%LOCALAPPDATA%\codelustrator\Cache\pkgs\...`
-- **Offline safety:** `check`, `render`, and `inspect` resolve directly from cache + `codelustrator.lock` without touching the network when cached; `--offline` forbids all network calls (`E324` if uncached).
+  - Override: `$CODLUSTRATOR_CACHE_DIR`
+  - Linux: `$XDG_CACHE_HOME/codlustrator/pkgs/<host>/<repo>/<commit>/` (default `~/.cache/codlustrator/pkgs/...`)
+  - macOS: `~/Library/Caches/codlustrator/pkgs/...`
+  - Windows: `%LOCALAPPDATA%\codlustrator\Cache\pkgs\...`
+- **Offline safety:** `check`, `render`, and `inspect` resolve directly from cache + `codlustrator.lock` without touching the network when cached; `--offline` forbids all network calls (`E324` if uncached).
 
 ---
 

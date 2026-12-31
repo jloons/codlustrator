@@ -1,6 +1,6 @@
-# GEMINI.md — AI Agent Guide for codelustrator
+# GEMINI.md — AI Agent Guide for codlustrator
 
-This document defines the mandatory operating instructions for AI agents collaborating on **codelustrator**. Read [docs/rules.md](docs/rules.md) and [specs/README.md](specs/README.md) before making changes.
+This document defines the mandatory operating instructions for AI agents collaborating on **codlustrator**. Read [docs/rules.md](docs/rules.md) and [specs/README.md](specs/README.md) before making changes.
 
 ## Non-Negotiable Project Rules
 
@@ -25,9 +25,9 @@ This document defines the mandatory operating instructions for AI agents collabo
 7. **Specs-to-Docs Lifecycle & Single-Source-of-Truth Sync:**
    - `specs/` is a **temporary** numbered roadmap for planned work.
    - When completing a stage in `specs/`, write the real, implementation-accurate documentation in the relevant module's `docs/` directory (`core/docs/`, `libs/docs/`, `cli/docs/`, or root `docs/`), update `specs/README.md`, and remove/retire absorbed specs once their milestone is complete.
-   - **`skills/codelustrator/SKILL.md`** and **`skills/codelustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codelustrator guide` and `codelustrator init`. Never duplicate guide text inside C++.
+   - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++.
    - **Mandatory sync check:** Whenever you modify `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, you MUST review and update in the same feature:
-     - `skills/codelustrator/SKILL.md` (and `AGENTS.template.md` if layout/workflow changed),
+     - `skills/codlustrator/SKILL.md` (and `AGENTS.template.md` if layout/workflow changed),
      - `cli/app.cpp` `--help` messages (if CLI changed), and
      - `docs/language.md` / `cli/docs/cli.md` / module `docs/`.
 8. **Scope Discipline:**

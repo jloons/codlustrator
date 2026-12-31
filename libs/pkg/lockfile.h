@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 struct LockedPackage {
     std::string alias;
@@ -39,4 +39,4 @@ struct Lockfile {
 Result<Lockfile> load_lockfile(const std::filesystem::path& lock_path);
 Result<bool> save_lockfile_atomic(const std::filesystem::path& lock_path, const Lockfile& lock);
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

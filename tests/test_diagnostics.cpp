@@ -3,7 +3,7 @@
 
 #include <doctest.h>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 TEST_CASE("Diagnostics formats errors, warnings, and notes with file:line:col") {
     Diagnostics diags;

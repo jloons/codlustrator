@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 namespace fs = std::filesystem;
 
@@ -146,28 +146,28 @@ void sync_project_recursive(const fs::path& project_dir, SyncState& st) {
 } // namespace
 
 fs::path default_cache_dir() {
-    if (const char* override_env = std::getenv("CODELUSTRATOR_CACHE_DIR");
+    if (const char* override_env = std::getenv("CODLUSTRATOR_CACHE_DIR");
         override_env && *override_env != '\0') {
         return fs::path(override_env);
     }
 #if defined(_WIN32)
     if (const char* local = std::getenv("LOCALAPPDATA"); local && *local != '\0') {
-        return fs::path(local) / "codelustrator" / "Cache" / "pkgs";
+        return fs::path(local) / "codlustrator" / "Cache" / "pkgs";
     }
-    return fs::temp_directory_path() / "codelustrator_pkgs";
+    return fs::temp_directory_path() / "codlustrator_pkgs";
 #elif defined(__APPLE__)
     if (const char* home = std::getenv("HOME"); home && *home != '\0') {
-        return fs::path(home) / "Library" / "Caches" / "codelustrator" / "pkgs";
+        return fs::path(home) / "Library" / "Caches" / "codlustrator" / "pkgs";
     }
-    return fs::temp_directory_path() / "codelustrator_pkgs";
+    return fs::temp_directory_path() / "codlustrator_pkgs";
 #else
     if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg && *xdg != '\0') {
-        return fs::path(xdg) / "codelustrator" / "pkgs";
+        return fs::path(xdg) / "codlustrator" / "pkgs";
     }
     if (const char* home = std::getenv("HOME"); home && *home != '\0') {
-        return fs::path(home) / ".cache" / "codelustrator" / "pkgs";
+        return fs::path(home) / ".cache" / "codlustrator" / "pkgs";
     }
-    return fs::temp_directory_path() / "codelustrator_pkgs";
+    return fs::temp_directory_path() / "codlustrator_pkgs";
 #endif
 }
 
@@ -208,7 +208,7 @@ Result<fs::path> resolve_dependency_dir(const fs::path& owner_root, std::string_
         return Result<fs::path>::err(
             "E324",
             "remote dependency '" + std::string(alias) +
-                "' is not in local cache under --offline mode (run 'codelustrator deps sync')",
+                "' is not in local cache under --offline mode (run 'codlustrator deps sync')",
             span);
     }
 
@@ -236,7 +236,7 @@ Result<Lockfile> sync_dependencies(const fs::path& project_root, const PackageOp
         return Result<Lockfile>::err("E324", "cannot run 'deps sync' in --offline mode", {});
     }
 
-    const fs::path lock_path = project_root / "codelustrator.lock";
+    const fs::path lock_path = project_root / "codlustrator.lock";
     auto existing = load_lockfile(lock_path);
     if (!existing.ok()) {
         return Result<Lockfile>::err(existing.take_diagnostics());
@@ -268,7 +268,7 @@ Result<Lockfile> update_dependencies(const fs::path& project_root, std::string_v
         return Result<Lockfile>::err("E324", "cannot run 'deps update' in --offline mode", {});
     }
 
-    const fs::path lock_path = project_root / "codelustrator.lock";
+    const fs::path lock_path = project_root / "codlustrator.lock";
     auto existing = load_lockfile(lock_path);
     if (!existing.ok()) {
         return Result<Lockfile>::err(existing.take_diagnostics());
@@ -295,4 +295,4 @@ Result<Lockfile> update_dependencies(const fs::path& project_root, std::string_v
     return Result<Lockfile>::ok(std::move(st.new_lock), std::move(st.diags));
 }
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

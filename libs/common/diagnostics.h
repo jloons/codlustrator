@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace codelustrator {
+namespace codlustrator {
 
 enum class Severity {
     Error,
@@ -60,4 +60,4 @@ private:
     size_t warning_count_ = 0;
 };
 
-} // namespace codelustrator
+} // namespace codlustrator

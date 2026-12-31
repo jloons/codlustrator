@@ -1,6 +1,6 @@
 # Architecture Overview
 
-**codelustrator** is a declarative, multi-file 2D vector illustration and animation engine structured like a modular C++20 software stack.
+**codlustrator** is a declarative, multi-file 2D vector illustration and animation engine structured like a modular C++20 software stack.
 
 ## Layered Modules
 

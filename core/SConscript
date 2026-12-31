@@ -31,7 +31,7 @@ render_objs = render_env.StaticObject(
 )
 
 core_lib = firstparty_env.StaticLibrary(
-    target="codelustrator_core",
+    target="codlustrator_core",
     source=core_objs + render_objs,
 )
 Return("core_lib")

@@ -6,19 +6,19 @@
 #include <filesystem>
 #include <fstream>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path fixtures_dir() {
-    return std::filesystem::path(CODELUSTRATOR_FIXTURES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_FIXTURES_DIR);
 }
 
 struct TempProject {
     std::filesystem::path path;
 
     explicit TempProject(const std::string& name) {
-        path = std::filesystem::temp_directory_path() / ("codelustrator_eval_" + name);
+        path = std::filesystem::temp_directory_path() / ("codlustrator_eval_" + name);
         std::error_code ec;
         std::filesystem::remove_all(path, ec);
         std::filesystem::create_directories(path);
@@ -72,7 +72,7 @@ TEST_CASE("Evaluator evaluates Flyer fixture with DPI conversion, palette swap, 
     REQUIRE(headline != nullptr);
     const auto* htext = std::get_if<eval::EvaluatedText>(&headline->payload);
     REQUIRE(htext != nullptr);
-    CHECK(htext->content == "CODELUSTRATOR LIVE");
+    CHECK(htext->content == "CODLUSTRATOR LIVE");
     CHECK(std::filesystem::exists(htext->font_path));
     const double expected_title_cx = hero->world_bounds.x + hero->world_bounds.w * 0.5;
     const double expected_title_cy = hero->world_bounds.y + hero->world_bounds.h * 0.42;

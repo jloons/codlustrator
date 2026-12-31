@@ -2,7 +2,7 @@
 
 ## Overview
 
-`libs/fonts/` (`libcodelustrator_fonts.a`) resolves both bundled project fonts (`source: file`) and OS-installed fonts (`source: system`) with **zero external dependencies** (no `fontconfig`, no CoreText, no Win32 GDI).
+`libs/fonts/` (`libcodlustrator_fonts.a`) resolves both bundled project fonts (`source: file`) and OS-installed fonts (`source: system`) with **zero external dependencies** (no `fontconfig`, no CoreText, no Win32 GDI).
 
 ## SFNT Binary Reader (`libs/fonts/sfnt_reader.{h,cpp}`)
 

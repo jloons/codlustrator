@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace codelustrator::pkg {
+namespace codlustrator::pkg {
 
 struct GitDepSpec {
     std::string url;             // Normalized Git URL (https://..., ssh://..., git@..., file://...)
@@ -19,4 +19,4 @@ bool is_full_commit_sha(std::string_view ref) noexcept;
 
 Result<GitDepSpec> parse_git_dep(std::string_view dep_spec, const SourceSpan& span);
 
-} // namespace codelustrator::pkg
+} // namespace codlustrator::pkg

@@ -2,7 +2,7 @@
 
 ## Overview
 
-`core/ir/` defines the immutable, UI-agnostic, renderer-independent Intermediate Representation (IR) of a **codelustrator** project, and `core/loader/` parses multi-file `.toon` projects into `ProjectIR` while accumulating structural schema diagnostics across all files.
+`core/ir/` defines the immutable, UI-agnostic, renderer-independent Intermediate Representation (IR) of a **codlustrator** project, and `core/loader/` parses multi-file `.toon` projects into `ProjectIR` while accumulating structural schema diagnostics across all files.
 
 Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains strictly isolated in `core/render/`.
 
@@ -29,7 +29,7 @@ Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains stri
 
 ### Entry Point
 ```cpp
-Result<ir::ProjectIR> codelustrator::loader::load_project(const std::filesystem::path& project_dir);
+Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::path& project_dir);
 ```
 
 ### Loading & Non-Locking Guarantees

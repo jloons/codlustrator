@@ -3,7 +3,7 @@ Import("firstparty_env")
 env = firstparty_env.Clone()
 
 common_lib = env.StaticLibrary(
-    target="codelustrator_common",
+    target="codlustrator_common",
     source=[
         "common/version.cpp",
         "common/diagnostics.cpp",
@@ -11,7 +11,7 @@ common_lib = env.StaticLibrary(
 )
 
 toon_lib = env.StaticLibrary(
-    target="codelustrator_toon",
+    target="codlustrator_toon",
     source=[
         "toon/doc_node.cpp",
         "toon/parser.cpp",
@@ -19,14 +19,14 @@ toon_lib = env.StaticLibrary(
 )
 
 expr_lib = env.StaticLibrary(
-    target="codelustrator_expr",
+    target="codlustrator_expr",
     source=[
         "expr/evaluator.cpp",
     ],
 )
 
 fonts_lib = env.StaticLibrary(
-    target="codelustrator_fonts",
+    target="codlustrator_fonts",
     source=[
         "fonts/sfnt_reader.cpp",
         "fonts/font_resolver.cpp",
@@ -34,7 +34,7 @@ fonts_lib = env.StaticLibrary(
 )
 
 pkg_lib = env.StaticLibrary(
-    target="codelustrator_pkg",
+    target="codlustrator_pkg",
     source=[
         "pkg/import_resolver.cpp",
         "pkg/git_spec.cpp",

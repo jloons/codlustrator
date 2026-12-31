@@ -1,6 +1,6 @@
 # Animation Foundation (`core/ir/timeline.h`, `core/eval/animation.*`, `core/render/gif_exporter.cpp`)
 
-**codelustrator** supports deterministic, declarative keyframe animation over the same multi-file scene graph, typed expressions, and rigid `attach` anchor kinematics used for static vector illustrations.
+**codlustrator** supports deterministic, declarative keyframe animation over the same multi-file scene graph, typed expressions, and rigid `attach` anchor kinematics used for static vector illustrations.
 
 ---
 
@@ -76,4 +76,4 @@ See [examples/rig/](../../examples/rig/art/waving-arm.toon) for a complete 3-seg
 
 - **Animated GIF (`render_animation_to_gif`):** Streams frames one at a time (`frame_count = max(1, round(duration * fps))`) through `core/eval/` and `render_scene()` into ThorVG's vendored GIF encoder (`<tvgGifEncoder.h>`, strictly isolated inside `core/render/`). Writes to a sibling `.tmp.<pid>.gif` file and atomically renames on success (`E505` on encoder/IO failure). Memory stays $O(1)$ in frame count.
 - **PNG Frame Sequence (`render_animation_to_frames`):** Evaluates and writes `frame_0001.png` .. `frame_NNNN.png` atomically into the target directory.
-- **Single-Frame Inspection & Render:** `codelustrator inspect --time <t>` and `codelustrator render --time <t>` evaluate the exact scene pose at timestamp `t` (e.g. `0.5s`, `500ms`).
+- **Single-Frame Inspection & Render:** `codlustrator inspect --time <t>` and `codlustrator render --time <t>` evaluate the exact scene pose at timestamp `t` (e.g. `0.5s`, `500ms`).

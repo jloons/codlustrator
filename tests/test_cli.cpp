@@ -9,18 +9,18 @@
 #include <string>
 #include <vector>
 
-using namespace codelustrator;
+using namespace codlustrator;
 
 namespace {
 
 std::filesystem::path examples_dir() {
-    return std::filesystem::path(CODELUSTRATOR_EXAMPLES_DIR);
+    return std::filesystem::path(CODLUSTRATOR_EXAMPLES_DIR);
 }
 
 int invoke_cli(const std::vector<std::string>& args, std::string& out_str, std::string& err_str) {
     std::vector<const char*> argv;
     argv.reserve(args.size() + 1);
-    argv.push_back("codelustrator");
+    argv.push_back("codlustrator");
     for (const auto& a : args) {
         argv.push_back(a.c_str());
     }
@@ -45,7 +45,7 @@ struct TempDir {
     std::filesystem::path path;
 
     explicit TempDir(const std::string& name) {
-        path = std::filesystem::temp_directory_path() / ("codelustrator_cli_" + name);
+        path = std::filesystem::temp_directory_path() / ("codlustrator_cli_" + name);
         std::error_code ec;
         std::filesystem::remove_all(path, ec);
         std::filesystem::create_directories(path);
@@ -62,7 +62,7 @@ struct TempDir {
 TEST_CASE("CLI --version, per-subcommand --help, guide, and usage errors") {
     std::string out, err;
     CHECK(invoke_cli({"--version"}, out, err) == 0);
-    CHECK(out.find("codelustrator ") != std::string::npos);
+    CHECK(out.find("codlustrator ") != std::string::npos);
 
     CHECK(invoke_cli({"--help"}, out, err) == 0);
     CHECK(out.find("guide") != std::string::npos);
@@ -75,7 +75,7 @@ TEST_CASE("CLI --version, per-subcommand --help, guide, and usage errors") {
     CHECK(out.find("--no-agent") != std::string::npos);
 
     CHECK(invoke_cli({"guide"}, out, err) == 0);
-    CHECK(out.find("# codelustrator") != std::string::npos);
+    CHECK(out.find("# codlustrator") != std::string::npos);
     CHECK(out.find("TOON Syntax Rules") != std::string::npos);
     // Frontmatter must be stripped from CLI `guide` output
     CHECK(out.find("---\nname:") == std::string::npos);
@@ -100,7 +100,7 @@ TEST_CASE("CLI init scaffolds starter project with renders/, .gitignore, AGENTS.
     CHECK(std::filesystem::exists(proj / "palettes" / "default.toon"));
     CHECK(std::filesystem::exists(proj / "art" / "main.toon"));
     CHECK(std::filesystem::exists(proj / "AGENTS.md"));
-    CHECK(std::filesystem::exists(proj / ".agents" / "skills" / "codelustrator" / "SKILL.md"));
+    CHECK(std::filesystem::exists(proj / ".agents" / "skills" / "codlustrator" / "SKILL.md"));
 
     // Refuses overwrite without --force
     CHECK(invoke_cli({"init", proj.string()}, out, err) == 2);

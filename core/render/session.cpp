@@ -7,7 +7,7 @@
 
 #include <thorvg.h>
 
-namespace codelustrator::render {
+namespace codlustrator::render {
 
 namespace fs = std::filesystem;
 
@@ -178,4 +178,4 @@ bool RenderSession::render_solid_rect(uint32_t width, uint32_t height, uint8_t r
     return canvas->sync() == tvg::Result::Success;
 }
 
-} // namespace codelustrator::render
+} // namespace codlustrator::render

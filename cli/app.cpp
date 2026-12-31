@@ -20,16 +20,16 @@
 #include <utility>
 #include <vector>
 
-namespace codelustrator::cli {
+namespace codlustrator::cli {
 
 namespace fs = std::filesystem;
 
 namespace {
 
 void print_usage(std::ostream& out) {
-    out << "codelustrator " << version_string() << " — Vector Graphics as Code\n\n"
+    out << "codlustrator " << version_string() << " — Vector Graphics as Code\n\n"
         << "Usage:\n"
-        << "  codelustrator <command> [options]\n\n"
+        << "  codlustrator <command> [options]\n\n"
         << "Commands:\n"
         << "  init [dir]              Scaffold a starter project (with .gitignore & agent skill)\n"
         << "  check [entry]           Validate project schemas, imports, params, and anchors\n"
@@ -50,16 +50,16 @@ void print_usage(std::ostream& out) {
 
 void print_subcommand_help(std::string_view cmd, std::ostream& out) {
     if (cmd == "init") {
-        out << "Usage: codelustrator init [dir] [--force] [--no-agent]\n\n"
-            << "Scaffold a starter codelustrator project with project.toon, palettes/, art/,\n"
-            << ".gitignore (ignoring renders/), AGENTS.md, and .agents/skills/codelustrator/SKILL.md.\n\n"
+        out << "Usage: codlustrator init [dir] [--force] [--no-agent]\n\n"
+            << "Scaffold a starter codlustrator project with project.toon, palettes/, art/,\n"
+            << ".gitignore (ignoring renders/), AGENTS.md, and .agents/skills/codlustrator/SKILL.md.\n\n"
             << "Options:\n"
             << "  --force       Overwrite existing project.toon if present\n"
-            << "  --no-agent    Skip generating AGENTS.md and .agents/skills/codelustrator/SKILL.md\n";
+            << "  --no-agent    Skip generating AGENTS.md and .agents/skills/codlustrator/SKILL.md\n";
         return;
     }
     if (cmd == "check") {
-        out << "Usage: codelustrator check [entry] [options]\n\n"
+        out << "Usage: codlustrator check [entry] [options]\n\n"
             << "Validate schemas, imports, parameters, fonts, and anchor constraints without\n"
             << "rasterizing pixels. Uses 'entries.default' from project.toon if [entry] is omitted.\n\n"
             << "Options:\n"
@@ -71,7 +71,7 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
         return;
     }
     if (cmd == "render") {
-        out << "Usage: codelustrator render [entry] [options]\n\n"
+        out << "Usage: codlustrator render [entry] [options]\n\n"
             << "Evaluate and render an entry scene to PNG.\n"
             << "If -o/--out is omitted, writes to <project>/<paths.renders>/<entry>.png.\n"
             << "If [entry] is omitted, renders 'entries.default' from project.toon.\n\n"
@@ -90,7 +90,7 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
         return;
     }
     if (cmd == "inspect") {
-        out << "Usage: codelustrator inspect [entry] [options]\n\n"
+        out << "Usage: codlustrator inspect [entry] [options]\n\n"
             << "Evaluate a scene and emit artboard metadata, world bounding boxes, and optional\n"
             << "resolved named anchors cleanly to stdout.\n\n"
             << "Options:\n"
@@ -106,17 +106,17 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
     }
     if (cmd == "deps") {
         out << "Usage:\n"
-            << "  codelustrator deps sync [-p/--project <dir>]\n"
-            << "  codelustrator deps update [alias] [-p/--project <dir>]\n\n"
+            << "  codlustrator deps sync [-p/--project <dir>]\n"
+            << "  codlustrator deps update [alias] [-p/--project <dir>]\n\n"
             << "Manage remote Git dependencies declared in project.toon and pinned in\n"
-            << "codelustrator.lock.\n\n"
+            << "codlustrator.lock.\n\n"
             << "Subcommands:\n"
             << "  sync             Fetch missing dependencies into local cache and write lockfile\n"
             << "  update [alias]   Re-resolve tag(s) to latest commit(s) and update lockfile\n";
         return;
     }
     if (cmd == "guide") {
-        out << "Usage: codelustrator guide\n\n"
+        out << "Usage: codlustrator guide\n\n"
             << "Print the canonical compact .toon language, CLI, and AI-agent workflow guide.\n";
         return;
     }
@@ -236,7 +236,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
                                                              : target_dir.filename().string();
 
     const std::string manifest_src =
-        "// codelustrator project manifest\n"
+        "// codlustrator project manifest\n"
         "name: " +
         project_name +
         "\n"
@@ -256,7 +256,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "  default: @art/main\n";
 
     const char* gitignore_src =
-        "# Generated codelustrator renders\n"
+        "# Generated codlustrator renders\n"
         "/renders/\n";
 
     const char* palette_src =
@@ -305,7 +305,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     if (ok && include_agent) {
         ok = write_text_file(target_dir / "AGENTS.md", embedded::agents_md()) &&
-             write_text_file(target_dir / ".agents" / "skills" / "codelustrator" / "SKILL.md",
+             write_text_file(target_dir / ".agents" / "skills" / "codlustrator" / "SKILL.md",
                              embedded::skill_md());
     }
 
@@ -314,7 +314,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         return 2;
     }
 
-    out << "initialized codelustrator project in " << target_dir.string() << "\n";
+    out << "initialized codlustrator project in " << target_dir.string() << "\n";
     return 0;
 }
 
@@ -666,7 +666,7 @@ int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     const auto& lock = res.value();
     out << (action == "sync" ? "synced " : "updated ") << lock.packages.size()
-        << " remote package(s) -> " << (project_dir / "codelustrator.lock").string() << "\n";
+        << " remote package(s) -> " << (project_dir / "codlustrator.lock").string() << "\n";
     for (const auto& p : lock.packages) {
         out << "  " << p.alias << " @ " << p.ref << " (" << p.commit.substr(0, 12) << ")\n";
     }
@@ -692,7 +692,7 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
                 return 0;
             }
             if (arg == "-v" || arg == "--version") {
-                out << "codelustrator " << version_string() << "\n";
+                out << "codlustrator " << version_string() << "\n";
                 return 0;
             }
             if (arg == "-p" || arg == "--project") {
@@ -812,11 +812,11 @@ int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     const auto& lock = res.value();
     out << (action == "sync" ? "synced " : "updated ") << lock.packages.size()
-        << " remote package(s) -> " << (project_dir / "codelustrator.lock").string() << "\n";
+        << " remote package(s) -> " << (project_dir / "codlustrator.lock").string() << "\n";
     for (const auto& p : lock.packages) {
         out << "  " << p.alias << " @ " << p.ref << " (" << p.commit.substr(0, 12) << ")\n";
     }
     return 0;
 }
 
-} // namespace codelustrator::cli
+} // namespace codlustrator::cli

@@ -7,7 +7,7 @@
 #include <numbers>
 #include <vector>
 
-namespace codelustrator::expr {
+namespace codlustrator::expr {
 
 namespace {
 
@@ -962,4 +962,4 @@ Result<std::string> eval_interpolated_string(std::string_view text, const Source
     return Result<std::string>::ok(std::move(out), std::move(diags));
 }
 
-} // namespace codelustrator::expr
+} // namespace codlustrator::expr

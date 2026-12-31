@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace codelustrator::fonts {
+namespace codlustrator::fonts {
 
 struct ResolvedFont {
     std::filesystem::path file_path;
@@ -45,4 +45,4 @@ private:
     mutable std::vector<IndexedFont> index_;
 };
 
-} // namespace codelustrator::fonts
+} // namespace codlustrator::fonts

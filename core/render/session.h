@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace codelustrator::render {
+namespace codlustrator::render {
 
 struct RgbaBuffer {
     uint32_t width = 0;
@@ -42,4 +42,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace codelustrator::render
+} // namespace codlustrator::render

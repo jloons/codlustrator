@@ -1,6 +1,6 @@
 #include "toon/doc_node.h"
 
-namespace codelustrator::toon {
+namespace codlustrator::toon {
 
 namespace {
 const std::string kEmptyString;
@@ -78,4 +78,4 @@ const DocNode* DocNode::get(std::string_view key) const noexcept {
     return field ? &field->value : nullptr;
 }
 
-} // namespace codelustrator::toon
+} // namespace codlustrator::toon

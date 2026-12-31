@@ -5,15 +5,15 @@
 #include <doctest.h>
 
 TEST_CASE("common version string is non-empty") {
-    CHECK_FALSE(codelustrator::version_string().empty());
-    CHECK(codelustrator::version_string() == codelustrator::kVersion);
+    CHECK_FALSE(codlustrator::version_string().empty());
+    CHECK(codlustrator::version_string() == codlustrator::kVersion);
 }
 
 TEST_CASE("RenderSession renders a solid rectangle via ThorVG CPU engine") {
-    codelustrator::render::RenderSession session;
+    codlustrator::render::RenderSession session;
     REQUIRE(session.is_ready());
 
-    codelustrator::render::RgbaBuffer buffer;
+    codlustrator::render::RgbaBuffer buffer;
     constexpr uint32_t kWidth = 64;
     constexpr uint32_t kHeight = 64;
     constexpr uint8_t kR = 255;
@@ -39,10 +39,10 @@ TEST_CASE("RenderSession renders a solid rectangle via ThorVG CPU engine") {
 }
 
 TEST_CASE("RenderSession rejects zero-sized render targets") {
-    codelustrator::render::RenderSession session;
+    codlustrator::render::RenderSession session;
     REQUIRE(session.is_ready());
 
-    codelustrator::render::RgbaBuffer buffer;
+    codlustrator::render::RgbaBuffer buffer;
     CHECK_FALSE(session.render_solid_rect(0, 64, 255, 255, 255, 255, buffer));
     CHECK_FALSE(session.render_solid_rect(64, 0, 255, 255, 255, 255, buffer));
 }

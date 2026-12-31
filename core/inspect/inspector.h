@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace codelustrator::inspect {
+namespace codlustrator::inspect {
 
 enum class InspectFormat {
     Toon,
@@ -18,4 +18,4 @@ struct InspectOptions {
 
 std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOptions& options = {});
 
-} // namespace codelustrator::inspect
+} // namespace codlustrator::inspect

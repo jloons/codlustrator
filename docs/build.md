@@ -1,6 +1,6 @@
 # Build & Testing Guide
 
-**codelustrator** uses **Clang (C++20)** and **SCons** with strict out-of-tree compilation into `build/`.
+**codlustrator** uses **Clang (C++20)** and **SCons** with strict out-of-tree compilation into `build/`.
 
 ## Prerequisites
 
@@ -43,15 +43,15 @@ build/
 ├── debug/                 # mode=debug sanitize=yes (default)
 │   ├── .sconsign.dblite
 │   ├── thirdparty/libthorvg.a
-│   ├── libs/libcodelustrator_common.a
-│   ├── core/libcodelustrator_core.a
+│   ├── libs/libcodlustrator_common.a
+│   ├── core/libcodlustrator_core.a
 │   └── bin/
-│       ├── codelustrator
-│       └── codelustrator_tests
+│       ├── codlustrator
+│       └── codlustrator_tests
 ├── debug-nosan/           # mode=debug sanitize=no
 └── release/               # mode=release
     └── bin/
-        └── codelustrator
+        └── codlustrator
 ```
 
 ## Split Compiler Environments

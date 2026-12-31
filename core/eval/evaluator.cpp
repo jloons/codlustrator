@@ -19,7 +19,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace codelustrator::eval {
+namespace codlustrator::eval {
 
 namespace fs = std::filesystem;
 
@@ -283,9 +283,9 @@ public:
           measurer_(options.text_measurer ? options.text_measurer : &fallback_measurer_) {}
 
     Result<EvaluatedScene> run() {
-        // 1. Register root project, load codelustrator.lock, and load local/remote dependencies.
+        // 1. Register root project, load codlustrator.lock, and load local/remote dependencies.
         projects_[""] = &root_project_;
-        auto lock_res = pkg::load_lockfile(root_project_.root_dir / "codelustrator.lock");
+        auto lock_res = pkg::load_lockfile(root_project_.root_dir / "codlustrator.lock");
         if (lock_res.ok()) {
             lockfile_ = lock_res.take_value();
         } else {
@@ -1484,4 +1484,4 @@ Result<EvaluatedScene> evaluate_project(const ir::ProjectIR& root_project,
     return evaluator.run();
 }
 
-} // namespace codelustrator::eval
+} // namespace codlustrator::eval
