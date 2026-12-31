@@ -4,43 +4,60 @@
 
 Instead of storing artwork inside monolithic binary files or giant single-file SVGs, a `codelustrator` project organizes reusable design entities (palettes, styles, fonts) and graphical artwork (scenes, templates, components) as small, human- and AI-friendly `.toon` source files that compose like software libraries and render cleanly via [ThorVG](https://github.com/thorvg/thorvg).
 
-## Core Goals
+## Quickstart
 
-- **Software-like architecture for vector graphics:** Git-friendly diffs, clear module boundaries, reusable design tokens, and composable projects that can import other projects (locally or from Git repositories).
-- **Parameterized & themeable artwork:** Components and templates declare explicit typed parameters, named slots, pure expressions, and swappable color palettes.
-- **Named anchors & articulations:** Elements declare named anchor/pivot sockets supporting both layout pinning (`pin`) and rigid transform attachment (`attach`), unifying precision layout and articulated 2D animation.
-- **AI-native workflow without MCP overhead:** Compact TOON syntax, compiler-grade `file:line:col` diagnostics (`check`), fast PNG renders (`render`), and machine-readable bounding-box inspection (`inspect`).
-- **UI-agnostic, non-locking core:** `core/` operates on in-memory snapshots without locking project files on disk, enabling external editors, Git, AI agents, and future VS Code-style visual editors to coexist safely.
+```bash
+# Build debug binary (Clang C++20 + ASan/UBSan on first-party code)
+scons -j$(nproc)
+
+# Run full unit & end-to-end test suite under ASan + UBSan + LSan
+scons test -j$(nproc)
+
+# Validate, inspect, and render the reference A5 Flyer MVP
+./build/debug/bin/codelustrator check --project examples/flyer
+./build/debug/bin/codelustrator inspect --project examples/flyer --anchors
+./build/debug/bin/codelustrator render --project examples/flyer -o flyer_neon.png
+
+# Swap theme, headline, and print DPI from the CLI
+./build/debug/bin/codelustrator render --project examples/flyer \
+  --palette @palettes/warm-paper \
+  --param "title=DESIGN SUMMIT" \
+  --dpi 300 \
+  -o flyer_print.png
+```
+
+## Core Capabilities (Milestone 1 Complete)
+
+- **Software-like multi-file vector projects:** Git-friendly `.toon` source files (`//` comments, tabular arrays, exact `file:line:col` spans), reusable palettes/styles/fonts, and cross-project local imports (`examples/flyer` -> `examples/flyer-lib`).
+- **Parameterized & themeable artwork:** Typed `params:`, template reuse with `use:`/`with:`/`slots:`, physical & relative units (`px`, `mm`, `cm`, `in`, `pt`, `%`), pure math/color expressions, and swappable palettes.
+- **Named anchors (`pin` & `attach`):** Elements declare named anchor sockets supporting both position-only layout pinning and rigid transform joints ready for articulated animation.
+- **AI-native CLI without MCP overhead:** `init`, `check`, `render` (atomic PNG via ThorVG CPU engine), and `inspect` (compact round-trip TOON / JSON bounding boxes & anchors).
+- **UI-agnostic, non-locking core:** `core/` never locks user project files on disk, ready for concurrent use with external editors, Git, AI agents, and future VS Code-style visual editors.
 
 ## Repository Layout
 
 ```text
 codelustrator/
-├── core/          # Non-executable core engine library (IR, evaluator, scene graph, ThorVG bridge)
-├── libs/          # Modular internal libraries (custom C++20 TOON parser, expression engine, font scanner, package resolver)
-├── cli/           # Command-line executable (`codelustrator`)
-├── thirdparty/    # Vendored third-party libraries (pruned ThorVG, doctest)
-├── tests/         # Unit and integration tests (doctest)
-├── examples/      # Reference projects (starting with a parameterized flyer MVP)
-├── docs/          # Repository-wide engineering rules and documentation
-├── specs/         # Temporary numbered specification roadmap (graduated into module docs/ upon completion)
+├── core/          # Non-executable core engine (ir, loader, eval, inspect, isolated ThorVG render)
+├── libs/          # First-party C++20 libraries (common, toon, expr, fonts, pkg)
+├── cli/           # Thin CLI executable (`codelustrator`)
+├── thirdparty/    # Vendored dependencies (pruned ThorVG 1.2.0, doctest 2.5.3)
+├── tests/         # doctest unit & end-to-end integration tests
+├── examples/      # Reference MVP projects (`examples/flyer/` + `examples/flyer-lib/`)
+├── docs/          # Permanent engineering, architecture, build, and language docs
+├── specs/         # Temporary roadmap for upcoming stages (07: remote Git pkgs, 08: animation)
 └── build/         # Out-of-tree SCons build artifacts (gitignored)
 ```
 
-## Tech Stack
+## Documentation
 
-- **Language:** C++20
-- **Compiler:** Clang (`-Wall -Wextra`, with ASan + UBSan enabled on first-party code in debug builds)
-- **Build System:** SCons (out-of-tree via `VariantDir` into `build/`)
-- **Vector Renderer:** Vendored, pruned ThorVG (CPU `sw_engine` + static PNG/JPG/SVG/SFNT/GIF modules)
-- **Source Format:** Custom C++20 TOON parser (`libs/toon/`) with exact `line:col` source spans and `//` comments
-- **Testing:** `doctest` (single-header, vendored)
-
-## Documentation & Roadmap
-
-- Project engineering rules: [docs/rules.md](docs/rules.md)
-- AI agent instructions: [GEMINI.md](GEMINI.md)
-- Numbered specification roadmap (temporary): [specs/README.md](specs/README.md)
+- Architecture overview: [docs/architecture.md](docs/architecture.md)
+- Build & sanitizers guide: [docs/build.md](docs/build.md)
+- `.toon` language & project schema: [docs/language.md](docs/language.md)
+- Engineering rules: [docs/rules.md](docs/rules.md)
+- CLI reference: [cli/docs/cli.md](cli/docs/cli.md)
+- AI agent guide: [GEMINI.md](GEMINI.md)
+- Upcoming stages roadmap: [specs/README.md](specs/README.md)
 
 ## License
 

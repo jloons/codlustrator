@@ -1,0 +1,65 @@
+# `.toon` Project & Vector Language Reference
+
+This document describes the implemented **codelustrator** project layout and `.toon` schema (Milestone 1).
+
+---
+
+## 1. Project Layout (`project.toon`)
+
+A project is a directory with a root `project.toon` manifest:
+- `paths:` configures schema directories (defaults: `art`, `palettes`, `styles`, `fonts`).
+- `defaults:` sets default `dpi` (default `96`) and active `palette` (e.g., `@palettes/neon-night`).
+- `deps:` maps stable dependency aliases to local project directories (e.g., `flyerlib: ../flyer-lib`; remote `git:` dependencies arrive in Stage 07).
+- `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`).
+
+Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define either a single entity (`kind: palette | style | font`) or a collection (`kind: style_collection | font_collection`). Graphic files under `art/` (`kind: scene | template | component`) may be organized in any nested folder hierarchy.
+
+---
+
+## 2. TOON Syntax Highlights
+
+- **Comments:** `//` starts a line comment at line start (after indentation) or preceded by whitespace outside double quotes. Never conflicts with `#RRGGBB` hex colors or `https://...` URLs.
+- **Indentation:** Spaces only (tabs rejected with `E101`).
+- **Tabular arrays:** `colors[5]{id,value}:` followed by `5` comma-separated rows (strict row & column count validation).
+- **Inline arrays & sequence lists:** `[92%, 14%]` for coordinates/offsets and `- id: ...` for heterogeneous node lists.
+
+---
+
+## 3. Coordinates, Units & Expressions
+
+- **Origin:** Top-left `(0, 0)`, `+X` right, `+Y` down; internal unit `px`.
+- **Physical units:** `mm`, `cm`, `in`, `pt` converted via effective `dpi`.
+- **Relative `%` & fractions:**
+  - `x`, `width`, `rx` -> `%` of reference container `width`.
+  - `y`, `height`, `ry` -> `%` of reference container `height`.
+  - `r`, `stroke.width` -> `%` of normalized diagonal `sqrt(w^2 + h^2) / sqrt(2)`.
+  - Inside `anchors:` -> `%` of the element's own local bounding box.
+  - **Exceptions:** Root `artboard` dimensions cannot use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
+- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), and `${...}` string interpolation.
+
+---
+
+## 4. Primitives & Dual `path`
+
+Supported node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
+
+A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 100 0 Z"`) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+
+---
+
+## 5. Composition, Templates, Slots & Theming
+
+- **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
+- **`use:` / `with:` / `slots:`** instantiates components or templates (either as a top-level scene delegating to a template or via a `type: use` node), passing parameter overrides and injecting child nodes into named `type: slot` placeholders.
+- **Imports:** `@palettes/<id>`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
+
+---
+
+## 6. Named Anchors (`pin` & `attach`)
+
+Every node provides 10 built-in anchors (`origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`) plus custom `anchors: { name: [x, y] }`.
+- **`pin` (position-only):** aligns `self` anchor to `<target>.<anchor>` `+ offset` without inheriting target's rotation or scale (ideal for layout).
+- **`attach` (rigid joint):** inherits target's full world position, rotation, and scale at `<target>.<anchor>` (ideal for components and Stage 08 articulated animation).
+- Circular anchor dependencies are rejected with `E404` reporting the full cycle.
+
+See [examples/flyer/](../examples/flyer/project.toon) for a complete end-to-end project exercising every feature above.

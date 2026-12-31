@@ -1,20 +1,22 @@
 # Specification Roadmap (`specs/`)
 
-This directory is a **temporary, numbered specification roadmap** for **codelustrator**.
+This directory is a **temporary, numbered specification roadmap** for upcoming work in **codelustrator**.
 
-Each file describes a concrete implementation stage before and during development. Once a stage is implemented, verified (`scons test` passing cleanly under ASan + UBSan), and documented in the real module `docs/` directory, its status is updated to `done`. After a milestone's stages are fully absorbed into `docs/`, the corresponding spec files will be removed to maintain a single source of truth.
+## Completed Milestone 1 (Graduated & Retired)
 
-## Stages
+Stages `00`–`06` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++20 TOON Parser & IR, Expression/Font/Import/Anchor Evaluator, Isolated ThorVG Renderer & Inspector, and CLI MVP) have been implemented, verified under ASan + UBSan + LSan, graduated into permanent documentation, and retired from `specs/`:
+- [docs/architecture.md](../docs/architecture.md) (Stage 00)
+- [docs/build.md](../docs/build.md) & [thirdparty/README.md](../thirdparty/README.md) (Stage 01)
+- [docs/language.md](../docs/language.md) (Stage 02)
+- [libs/docs/toon.md](../libs/docs/toon.md) & [core/docs/ir.md](../core/docs/ir.md) (Stage 03)
+- [libs/docs/expr.md](../libs/docs/expr.md), [libs/docs/fonts.md](../libs/docs/fonts.md) & [core/docs/evaluator.md](../core/docs/evaluator.md) (Stage 04)
+- [core/docs/renderer.md](../core/docs/renderer.md) (Stage 05)
+- [cli/docs/cli.md](../cli/docs/cli.md) (Stage 06)
+
+## Upcoming Stages
 
 | Stage | Spec File | Scope | Target `docs/` Graduation | Status |
 | --- | --- | --- | --- | --- |
-| 00 | [00_vision_and_architecture.md](00_vision_and_architecture.md) | Vision, module boundaries, non-locking core, unified eval model | `docs/architecture.md` | `pending` |
-| 01 | [01_build_and_thirdparty.md](01_build_and_thirdparty.md) | SCons + Clang C++20 build, ASan/UBSan split, vendored ThorVG & doctest | `docs/build.md`, `thirdparty/README.md` | `done` |
-| 02 | [02_toon_schema_and_flyer.md](02_toon_schema_and_flyer.md) | User project schema, units, anchors, theming, and concrete Flyer spec | `docs/language.md` | `pending` |
-| 03 | [03_toon_parser_and_ir.md](03_toon_parser_and_ir.md) | Custom C++20 TOON parser (`libs/toon/`) and `core/` IR + diagnostics | `libs/docs/toon.md`, `core/docs/ir.md` | `done` |
-| 04 | [04_resolver_and_expressions.md](04_resolver_and_expressions.md) | Expression engine (`libs/expr/`), fonts (`libs/fonts/`), imports, anchors | `libs/docs/expr.md`, `libs/docs/fonts.md`, `core/docs/evaluator.md` | `done` |
-| 05 | [05_thorvg_renderer.md](05_thorvg_renderer.md) | Isolated ThorVG render bridge, PNG export, and bounding-box inspection | `core/docs/renderer.md` | `done` |
-| 06 | [06_cli_and_flyer_mvp.md](06_cli_and_flyer_mvp.md) | CLI (`init`, `check`, `render`, `inspect`) + end-to-end `examples/flyer/` | `cli/docs/cli.md` | `pending` |
 | 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `pending` |
 | 08 | [08_animation_foundation.md](08_animation_foundation.md) | Timelines, keyframes, cubic Bezier easing, articulated rigs, GIF/sequence export | `core/docs/animation.md` | `pending` |
 
