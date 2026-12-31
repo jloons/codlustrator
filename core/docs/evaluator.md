@@ -19,7 +19,7 @@
    - **`attach` (rigid joint):** composes `target_world_transform * T(target_anchor + offset) * R(local) * S(local) * T(-self_anchor)` projected into the parent's frame — inherits full parent/target translation, rotation, and scale.
 6. **World Propagation & Timeline Validation:** Recursively propagates parent world transforms to all nested children, then validates every `timeline.tracks` target against the evaluated scene and `SchemaRegistry` (`E218` on missing target node or unsupported property for that node type).
 
-## Error Codes (`E218`, `E311`, `E400`–`E406`)
+## Error Codes (`E218`, `E311`–`E321`, `E400`–`E407`)
 
 | Code | Condition |
 | --- | --- |

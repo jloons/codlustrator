@@ -6,7 +6,7 @@
 
 ## 1. Timeline Schema (`.toon`)
 
-A `kind: scene` file may declare an optional top-level `timeline:` block:
+A `kind: scene` or `kind: template` file may declare an optional top-level `timeline:` block:
 
 ```toon
 timeline:
@@ -37,12 +37,19 @@ timeline:
 
 ### Animatable Properties
 
-| Category | Properties | Interpolation |
+<!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
+| Category | Target Properties | Interpolation |
 | --- | --- | --- |
-| Transform | `x`, `y`, `rotate`, `scale_x`, `scale_y` | Linear in resolved `px` / degrees / scalar after easing |
-| Geometry | `width`, `height`, `r`, `rx`, `ry`, `stroke.width` | Linear in resolved `px` after easing |
-| Appearance | `opacity` | Linear scalar in `[0, 1]` after easing |
-| Color | `fill`, `stroke.color` | Per-channel RGBA linear interpolation after easing |
+| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
+| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
+| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
+| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
+<!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
 ---
 
@@ -76,4 +83,5 @@ See [examples/rig/](../../examples/rig/art/waving-arm.toon) for a complete 3-seg
 
 - **Animated GIF (`render_animation_to_gif`):** Streams frames one at a time (`frame_count = max(1, round(duration * fps))`) through `core/eval/` and `render_scene()` into ThorVG's vendored GIF encoder (`<tvgGifEncoder.h>`, strictly isolated inside `core/render/`). Writes to a sibling `.tmp.<pid>.gif` file and atomically renames on success (`E505` on encoder/IO failure). Memory stays $O(1)$ in frame count.
 - **PNG Frame Sequence (`render_animation_to_frames`):** Evaluates and writes `frame_0001.png` .. `frame_NNNN.png` atomically into the target directory.
+- **Storyboard Contact Sheet (`render_animation_storyboard`):** Samples `cols * rows` evenly spaced frames across `timeline.duration` onto a single PNG sheet with 1px cell borders and timestamp badges (`codlustrator render --storyboard 4x2`).
 - **Single-Frame Inspection & Render:** `codlustrator inspect --time <t>` and `codlustrator render --time <t>` evaluate the exact scene pose at timestamp `t` (e.g. `0.5s`, `500ms`).

@@ -1,6 +1,6 @@
 # `.toon` Project & Vector Language Reference
 
-This document describes the implemented **codlustrator** project layout and `.toon` schema (Milestone 1).
+This document describes the implemented **codlustrator** project layout and `.toon` schema.
 
 ---
 
@@ -116,7 +116,21 @@ Every node provides 10 built-in anchors (`origin`, `top-left`, `top-center`, `to
 
 ## 7. Timelines & Keyframe Animation
 
-A `kind: scene` file may include a `timeline:` block specifying `duration` (`s`/`ms`), `loop` (`true`/`false`), and `tracks` targeting `<node_id>.<property>` (`x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`) with `keyframes[N]{time,value,ease}:` tables (`linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, or `"cubic(x1, y1, x2, y2)"`). Invalid timeline definitions emit `E217`.
+A `kind: scene` or `kind: template` file may include a `timeline:` block specifying `duration` (`s`/`ms`), `loop` (`true`/`false`), and `tracks` targeting `<node_id>.<property>` with `keyframes[N]{time,value,ease}:` tables (`linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, or `"cubic(x1, y1, x2, y2)"`). Invalid timeline definitions emit `E217`; unknown targets or unsupported properties emit `E218`.
+
+<!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
+| Category | Target Properties | Interpolation |
+| --- | --- | --- |
+| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
+| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
+| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
+| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
+<!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
 See [core/docs/animation.md](../core/docs/animation.md), [examples/flyer/](../examples/flyer/project.toon), and [examples/rig/](../examples/rig/project.toon) for complete end-to-end projects.
 
@@ -137,17 +151,17 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 
 | Node Type | Fields |
 | --- | --- |
-| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
-| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
-| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
-| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
-| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
-| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
-| `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
-| `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
-| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
-| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
-| `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
-| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
-| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
+| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
+| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
+| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
+| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
+| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
+| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
+| `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
+| `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
+| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
+| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
+| `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
+| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
+| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->

@@ -7,17 +7,18 @@
 ```text
 +-----------------------------------------------------------------------+
 | cli/            Thin executable & testable app layer (cli/app.cpp)    |
-|                 Exposes: init, check, render, inspect, deps, guide    |
+|                 Exposes: init, check, render, inspect, deps, guide,   |
+|                 schema (governed by cli/cli_registry.cpp)             |
 +-----------------------------------+-----------------------------------+
                                     |
                                     v
 +-----------------------------------------------------------------------+
 | core/           Non-executable, UI-agnostic, non-locking engine       |
-|   core/ir/      Immutable ProjectIR (TimelineIR, AnchorLinkIR)        |
+|   core/ir/      Immutable ProjectIR, SchemaRegistry (E220/E218)       |
 |   core/loader/  Multi-file .toon snapshot loader & schema validator   |
-|   core/eval/    Evaluator, easing/tracks, use/slot, pin/attach solver |
+|   core/eval/    Evaluator, pattern/polymesh, global pin/attach solver |
 |   core/inspect/ Renderer-independent TOON / JSON scene inspector      |
-|   core/render/  SOLE ThorVG boundary (SwCanvas, PNG, GIF, sequences)  |
+|   core/render/  SOLE ThorVG boundary (PNG, GIF, frames, storyboard)   |
 +-----------------+-------------------------------------+---------------+
                   |                                     |
                   v                                     v

@@ -6,15 +6,16 @@ This repository is a declarative vector illustration project built with **codlus
 
 - `project.toon` — Project manifest (paths, default DPI/palette, dependencies, and named `entries`).
 - `palettes/` — Reusable color palettes (`.toon` tables).
-- `styles/` — Reusable visual/text styles.
+- `styles/` — Reusable visual, typography, blend, and effect styles.
 - `fonts/` — Bundled `.ttf`/`.otf` or system font declarations.
+- `assets/` — PNG, JPEG, and SVG media referenced via `@assets/<path>`.
 - `art/` — Scenes, templates, and reusable components (free folder hierarchy).
-- `renders/` — Generated PNG outputs (gitignored; recreate anytime via `codlustrator render`).
+- `renders/` — Generated PNG/GIF/storyboard outputs (gitignored; recreate anytime via `codlustrator render`).
 
 ## Workflow for AI Agents
 
-1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide`) for the full `.toon` syntax, units, expressions, and anchor reference.
+1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide` and `codlustrator schema [topic]`) for exact `.toon` syntax, fields, units, expressions, and CLI flags.
 2. Make targeted edits to `.toon` files (spaces only, `//` line comments).
-3. Run `codlustrator check` to verify schemas, imports, parameters, and anchor graphs.
-4. Run `codlustrator inspect --anchors` to check computed bounding boxes and catch text overflow or misalignment.
-5. Run `codlustrator render` (or `codlustrator render --all`) to generate updated PNGs in `renders/`.
+3. Run `codlustrator check --all --check-bounds` to verify strict schemas (`E220`), imports, parameters, bounds, and anchor graphs.
+4. Run `codlustrator inspect --anchors --details` to check computed bounding boxes, transforms, and catch text overflow or misalignment.
+5. Run `codlustrator render` (or `codlustrator render --all`, or `codlustrator render --storyboard 4x2` for animations) to generate updated outputs in `renders/`.

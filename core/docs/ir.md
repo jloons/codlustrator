@@ -20,7 +20,7 @@ Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains stri
 - **Effects & Compositing (`core/ir/effects.h`):**
   - `BlendMode` (17 ThorVG blend modes), `MaskMethod` (`alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`), and the 5 standard `EffectIR` types (`DropShadowEffectIR`, `InnerShadowEffectIR`, `OuterGlowEffectIR`, `InnerGlowEffectIR`, `BlurEffectIR`).
 - **Nodes (`core/ir/node.h`):**
-  - `NodeIR`: common metadata (`id`, `span`, transforms `x`/`y`/`origin`/`rotate`/`scale`/`scale_x`/`scale_y`, `opacity`, `visible`, `style_ref`, `clip_path`, structured `clip_node`, `mask`, `effects`, `blend`, `anchors`, optional `anchor_link` with qualified target paths) plus typed `std::variant` payload across 3 tiers:
+  - `NodeIR`: common metadata (`id`, `span`, transforms `x`/`y`/`origin`/`rotate`/`scale`/`scale_x`/`scale_y`, `opacity`, `visible`, `style_ref`, structured `clip_node`, `mask`, `effects`, `blend`, `anchors`, optional `anchor_link` with qualified target paths) plus typed `std::variant` payload across 3 tiers:
     - Basic Primitives: `RectIR`, `CircleIR`, `EllipseIR`, `LineIR`, `PolygonIR` (supporting `$point_var` vertices), `PathIR` (dual `PathDataIR`: SVG `d` string with `A`/`a` arcs OR TOON command table), `TextIR` (multi-line layout + curved `path`/`start_offset`/`side`/`path_overflow`), `ImageIR` (`src`, `width`, `height`, `fit`, `align`, `filter`).
     - Structural Nodes: `GroupIR` (`width`, `height`, `rx`, `ry`, `clip`, `children`), `UseIR`, `SlotIR`.
     - Compound / Generative Nodes: `PatternIR` (`linear`/`polar`/`grid`/`path`/`items`, `skip`, `overrides`, prototype `node`), `PolyMeshIR` (`vertices` table + N-gon `faces` table validated strictly with `E222`).
@@ -45,7 +45,7 @@ Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::
 3. Recursively scans sorted `.toon` files in the configured graphic directory (default `art/`), deriving canonical IDs relative to that root (e.g., `art/components/badge.toon` -> `components/badge`).
 4. Accumulates multiple schema errors across files in a single pass.
 
-### Loader Error Codes (`E200`–`E220`)
+### Loader Error Codes (`E200`–`E222`)
 
 | Code | Condition |
 | --- | --- |
@@ -57,10 +57,10 @@ Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::
 | `E211` | Missing required fields for a node type |
 | `E212` | `path` node specifies both `d` and `commands`, or neither, or malformed commands |
 | `E213` | Node specifies both `pin` and `attach` |
-| `E214` | Malformed anchor definition (`[x, y]`) or invalid `target` (must be `<node_id>.<anchor>`) |
+| `E214` | Malformed anchor definition (`[x, y]`), invalid `origin`, or invalid `target` (`<node_path>.<anchor>`) |
 | `E215` | Unknown or missing `ParamType` in `params:` |
 | `E216` | Duplicate node `id` within the same graphic (includes `note` pointing to original definition) |
 | `E217` | Malformed `timeline`, `tracks`, `keyframes`, or easing specification |
 | `E220` | Unknown property key on any `.toon` object (validated against `SchemaRegistry` with suggestions) |
-| `E221` | Invalid gradient schema (unknown type, `< 2` stops/points, conflicting `angle` + `from`/`to`, out-of-range/non-monotonic offsets, `rows * cols != points.size()`, or `mesh`/`freeform` on `stroke.color`) |
-| `E222` | Invalid image fill, `clip:`, `mask:`, `blend:`, or `effects:` schema (e.g., unknown effect/mask/blend type, non-shape in `clip:`, or `image` fill on `stroke.color`) |
+| `E221` | Invalid paint, gradient, image fill, stroke dash, `clip:`, `mask:`, `blend:`, or `effects:` schema (e.g., unknown type/mode, `< 2` stops/points, `rows * cols != points.size()`, non-shape `clip:`, or raster fill on `stroke.color`) |
+| `E222` | Invalid typography enum (`text_align`, `wrap`, `side`, `path_overflow`), `pattern` schema (`mode`, missing mode-specific fields, `skip`, `overrides`), or `polymesh` schema (duplicate/unknown vertex IDs, `< 3` face vertices) |

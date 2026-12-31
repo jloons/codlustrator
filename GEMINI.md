@@ -25,13 +25,14 @@ This document defines the mandatory operating instructions for AI agents collabo
 7. **Specs-to-Docs Lifecycle & Single-Source-of-Truth Sync:**
    - `specs/` is a **temporary** numbered roadmap for planned work.
    - When completing a stage in `specs/`, write the real, implementation-accurate documentation in the relevant module's `docs/` directory (`core/docs/`, `libs/docs/`, `cli/docs/`, or root `docs/`), update `specs/README.md`, and remove/retire absorbed specs once their milestone is complete.
-   - **Single source of truth for releases & guides:**
+   - **Single source of truth for schemas, CLI, releases & guides:**
      - Root **`VERSION`** is the sole source of truth for the engine version (`SConstruct` injects it into C++; `release.yml` enforces `v$(cat VERSION) == tag`). Never hardcode engine version numbers in scripts or docs (use `latest` / `<tag>`).
-     - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++.
-   - **Mandatory sync check:** Whenever you modify `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, you MUST review and update in the same feature:
-     - `skills/codlustrator/SKILL.md` (and `AGENTS.template.md` if layout/workflow changed),
-     - `cli/app.cpp` `--help` messages (if CLI changed), and
-     - `docs/language.md` / `cli/docs/cli.md` / module `docs/`.
+     - **`core/ir/schema_registry.{h,cpp}`** and **`cli/cli_registry.{h,cpp}`** are the single source of truth for all `.toon` keys, animatable properties, CLI commands/flags, `--help`, and `codlustrator schema [topic]`. `cli/app.cpp` gates every option through `CliRegistry::is_flag_allowed()`.
+     - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the canonical sources embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++, and never write manual tables duplicating `<!-- BEGIN GENERATED: ... -->` blocks.
+   - **Mandatory sync checklist (every feature & before release):**
+     1. Update `SchemaRegistry` / `CliRegistry` whenever `.toon` schemas, animatable properties, or CLI commands/flags change.
+     2. Run `scons && python3 scripts/sync_docs.py && scons test` (`tests/test_schema_sync.cpp` enforces byte-for-byte sync, bidirectional CLI parity, and schema-valid `.toon` doc fences).
+     3. Review and update affected prose in `skills/codlustrator/SKILL.md`, `AGENTS.template.md`, `docs/language.md`, `cli/docs/cli.md`, `README.md`, `docs/architecture.md`, and module `docs/`.
 8. **Scope Discipline:**
    - Do not add new third-party dependencies or refactor modules outside the active stage without proposing it first.
    - Every new feature in `core/` or `libs/` must include `doctest` unit tests in `tests/`.
@@ -46,4 +47,4 @@ This document defines the mandatory operating instructions for AI agents collabo
 - `libs/fonts/` — Cross-platform font registry (project `fonts/` + zero-dependency OS TTF/OTF directory scanner reading SFNT `name`/`OS/2` tables).
 - `libs/pkg/` — Local alias/path resolver (MVP) and Git tag remote package fetcher + lockfile (Stage 07).
 - `core/` — Project loader, schema validator, IR (with continuous `time_sec` in `EvalContext` and named `attach`/`pin` anchors), evaluator, and ThorVG render bridge.
-- `cli/` — Thin executable exposing `init`, `check`, `render`, and `inspect`.
+- `cli/` — Thin executable exposing `init`, `check`, `render`, `inspect`, `deps`, `guide`, and `schema` (governed by `cli/cli_registry.cpp`).

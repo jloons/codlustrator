@@ -71,15 +71,15 @@ Prints the live `.toon` schema and CLI reference compiled into the binary direct
 ## Auto-Generated CLI Reference Table
 
 <!-- BEGIN GENERATED: CLI_REFERENCE -->
-| Command | Usage | Options |
-| --- | --- | --- |
-| `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` |
-| `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` |
-| `guide` | `codlustrator guide` | — |
-| `schema` | `codlustrator schema [topic]` | — |
+| Command | Usage | Options | Purpose |
+| --- | --- | --- | --- |
+| `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
+| `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
+| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
+| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
+| `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
+| `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
+| `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
 <!-- END GENERATED: CLI_REFERENCE -->
 
 ---

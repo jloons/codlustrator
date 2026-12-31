@@ -5,7 +5,7 @@ description: Author, validate, inspect, and render declarative multi-file vector
 
 # codlustrator — Vector Graphics as Code Guide
 
-Use **codlustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, or PNG frame sequences via ThorVG.
+Use **codlustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, PNG frame sequences, or contact-sheet storyboards via ThorVG.
 
 ## Locating & Running the CLI
 
@@ -41,44 +41,37 @@ Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the exec
 
 Always iterate in this tight feedback loop instead of guessing coordinates:
 
-1. **Edit** small `.toon` files (`palettes/`, `styles/`, `fonts/`, `art/`).
-2. **Validate** syntax, imports, params, and anchor cycles:
+1. **Discover** live schema fields or CLI flags anytime without guessing:
    ```bash
-   codlustrator check [--project <dir>] [--strict]
+   codlustrator schema [topic]   # e.g. text, gradients, effects, pattern, polymesh, timeline, cli
    ```
-3. **Inspect** computed pixel bounding boxes and resolved anchors in compact TOON:
+2. **Edit** small `.toon` files (`palettes/`, `styles/`, `fonts/`, `assets/`, `art/`).
+3. **Validate** syntax, strict schemas (`E220`), imports, params, bounds, and anchor cycles:
    ```bash
-   codlustrator inspect [--project <dir>] --anchors
+   codlustrator check [--project <dir>] [--all] [--check-bounds] [--strict]
    ```
-   Check for text overflow, misalignment, or clipping before rendering.
-4. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`) and visually verify:
+4. **Inspect** computed pixel bounding boxes, transform/paint details, and resolved anchors in compact TOON:
+   ```bash
+   codlustrator inspect [--project <dir>] --anchors [--details] [--check-bounds]
+   ```
+   Check for text overflow, misalignment, or out-of-bounds nodes before rendering.
+5. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`, `--storyboard 4x2`, `--fps 15`) and visually verify:
    ```bash
    codlustrator render [--project <dir>] [entry] [-o out.png]
    ```
 
 ## CLI Quick Reference
 
-| Command | Purpose |
-| --- | --- |
-| `codlustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
-| `codlustrator check [entry]` | Validate project without rasterizing (`--all`, `--check-bounds`, `--time`, `--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
-| `codlustrator inspect [entry]` | Print artboard + qualified hierarchical bounding boxes (`--format toon\|json`, `--anchors`, `--details`, `--check-bounds`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`) |
-| `codlustrator render [entry]` | Render PNG, GIF, PNG sequence, or storyboard sheet (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--storyboard WxH`, `--scale F`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`) |
-| `codlustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codlustrator.lock` |
-| `codlustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codlustrator.lock` |
-| `codlustrator guide` | Print this guide to `stdout` |
-| `codlustrator schema [topic]` | Print live compiled `.toon` schema & CLI reference (`text`, `rect`, `effects`, `gradients`, `style`, `cli`, `expr`, ...) |
-
 <!-- BEGIN GENERATED: CLI_REFERENCE -->
-| Command | Usage | Options |
-| --- | --- | --- |
-| `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` |
-| `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
-| `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` |
-| `guide` | `codlustrator guide` | — |
-| `schema` | `codlustrator schema [topic]` | — |
+| Command | Usage | Options | Purpose |
+| --- | --- | --- | --- |
+| `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
+| `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
+| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
+| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
+| `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
+| `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
+| `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
 <!-- END GENERATED: CLI_REFERENCE -->
 
 Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
@@ -112,8 +105,9 @@ entries:
 ```
 
 - **Schema dirs:** `palettes/`, `styles/`, `fonts/` hold single-entity or tabular collection `.toon` files.
+- **Asset dir (`assets/` default):** PNG, JPEG, and SVG media referenced via `@assets/<path>` (strict containment, `E321` on escape).
 - **Graphic dir (`art/` default):** free nested folder tree of `kind: scene | template | component` files.
-- **Output dir (`renders/` default):** generated PNG renders (gitignored).
+- **Output dir (`renders/` default):** generated PNG/GIF/storyboard renders (gitignored).
 
 ## TOON Syntax Rules
 
@@ -137,7 +131,7 @@ entries:
 Node `type` values across three tiers:
 - **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
 - **Structural Nodes:** `group`, `use`, `slot`.
-- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items` with `$i`/`$count`/`$t`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides`, cap `4096` `E407`, real children `<id>.0`, ...) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:`, `E222`, animatable `vertices.<vid>.x/y`).
+- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items` with `$i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides`, cap `4096` `E407`, real children `<id>.0`, ...) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:`, `E222`, animatable `vertices.<vid>.x/y`).
 
 - `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
 - **Typography & Curved Text (`type: text` & `styles/`):**
@@ -151,8 +145,8 @@ Node `type` values across three tiers:
   - `freeform` (arbitrary color nodes): `power`, optional `background`, `points[N]{x,y,color,weight,radius}:`.
   - `mesh` (`rows × cols` deformable grid): `rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{x,y,color}:`.
 - **Images & Shape Frames (`@assets/<path>` or `@<dep>/assets/<path>` for PNG/JPEG/SVG):**
-  - Standalone `type: image`: `src`, optional `width`/`height` (giving only one axis preserves aspect ratio automatically), `fit: contain|cover|stretch`, `align: [ax, ay]`, `filter: bilinear|nearest`.
-  - Image-filled shape frame: `fill: { type: image, src: @assets/photo.jpg, fit: cover, align: [50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }` on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) or `text` — clips to the shape and draws `stroke` (including `dash: [10px, 6px]` and `dash_offset`) on top.
+  - Standalone `type: image`: `src`, optional `width`/`height` (giving only one axis preserves aspect ratio automatically), `fit: contain|cover|stretch`, `align: center|top-left|...|[ax, ay]`, `filter: bilinear|nearest`.
+  - Image-filled shape frame: `fill: { type: image, src: @assets/photo.jpg, fit: cover, align: center|[50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }` on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) or `text` — clips to the shape and draws `stroke` (including `dash: [10px, 6px]` and `dash_offset`) on top.
 - **Clipping, Masking, Blend Modes & Effects:**
   - Group clip: `type: group` with `width`, `height`, optional `rx`/`ry`, `clip: true`.
   - Vector `clip:`: `{ type: rect|circle|ellipse|polygon|path, ... }` in node-local space (animatable if given an `id:`).
@@ -173,7 +167,7 @@ Node `type` values across three tiers:
 
 ## Timelines & Keyframe Animation
 
-Add a `timeline:` block to any `kind: scene` file to animate properties over time (automatically driving `attach` rigs):
+Add a `timeline:` block to any `kind: scene` or `kind: template` file to animate properties over time (automatically driving `attach` rigs):
 
 ```toon
 timeline:
@@ -187,7 +181,20 @@ timeline:
         2.0s,-20deg,linear
 ```
 
-- **Animatable properties:** `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `start_offset`, `end_offset`, `line_height`, `letter_spacing`, pattern params (`radius`, `start_angle`, `sweep`, `step_x`, `step_y`), qualified pattern instances (`<pattern_id>.<index>.<prop>`), polymesh vertices (`<mesh_id>.vertices.<vid>.x/y`), gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
+<!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
+| Category | Target Properties | Interpolation |
+| --- | --- | --- |
+| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
+| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
+| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
+| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
+<!-- END GENERATED: ANIMATABLE_REFERENCE -->
+
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors --details --check-bounds`, `render --time 0.5s -o pose.png`, `render --storyboard 4x2 -o sheet.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
 
@@ -206,17 +213,17 @@ Run `codlustrator schema [topic]` on any installed binary for live field tables.
 
 | Node Type | Fields |
 | --- | --- |
-| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
-| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
-| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
-| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
-| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
-| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
-| `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
-| `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
-| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
-| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
-| `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
-| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
-| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
+| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
+| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
+| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
+| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
+| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
+| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
+| `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
+| `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
+| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
+| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
+| `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
+| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
+| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->

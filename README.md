@@ -55,10 +55,11 @@ scons test -j$(nproc)
 
 ## Core Capabilities
 
-- **Software-like multi-file vector projects:** Git-friendly `.toon` source files (`//` comments, tabular arrays, exact `file:line:col` spans), reusable palettes/styles/fonts, cross-project local imports (`examples/flyer` -> `examples/flyer-lib`), and remote Go-style `git:` dependencies pinned in `codlustrator.lock`.
-- **Parameterized & themeable artwork:** Typed `params:`, template reuse with `use:`/`with:`/`slots:`, physical & relative units (`px`, `mm`, `cm`, `in`, `pt`, `%`), pure math/color expressions, and swappable palettes.
-- **Named anchors (`pin` & `attach`) & keyframe animation:** Elements declare named anchor sockets supporting position-only layout pinning and rigid transform joints driven by `timeline:` keyframes, cubic Bézier easing, and streaming GIF / PNG-sequence export (`examples/rig/`).
-- **AI-native CLI without MCP overhead:** `init`, `check`, `render` (atomic PNG, GIF, and PNG frame sequences via ThorVG), `inspect` (compact round-trip TOON / JSON bounding boxes & anchors at any `--time`), `deps sync`/`update`, and `guide`.
+- **Software-like multi-file vector projects:** Git-friendly `.toon` source files (`//` comments, tabular arrays, inline objects, strict `E220` schema validation with exact `file:line:col` spans), reusable palettes/styles/fonts, local `@assets/` media, cross-project local imports (`examples/flyer` -> `examples/flyer-lib`), and remote Go-style `git:` dependencies pinned in `codlustrator.lock`.
+- **Rich fills, imagery, typography & effects:** Multi-stop `linear`/`radial`/`conic` gradients, 2D node `freeform` and `mesh` gradients, aspect-safe `image` nodes and image-filled vector shape frames, dashed strokes, structured `clip:` and 10-mode `mask:`, 17 `blend:` modes, 5 ordered `effects:` (`drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`), multi-line wrapped typography, and curved text-on-path (`A`/`a` SVG arcs).
+- **Parameterized composition, procedural patterns & compound geometry:** Typed `params:`, sequential local `vars:` (scalars and `[x, y]` points), `use:`/`with:`/`slots:`, CAD-style `pattern` (`linear`/`polar`/`grid`/`path`/`items` with `skip` & `overrides`), and watertight indexed `polymesh` geometry.
+- **Global cross-subtree anchors (`pin` & `attach`) & keyframe animation:** Named anchor sockets across arbitrary subtree depth, keyframe animation over transforms, geometry, gradients, image fills, effects, patterns, and polymesh vertices, plus streaming GIF, PNG-sequence, and `--storyboard` contact-sheet export (`examples/rig/`).
+- **AI-native CLI without MCP overhead:** `init`, `check` (`--all`, `--check-bounds`), `render` (atomic PNG, GIF, PNG sequences, `--storyboard`), `inspect` (qualified hierarchical TOON/JSON bounding boxes, `--anchors`, `--details`, `--check-bounds`, `--time`), `deps sync`/`update`, `guide`, and live `schema [topic]`.
 - **UI-agnostic, non-locking core:** `core/` never locks user project files on disk, ready for concurrent use with external editors, Git, AI agents, and future VS Code-style visual editors.
 
 ## Repository Layout
