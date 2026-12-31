@@ -1,0 +1,86 @@
+Import("thirdparty_env")
+
+tvg_env = thirdparty_env.Clone()
+tvg_env.Append(
+    CPPPATH=[
+        Dir("#thirdparty/thorvg"),
+        Dir("#thirdparty/thorvg/inc"),
+        Dir("#thirdparty/thorvg/src/common"),
+        Dir("#thirdparty/thorvg/src/renderer"),
+        Dir("#thirdparty/thorvg/src/renderer/cpu_engine"),
+        Dir("#thirdparty/thorvg/src/modules"),
+        Dir("#thirdparty/thorvg/src/modules/raw"),
+        Dir("#thirdparty/thorvg/src/modules/svg"),
+        Dir("#thirdparty/thorvg/src/modules/sfnt"),
+        Dir("#thirdparty/thorvg/src/modules/png/static/load"),
+        Dir("#thirdparty/thorvg/src/modules/png/static/save"),
+        Dir("#thirdparty/thorvg/src/modules/jpg/static"),
+        Dir("#thirdparty/thorvg/src/modules/gif/save"),
+    ],
+    CPPDEFINES=["TVG_STATIC"],
+)
+
+tvg_sources = [
+    # Common utilities
+    "thorvg/src/common/tvgAllocator.cpp",
+    "thorvg/src/common/tvgArray.cpp",
+    "thorvg/src/common/tvgCompressor.cpp",
+    "thorvg/src/common/tvgMath.cpp",
+    "thorvg/src/common/tvgStr.cpp",
+    # Core renderer
+    "thorvg/src/renderer/tvgAccessor.cpp",
+    "thorvg/src/renderer/tvgAnimation.cpp",
+    "thorvg/src/renderer/tvgCanvas.cpp",
+    "thorvg/src/renderer/tvgFill.cpp",
+    "thorvg/src/renderer/tvgInitializer.cpp",
+    "thorvg/src/renderer/tvgLoaderMgr.cpp",
+    "thorvg/src/renderer/tvgPaint.cpp",
+    "thorvg/src/renderer/tvgPicture.cpp",
+    "thorvg/src/renderer/tvgRender.cpp",
+    "thorvg/src/renderer/tvgSaver.cpp",
+    "thorvg/src/renderer/tvgScene.cpp",
+    "thorvg/src/renderer/tvgShape.cpp",
+    "thorvg/src/renderer/tvgTaskScheduler.cpp",
+    "thorvg/src/renderer/tvgText.cpp",
+    # Portable CPU rasterizer (SIMD excluded in Stage 01)
+    "thorvg/src/renderer/cpu_engine/tvgSwBlendOp.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwFill.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwImage.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwMemPool.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwPostEffect.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwRaster.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwRasterCore.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwRenderer.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwRle.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwShape.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwStroke.cpp",
+    "thorvg/src/renderer/cpu_engine/tvgSwUtil.cpp",
+    # Built-in static modules (zero external system deps)
+    "thorvg/src/modules/raw/tvgRawLoader.cpp",
+    "thorvg/src/modules/svg/tvgSvgBuilder.cpp",
+    "thorvg/src/modules/svg/tvgSvgCssStyle.cpp",
+    "thorvg/src/modules/svg/tvgSvgLoader.cpp",
+    "thorvg/src/modules/svg/tvgSvgParser.cpp",
+    "thorvg/src/modules/svg/tvgSvgPath.cpp",
+    "thorvg/src/modules/svg/tvgSvgUtil.cpp",
+    "thorvg/src/modules/svg/tvgXmlParser.cpp",
+    "thorvg/src/modules/sfnt/tvgOtfReader.cpp",
+    "thorvg/src/modules/sfnt/tvgSfntLoader.cpp",
+    "thorvg/src/modules/sfnt/tvgSfntReader.cpp",
+    "thorvg/src/modules/sfnt/tvgTtfReader.cpp",
+    "thorvg/src/modules/png/static/load/tvgLodePng.cpp",
+    "thorvg/src/modules/png/static/load/tvgLodePngUtil.cpp",
+    "thorvg/src/modules/png/static/load/tvgPngLoader.cpp",
+    "thorvg/src/modules/png/static/save/tvgPngEncoder.cpp",
+    "thorvg/src/modules/png/static/save/tvgPngSaver.cpp",
+    "thorvg/src/modules/jpg/static/tvgJpgd.cpp",
+    "thorvg/src/modules/jpg/static/tvgJpgLoader.cpp",
+    "thorvg/src/modules/gif/save/tvgGifEncoder.cpp",
+    "thorvg/src/modules/gif/save/tvgGifSaver.cpp",
+]
+
+thorvg_lib = tvg_env.StaticLibrary(target="thorvg", source=tvg_sources)
+thorvg_inc = Dir("#thirdparty/thorvg/inc")
+doctest_inc = Dir("#thirdparty/doctest")
+
+Return("thorvg_lib", "thorvg_inc", "doctest_inc")
