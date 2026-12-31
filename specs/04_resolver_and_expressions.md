@@ -84,9 +84,9 @@ A flat/hierarchical, renderer-independent scene graph containing only concrete `
 
 ## Acceptance Criteria
 
-- [ ] `libs/expr/` passes comprehensive unit tests for units (`px`, `mm`, `cm`, `in`, `pt`, `%`), mixed arithmetic, fractions, color functions, string interpolation, and type errors.
-- [ ] `libs/fonts/` locates both bundled `.ttf`/`.otf` files and installed OS fonts (verified with an integration test scanning system fonts on the current machine).
-- [ ] `libs/pkg/` resolves `@alias/...`, `@palettes/...`, and relative `./` imports inside `art/` and rejects cycles and root escapes.
-- [ ] `core/eval/` evaluates parameterized templates, palette swaps, named slots, `pin` constraints, and `attach` rigid joints (including rotated parents), rejecting `%` on root artboard and anchor cycles.
-- [ ] All tests pass under ASan + UBSan (`scons test`).
-- [ ] Documented in `libs/docs/expr.md`, `libs/docs/fonts.md`, and `core/docs/evaluator.md`.
+- [x] `libs/expr/` passes comprehensive unit tests for units (`px`, `mm`, `cm`, `in`, `pt`, `%`), mixed arithmetic, fractions, color functions, string interpolation, and type errors.
+- [x] `libs/fonts/` locates both bundled `.ttf`/`.otf` files and installed OS fonts (verified with an integration test scanning system fonts on the current machine).
+- [x] `libs/pkg/` resolves `@alias/...`, `@palettes/...`, and relative `./` imports inside `art/` and rejects cycles and root escapes.
+- [x] `core/eval/` evaluates parameterized templates, palette swaps, named slots, `pin` constraints, and `attach` rigid joints (including rotated parents), rejecting `%` on root artboard and anchor cycles.
+- [x] All tests pass under ASan + UBSan (`scons test`).
+- [x] Documented in `libs/docs/expr.md`, `libs/docs/fonts.md`, and `core/docs/evaluator.md`.

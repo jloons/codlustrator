@@ -1,0 +1,42 @@
+# Pure Typed Expression Engine (`libs/expr/`)
+
+## Overview
+
+`libs/expr/` (`libcodelustrator_expr.a`) implements a side-effect-free, exception-free (`-fno-exceptions`) typed expression evaluator for lengths, angles, colors, numbers, booleans, and `${...}` string interpolation.
+
+## Supported Types (`libs/expr/value.h`)
+
+- `Number` (`double`)
+- `Length` (`px`, `mm`, `cm`, `in`, `pt`, `%`)
+- `Angle` (`deg`, `rad`)
+- `Color` (`RGBA` `uint8_t`, hex `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`, `transparent`/`none`)
+- `String`, `Bool`, `PaletteRef`
+
+## Unit Resolution Rules
+
+Physical units convert to canonical `px` using `ExprContext::dpi`:
+- `1in = dpi px`, `1cm = dpi / 2.54 px`, `1mm = dpi / 25.4 px`, `1pt = dpi / 72.0 px`.
+
+Relative `%` resolves according to `ExprContext::axis`:
+- `Horizontal`: `%` of `ref_w`
+- `Vertical`: `%` of `ref_h`
+- `Diagonal`: `%` of `sqrt(ref_w^2 + ref_h^2) / sqrt(2)` (SVG convention)
+- When `allow_percent == false` (root artboard dimensions), any `%` emits `E305`.
+
+## Built-In Variables & Pure Functions
+
+- **Built-in variables:** `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, plus custom `$param` / `$palette.<color>` / `@palettes/<id>.<color>` callbacks.
+- **Math functions:** `min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`.
+- **Color functions:** `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`.
+- **String interpolation:** `eval_interpolated_string` expands `${title}` or `${expr}` inside strings.
+
+## Error Codes (`E300`–`E305`)
+
+| Code | Condition |
+| --- | --- |
+| `E300` | Expression syntax error, unknown unit, or unterminated string / `${...}` |
+| `E301` | Unknown variable (`$...`) or resource reference (`@...`) |
+| `E302` | Type or unit mismatch (e.g., `10px * 20px` or `10px + #ff0000`) |
+| `E303` | Division by zero |
+| `E304` | Unknown function or wrong argument count |
+| `E305` | Percentage unit `%` disallowed in context (e.g., root artboard) |

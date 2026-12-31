@@ -12,7 +12,7 @@ Each file describes a concrete implementation stage before and during developmen
 | 01 | [01_build_and_thirdparty.md](01_build_and_thirdparty.md) | SCons + Clang C++20 build, ASan/UBSan split, vendored ThorVG & doctest | `docs/build.md`, `thirdparty/README.md` | `done` |
 | 02 | [02_toon_schema_and_flyer.md](02_toon_schema_and_flyer.md) | User project schema, units, anchors, theming, and concrete Flyer spec | `docs/language.md` | `pending` |
 | 03 | [03_toon_parser_and_ir.md](03_toon_parser_and_ir.md) | Custom C++20 TOON parser (`libs/toon/`) and `core/` IR + diagnostics | `libs/docs/toon.md`, `core/docs/ir.md` | `done` |
-| 04 | [04_resolver_and_expressions.md](04_resolver_and_expressions.md) | Expression engine (`libs/expr/`), fonts (`libs/fonts/`), imports, anchors | `libs/docs/expr.md`, `libs/docs/fonts.md`, `core/docs/evaluator.md` | `pending` |
+| 04 | [04_resolver_and_expressions.md](04_resolver_and_expressions.md) | Expression engine (`libs/expr/`), fonts (`libs/fonts/`), imports, anchors | `libs/docs/expr.md`, `libs/docs/fonts.md`, `core/docs/evaluator.md` | `done` |
 | 05 | [05_thorvg_renderer.md](05_thorvg_renderer.md) | Isolated ThorVG render bridge, PNG export, and bounding-box inspection | `core/docs/renderer.md` | `pending` |
 | 06 | [06_cli_and_flyer_mvp.md](06_cli_and_flyer_mvp.md) | CLI (`init`, `check`, `render`, `inspect`) + end-to-end `examples/flyer/` | `cli/docs/cli.md` | `pending` |
 | 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `pending` |
