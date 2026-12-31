@@ -9,7 +9,7 @@
 
 On Debian/Ubuntu:
 ```bash
-sudo apt-get update && sudo apt-get install -y clang scons
+sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev scons
 ```
 
 No external system graphics libraries (`libpng`, `libjpeg`, `freetype`, etc.) are required—all third-party dependencies are vendored and built statically from [thirdparty/](../thirdparty/README.md).
