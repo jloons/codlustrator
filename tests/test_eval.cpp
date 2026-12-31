@@ -260,3 +260,153 @@ artboard:
         CHECK(res.diagnostics().items()[0].code == "E401");
     }
 }
+
+TEST_CASE("Evaluator applies styles to all primitives, evaluates visible: $param, and forwards with: in caller scope") {
+    TempProject tmp("stage09_fixes");
+    tmp.write_file("project.toon", R"(name: stage09
+defaults:
+  palette: @palettes/p
+entries:
+  default: @art/main
+)");
+    tmp.write_file("palettes/p.toon", R"(kind: palette
+colors[2]{id,value}:
+  ink,#112233
+  accent,#ff4488
+)");
+    tmp.write_file("styles/cat.toon", R"(kind: style_collection
+styles[2]{id,fill,stroke.width,stroke.color,opacity}:
+  whisker,#000000,1.5px,$palette.ink,0.7
+  facet,$palette.accent,0.5px,$palette.ink,0.9
+)");
+    tmp.write_file("art/head.toon", R"(kind: component
+params:
+  show_whiskers:
+    type: Bool
+    default: true
+  whisker_opacity:
+    type: Number
+    default: 1.0
+nodes:
+  - id: w_line
+    type: line
+    x1: 0px
+    y1: 0px
+    x2: 40px
+    y2: 10px
+    visible: $show_whiskers
+    opacity: $whisker_opacity
+    style: @styles/cat.whisker
+  - id: tri
+    type: polygon
+    points: [[0px, 0px], [20px, 0px], [10px, 20px]]
+    style: @styles/cat.facet
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  whiskers:
+    type: Bool
+    default: false
+  w_op:
+    type: Number
+    default: 0.45
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: head_inst
+    type: use
+    ref: ./head.toon
+    with:
+      show_whiskers: $whiskers
+      whisker_opacity: $w_op
+  - id: dot
+    type: circle
+    r: 10px
+    style: @styles/cat.facet
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* w_line = res.value().find_by_id("w_line");
+    REQUIRE(w_line != nullptr);
+    CHECK(w_line->visible == false);
+    CHECK(w_line->opacity == doctest::Approx(0.45));
+    const auto* l = std::get_if<eval::EvaluatedLine>(&w_line->payload);
+    REQUIRE(l != nullptr);
+    REQUIRE(l->stroke.has_value());
+    CHECK(l->stroke->width == doctest::Approx(1.5));
+    CHECK(l->stroke->color.r == 0x11);
+
+    const auto* tri = res.value().find_by_id("tri");
+    REQUIRE(tri != nullptr);
+    const auto* poly = std::get_if<eval::EvaluatedPolygon>(&tri->payload);
+    REQUIRE(poly != nullptr);
+    REQUIRE(poly->fill.has_value());
+    CHECK(poly->fill->r == 0xff);
+    REQUIRE(poly->stroke.has_value());
+    CHECK(poly->stroke->width == doctest::Approx(0.5));
+
+    const auto* dot = res.value().find_by_id("dot");
+    REQUIRE(dot != nullptr);
+    const auto* cir = std::get_if<eval::EvaluatedCircle>(&dot->payload);
+    REQUIRE(cir != nullptr);
+    REQUIRE(cir->fill.has_value());
+    CHECK(cir->fill->r == 0xff);
+    REQUIRE(cir->stroke.has_value());
+
+    // CLI override --param whiskers=true toggles visible dynamically
+    eval::EvalOptions opts;
+    opts.param_overrides.emplace_back("whiskers", "true");
+    auto res2 = eval::evaluate_project(loaded.value(), opts);
+    INFO(res2.diagnostics().format_all());
+    REQUIRE(res2.ok());
+    CHECK(res2.value().find_by_id("w_line")->visible == true);
+}
+
+TEST_CASE("Evaluator reports E311 on unknown style and E406 on unknown with: parameter") {
+    TempProject tmp("semantic_errors");
+    tmp.write_file("project.toon", "name: sem\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/c.toon", R"(kind: component
+params:
+  size:
+    type: Length
+    default: 10px
+nodes:
+  - id: r
+    type: rect
+    width: $size
+    height: $size
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: bad_style_node
+    type: rect
+    width: 10px
+    height: 10px
+    style: @styles/does_not_exist
+  - id: bad_use
+    type: use
+    ref: ./c.toon
+    with:
+      typo_param: 20px
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    CHECK_FALSE(res.ok());
+    const std::string msg = res.diagnostics().format_all();
+    CHECK(msg.find("E311") != std::string::npos);
+    CHECK(msg.find("E406") != std::string::npos);
+}

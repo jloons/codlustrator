@@ -1,6 +1,7 @@
 #include "cli/app.h"
 #include "eval/animation.h"
 #include "eval/evaluator.h"
+#include "ir/schema_registry.h"
 #include "loader/project_loader.h"
 #include "toon/parser.h"
 
@@ -300,4 +301,195 @@ TEST_CASE("CLI animation flags: inspect --time, render --time, GIF, frames-dir, 
                       anim_gif.string()},
                      out, err) == 2);
     CHECK(err.find("--time") != std::string::npos);
+}
+
+TEST_CASE("Timeline validates targets (E218) and animates ellipse rx/ry and all primitive properties") {
+    SUBCASE("unknown target node and unsupported property emit E218") {
+        TempProject tmp("e218_tracks");
+        tmp.write_file("project.toon", "name: t\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: seg
+    type: line
+    x1: 0px
+    y1: 0px
+    x2: 50px
+    y2: 0px
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: ghost.x
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        1.0s,10px,linear
+    - target: seg.fill
+      keyframes[2]{time,value,ease}:
+        0.0s,#000000,linear
+        1.0s,#ffffff,linear
+)");
+        auto loaded = loader::load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+        auto res = eval::evaluate_project(loaded.value());
+        CHECK_FALSE(res.ok());
+        const std::string err_str = res.diagnostics().format_all();
+        CHECK(err_str.find("E218") != std::string::npos);
+        CHECK(err_str.find("ghost") != std::string::npos);
+        CHECK(err_str.find("not animatable on 'line'") != std::string::npos);
+    }
+
+    SUBCASE("ellipse rx/ry/fill and line stroke.width animate cleanly") {
+        TempProject tmp("ellipse_anim");
+        tmp.write_file("project.toon", "name: e\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: ring
+    type: ellipse
+    rx: 10px
+    ry: 5px
+    fill: #000000
+  - id: seg
+    type: line
+    x1: 0px
+    y1: 0px
+    x2: 50px
+    y2: 0px
+    stroke: { color: #111111, width: 1px }
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: ring.rx
+      keyframes[2]{time,value,ease}:
+        0.0s,10px,linear
+        1.0s,50px,linear
+    - target: ring.ry
+      keyframes[2]{time,value,ease}:
+        0.0s,5px,linear
+        1.0s,25px,linear
+    - target: seg.stroke.width
+      keyframes[2]{time,value,ease}:
+        0.0s,1px,linear
+        1.0s,9px,linear
+)");
+        auto loaded = loader::load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+
+        eval::EvalOptions o;
+        o.time_sec = 0.5;
+        auto res = eval::evaluate_project(loaded.value(), o);
+        INFO(res.diagnostics().format_all());
+        REQUIRE(res.ok());
+
+        const auto* e = std::get_if<eval::EvaluatedEllipse>(&res.value().find_by_id("ring")->payload);
+        REQUIRE(e != nullptr);
+        CHECK(e->rx == doctest::Approx(30.0));
+        CHECK(e->ry == doctest::Approx(15.0));
+
+        const auto* l = std::get_if<eval::EvaluatedLine>(&res.value().find_by_id("seg")->payload);
+        REQUIRE(l != nullptr);
+        REQUIRE(l->stroke.has_value());
+        CHECK(l->stroke->width == doctest::Approx(5.0));
+    }
+
+    SUBCASE("Animatable-property parity: every SchemaRegistry (node_type, prop) pair alters output") {
+        auto make_node_yaml = [](std::string_view ntype) -> std::string {
+            if (ntype == "rect") return "  - id: n\n    type: rect\n    width: 20px\n    height: 20px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "circle") return "  - id: n\n    type: circle\n    r: 10px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "ellipse") return "  - id: n\n    type: ellipse\n    rx: 10px\n    ry: 5px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "line") return "  - id: n\n    type: line\n    x1: 0px\n    y1: 0px\n    x2: 20px\n    y2: 0px\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "polygon") return "  - id: n\n    type: polygon\n    points: [[0px, 0px], [20px, 0px], [10px, 20px]]\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "path") return "  - id: n\n    type: path\n    d: \"M 0 0 L 20 0 Z\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "text") return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+            if (ntype == "image") return "  - id: n\n    type: image\n    src: dummy.png\n    width: 20px\n    height: 20px\n";
+            return "  - id: n\n    type: group\n    width: 20px\n    height: 20px\n";
+        };
+        auto kf_values = [](std::string_view prop) -> std::pair<std::string, std::string> {
+            if (prop == "rotate") return {"0deg", "90deg"};
+            if (prop == "scale_x" || prop == "scale_y") return {"1.0", "2.0"};
+            if (prop == "opacity") return {"0.2", "0.8"};
+            if (prop == "fill" || prop == "stroke.color") return {"#102030", "#f0e0d0"};
+            return {"10px", "50px"};
+        };
+
+        const auto pairs = ir::all_animatable_pairs();
+        REQUIRE(!pairs.empty());
+        for (const auto& [ntype, prop] : pairs) {
+            TempProject tmp("parity_" + std::string(ntype) + "_" + std::string(prop));
+            tmp.write_file("project.toon", "name: parity\nentries:\n  default: @art/main\n");
+            const auto [v0, v1] = kf_values(prop);
+            std::string scene_src = "kind: scene\nartboard:\n  width: 200px\n  height: 200px\nnodes:\n" +
+                                    make_node_yaml(ntype) +
+                                    "timeline:\n  duration: 1.0s\n  tracks:\n    - target: n." +
+                                    std::string(prop) +
+                                    "\n      keyframes[2]{time,value,ease}:\n        0.0s," + v0 +
+                                    ",linear\n        1.0s," + v1 + ",linear\n";
+            tmp.write_file("art/main.toon", scene_src);
+            auto loaded = loader::load_project(tmp.path);
+            INFO("pair: " << ntype << "." << prop << "\n" << loaded.diagnostics().format_all());
+            REQUIRE(loaded.ok());
+
+            eval::EvalOptions o0, o1;
+            o0.time_sec = 0.0;
+            o1.time_sec = 1.0;
+            auto r0 = eval::evaluate_project(loaded.value(), o0);
+            auto r1 = eval::evaluate_project(loaded.value(), o1);
+            INFO("pair: " << ntype << "." << prop << "\n" << r0.diagnostics().format_all()
+                          << r1.diagnostics().format_all());
+            REQUIRE(r0.ok());
+            REQUIRE(r1.ok());
+
+            const auto* n0 = r0.value().find_by_id("n");
+            const auto* n1 = r1.value().find_by_id("n");
+            REQUIRE(n0 != nullptr);
+            REQUIRE(n1 != nullptr);
+
+            bool changed = false;
+            if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
+                prop == "scale_y") {
+                const auto& m0 = n0->local_transform;
+                const auto& m1 = n1->local_transform;
+                changed = (m0.e11 != m1.e11 || m0.e12 != m1.e12 || m0.e13 != m1.e13 ||
+                           m0.e21 != m1.e21 || m0.e22 != m1.e22 || m0.e23 != m1.e23);
+            } else if (prop == "opacity") {
+                changed = (n0->opacity != n1->opacity);
+            } else if (prop == "width" || prop == "height" || prop == "r") {
+                changed = (n0->local_bounds.w != n1->local_bounds.w ||
+                           n0->local_bounds.h != n1->local_bounds.h);
+            } else if (prop == "rx" || prop == "ry") {
+                if (const auto* er0 = std::get_if<eval::EvaluatedRect>(&n0->payload)) {
+                    const auto* er1 = std::get_if<eval::EvaluatedRect>(&n1->payload);
+                    changed = (er0->rx != er1->rx || er0->ry != er1->ry);
+                } else if (const auto* ee0 = std::get_if<eval::EvaluatedEllipse>(&n0->payload)) {
+                    const auto* ee1 = std::get_if<eval::EvaluatedEllipse>(&n1->payload);
+                    changed = (ee0->rx != ee1->rx || ee0->ry != ee1->ry);
+                }
+            } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
+                auto extract_paint = [&](const eval::EvaluatedNode& nd)
+                    -> std::pair<std::optional<eval::EvaluatedColor>,
+                                 std::optional<eval::EvaluatedStroke>> {
+                    if (const auto* p = std::get_if<eval::EvaluatedRect>(&nd.payload)) return {p->fill, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedCircle>(&nd.payload)) return {p->fill, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedEllipse>(&nd.payload)) return {p->fill, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedLine>(&nd.payload)) return {std::nullopt, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedPolygon>(&nd.payload)) return {p->fill, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedPath>(&nd.payload)) return {p->fill, p->stroke};
+                    if (const auto* p = std::get_if<eval::EvaluatedText>(&nd.payload)) return {p->fill, p->stroke};
+                    return {std::nullopt, std::nullopt};
+                };
+                const auto [f0, s0] = extract_paint(*n0);
+                const auto [f1, s1] = extract_paint(*n1);
+                if (prop == "fill") changed = (f0 != f1);
+                else if (prop == "stroke.color") changed = (s0 && s1 && !(s0->color == s1->color));
+                else changed = (s0 && s1 && s0->width != s1->width);
+            }
+            CHECK_MESSAGE(changed, "animatable property had no effect: " << ntype << "." << prop);
+        }
+    }
 }
