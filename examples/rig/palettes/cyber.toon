@@ -1,0 +1,8 @@
+// Cyber neon palette for the articulated rig demo
+kind: palette
+colors[5]{id,value}:
+  bg,#0c1020
+  torso,#1f2946
+  limb,#384b78
+  primary,#00e5ff
+  accent,#ff3b8d

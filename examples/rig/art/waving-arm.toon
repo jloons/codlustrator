@@ -1,0 +1,72 @@
+// 3-segment articulated waving arm rigged with rigid `attach` anchors
+kind: scene
+artboard:
+  width: 320px
+  height: 320px
+  background: $palette.bg
+
+nodes:
+  - id: torso
+    type: rect
+    x: 90px
+    y: 130px
+    width: 72px
+    height: 140px
+    rx: 16px
+    fill: $palette.torso
+    anchors:
+      shoulder: [62px, 28px]
+
+  - id: upper_arm
+    type: rect
+    width: 84px
+    height: 24px
+    rx: 12px
+    fill: $palette.limb
+    attach:
+      self: origin
+      target: torso.shoulder
+    anchors:
+      elbow: [74px, 12px]
+
+  - id: forearm
+    type: rect
+    width: 76px
+    height: 20px
+    rx: 10px
+    fill: $palette.accent
+    attach:
+      self: origin
+      target: upper_arm.elbow
+    anchors:
+      wrist: [68px, 10px]
+
+  - id: hand
+    type: circle
+    r: 14px
+    fill: $palette.primary
+    attach:
+      self: center
+      target: forearm.wrist
+
+timeline:
+  duration: 2.0s
+  loop: true
+  tracks:
+    - target: upper_arm.rotate
+      keyframes[3]{time,value,ease}:
+        0.0s,-20deg,"cubic(0.42, 0, 0.58, 1)"
+        1.0s,-65deg,"cubic(0.42, 0, 0.58, 1)"
+        2.0s,-20deg,linear
+
+    - target: forearm.rotate
+      keyframes[3]{time,value,ease}:
+        0.0s,-15deg,ease-in-out
+        1.0s,-75deg,ease-in-out
+        2.0s,-15deg,linear
+
+    - target: hand.fill
+      keyframes[3]{time,value,ease}:
+        0.0s,$palette.primary,ease-in-out
+        1.0s,"lighten($palette.primary, 20%)",ease-in-out
+        2.0s,$palette.primary,linear

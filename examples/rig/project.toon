@@ -1,0 +1,15 @@
+// Animated articulated-rig reference project
+name: articulated-rig-demo
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  renders: renders
+
+defaults:
+  dpi: 96
+  palette: @palettes/cyber
+
+entries:
+  default: @art/waving-arm
