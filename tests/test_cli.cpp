@@ -226,3 +226,93 @@ TEST_CASE("CLI check reports file:line:col errors and exits 1 on invalid project
     CHECK(invoke_cli({"check", "--project", tmp.path.string()}, out, err) == 1);
     CHECK(err.find("E305") != std::string::npos);
 }
+
+TEST_CASE("CLI Stage 13: check --all, inspect --details --check-bounds, render --storyboard, and schema") {
+    TempDir tmp("stage13_cli");
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream f(tmp.path / "project.toon");
+        f << "name: s13\nentries:\n  default: @art/anim\n  extra: @art/extra\n";
+    }
+    {
+        std::ofstream f(tmp.path / "art" / "anim.toon");
+        f << R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+  background: #101020
+nodes:
+  - id: dot
+    type: circle
+    x: 10px
+    y: 10px
+    r: 10px
+    fill: #ff4488
+  - id: oob
+    type: rect
+    x: 90px
+    y: 90px
+    width: 30px
+    height: 30px
+    fill: #00ff00
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: dot.x
+      keyframes[2]{time,value,ease}:
+        0.0s,10px,linear
+        1.0s,60px,linear
+)";
+    }
+    {
+        std::ofstream f(tmp.path / "art" / "extra.toon");
+        f << "kind: scene\nartboard:\n  width: 60px\n  height: 60px\n";
+    }
+
+    std::string out, err;
+
+    // 1. check --all validates all entries cleanly
+    REQUIRE(invoke_cli({"check", "--all", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(out.find("2 scene(s)") != std::string::npos);
+
+    // 2. inspect --details --check-bounds emits W410 and valid TOON with fill/stroke
+    REQUIRE(invoke_cli({"inspect", "--details", "--check-bounds", "--project", tmp.path.string()},
+                       out, err) == 0);
+    CHECK(out.find("#ff4488") != std::string::npos);
+    CHECK(err.find("W410") != std::string::npos);
+    // Under --strict, --check-bounds promotes W410 -> E410 (exit 1)
+    CHECK(invoke_cli({"inspect", "--check-bounds", "--strict", "--project", tmp.path.string()},
+                     out, err) == 1);
+    CHECK(err.find("E410") != std::string::npos);
+
+    // 3. render --storyboard 2x2 writes a valid PNG
+    const std::filesystem::path sb_png = tmp.path / "sb.png";
+    REQUIRE(invoke_cli({"render", "--storyboard", "2x2", "-o", sb_png.string(), "--project",
+                        tmp.path.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(sb_png));
+    CHECK(out.find("4 storyboard frames, 2x2") != std::string::npos);
+    // Invalid storyboard grid / conflicts -> rc=2
+    CHECK(invoke_cli({"render", "--storyboard", "bad", "--project", tmp.path.string()}, out, err) ==
+          2);
+    CHECK(invoke_cli({"render", "--storyboard", "2x2", "--time", "0.5s", "--project",
+                      tmp.path.string()},
+                     out, err) == 2);
+
+    // 4. codlustrator schema [topic]
+    REQUIRE(invoke_cli({"schema"}, out, err) == 0);
+    CHECK(out.find("drop_shadow") != std::string::npos);
+    REQUIRE(invoke_cli({"schema", "text"}, out, err) == 0);
+    CHECK(out.find("start_offset") != std::string::npos);
+    REQUIRE(invoke_cli({"schema", "cli"}, out, err) == 0);
+    CHECK(out.find("--storyboard") != std::string::npos);
+    CHECK(invoke_cli({"schema", "nonexistent_topic"}, out, err) == 2);
+
+    // 5. check --all catches an unreferenced broken scene
+    {
+        std::ofstream f(tmp.path / "art" / "broken_unused.toon");
+        f << "kind: scene\nartboard:\n  width: 100px\n  height: 100px\nnodes:\n  - id: x\n    type: rect\n    width: 10px\n    height: 10px\n    style: @styles/does_not_exist\n";
+    }
+    CHECK(invoke_cli({"check", "--all", "--project", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E311") != std::string::npos);
+}

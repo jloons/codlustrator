@@ -1,9 +1,11 @@
 #include "cli/app.h"
 
+#include "cli/cli_registry.h"
 #include "common/version.h"
 #include "embedded_guides.h"
 #include "eval/evaluator.h"
 #include "inspect/inspector.h"
+#include "ir/schema_registry.h"
 #include "loader/project_loader.h"
 #include "pkg/package_manager.h"
 #include "render/renderer.h"
@@ -17,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -27,100 +30,38 @@ namespace fs = std::filesystem;
 namespace {
 
 void print_usage(std::ostream& out) {
-    out << "codlustrator " << version_string() << " — Vector Graphics as Code\n\n"
-        << "Usage:\n"
-        << "  codlustrator <command> [options]\n\n"
-        << "Commands:\n"
-        << "  init [dir]              Scaffold a starter project (with .gitignore & agent skill)\n"
-        << "  check [entry]           Validate project schemas, imports, params, and anchors\n"
-        << "  render [entry]          Compile entry scene(s) to PNG (default: renders/<entry>.png)\n"
-        << "  inspect [entry]         Print evaluated bounding boxes and anchors (TOON/JSON)\n"
-        << "  deps <sync|update>      Sync or update remote Git dependencies and lockfile\n"
-        << "  guide                   Print compact .toon language & AI workflow guide\n\n"
-        << "Common options:\n"
-        << "  -p, --project <dir>     Project root directory (default: .)\n"
-        << "  --param <key>=<value>   Override a scene/template parameter (repeatable)\n"
-        << "  --palette <ref>         Override active palette (e.g. @palettes/warm-paper)\n"
-        << "  --dpi <number>          Override DPI for physical units (mm/cm/in/pt)\n"
-        << "  --strict                Promote portability warnings (e.g. system fonts) to errors\n"
-        << "  --offline               Forbid network fetches; require cached remote dependencies\n"
-        << "  -v, --version           Print version and exit\n"
-        << "  -h, --help              Show help (use '<command> --help' for command details)\n";
+    out << format_global_help(version_string());
 }
 
 void print_subcommand_help(std::string_view cmd, std::ostream& out) {
-    if (cmd == "init") {
-        out << "Usage: codlustrator init [dir] [--force] [--no-agent]\n\n"
-            << "Scaffold a starter codlustrator project with project.toon, palettes/, art/,\n"
-            << ".gitignore (ignoring renders/), AGENTS.md, and .agents/skills/codlustrator/SKILL.md.\n\n"
-            << "Options:\n"
-            << "  --force       Overwrite existing project.toon if present\n"
-            << "  --no-agent    Skip generating AGENTS.md and .agents/skills/codlustrator/SKILL.md\n";
-        return;
+    if (find_command(cmd)) {
+        out << format_command_help(cmd);
+    } else {
+        print_usage(out);
     }
-    if (cmd == "check") {
-        out << "Usage: codlustrator check [entry] [options]\n\n"
-            << "Validate schemas, imports, parameters, fonts, and anchor constraints without\n"
-            << "rasterizing pixels. Uses 'entries.default' from project.toon if [entry] is omitted.\n\n"
-            << "Options:\n"
-            << "  -p, --project <dir>     Project root directory (default: .)\n"
-            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
-            << "  --palette <ref>         Override active palette\n"
-            << "  --dpi <number>          Override DPI\n"
-            << "  --strict                Treat portability warnings (W310) as errors\n";
-        return;
-    }
-    if (cmd == "render") {
-        out << "Usage: codlustrator render [entry] [options]\n\n"
-            << "Evaluate and render an entry scene to PNG.\n"
-            << "If -o/--out is omitted, writes to <project>/<paths.renders>/<entry>.png.\n"
-            << "If [entry] is omitted, renders 'entries.default' from project.toon.\n\n"
-            << "Options:\n"
-            << "  -o, --out <path>        Explicit output PNG or GIF path (optional)\n"
-            << "  --all                   Render all entries declared in project.toon into renders/\n"
-            << "  --time <sec|ms>         Render a single timestamp frame (e.g. 0.75s, 500ms)\n"
-            << "  --fps <number>          Export animated GIF or PNG sequence at given FPS\n"
-            << "  --frames-dir <dir>      Export PNG frame sequence (frame_0001.png, ...) into dir\n"
-            << "  --scale <factor>        Output pixel scale multiplier (default: 1.0)\n"
-            << "  -p, --project <dir>     Project root directory (default: .)\n"
-            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
-            << "  --palette <ref>         Override active palette\n"
-            << "  --dpi <number>          Override DPI\n"
-            << "  --strict                Treat portability warnings (W310) as errors\n";
-        return;
-    }
-    if (cmd == "inspect") {
-        out << "Usage: codlustrator inspect [entry] [options]\n\n"
-            << "Evaluate a scene and emit artboard metadata, world bounding boxes, and optional\n"
-            << "resolved named anchors cleanly to stdout.\n\n"
-            << "Options:\n"
-            << "  --format <toon|json>    Output format (default: toon)\n"
-            << "  --anchors               Include resolved named anchor coordinates\n"
-            << "  --time <sec|ms>         Inspect scene at an exact animation timestamp\n"
-            << "  -p, --project <dir>     Project root directory (default: .)\n"
-            << "  --param <key>=<value>   Override a parameter (repeatable)\n"
-            << "  --palette <ref>         Override active palette\n"
-            << "  --dpi <number>          Override DPI\n"
-            << "  --strict                Treat portability warnings (W310) as errors\n";
-        return;
-    }
-    if (cmd == "deps") {
-        out << "Usage:\n"
-            << "  codlustrator deps sync [-p/--project <dir>]\n"
-            << "  codlustrator deps update [alias] [-p/--project <dir>]\n\n"
-            << "Manage remote Git dependencies declared in project.toon and pinned in\n"
-            << "codlustrator.lock.\n\n"
-            << "Subcommands:\n"
-            << "  sync             Fetch missing dependencies into local cache and write lockfile\n"
-            << "  update [alias]   Re-resolve tag(s) to latest commit(s) and update lockfile\n";
-        return;
-    }
-    if (cmd == "guide") {
-        out << "Usage: codlustrator guide\n\n"
-            << "Print the canonical compact .toon language, CLI, and AI-agent workflow guide.\n";
-        return;
-    }
-    print_usage(out);
+}
+
+bool parse_storyboard_grid(std::string_view sv, uint32_t& out_cols, uint32_t& out_rows) {
+    const size_t x = sv.find_first_of("xX");
+    if (x == std::string_view::npos || x == 0 || x + 1 >= sv.size()) return false;
+    auto parse_u32 = [](std::string_view s, uint32_t& val) -> bool {
+        if (s.empty()) return false;
+        uint32_t v = 0;
+        for (char c : s) {
+            if (c < '0' || c > '9') return false;
+            v = v * 10u + static_cast<uint32_t>(c - '0');
+            if (v > 64u) return false;
+        }
+        if (v == 0u) return false;
+        val = v;
+        return true;
+    };
+    uint32_t c = 0, r = 0;
+    if (!parse_u32(sv.substr(0, x), c) || !parse_u32(sv.substr(x + 1), r)) return false;
+    if (c * r > 64u) return false;
+    out_cols = c;
+    out_rows = r;
+    return true;
 }
 
 bool parse_time_arg(std::string_view sv, double& out) {
@@ -246,6 +187,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "  palettes: palettes\n"
         "  styles: styles\n"
         "  fonts: fonts\n"
+        "  assets: assets\n"
         "  renders: renders\n\n"
         "defaults:\n"
         "  dpi: 96\n"
@@ -325,11 +267,16 @@ struct CommonArgs {
     fs::path output_path;
     fs::path frames_dir;
     bool render_all = false;
+    bool check_all = false;
+    bool check_bounds = false;
     bool has_time = false;
     std::optional<double> fps;
+    std::optional<std::pair<uint32_t, uint32_t>> storyboard;
     double render_scale = 1.0;
+    bool scale_explicit = false;
     inspect::InspectFormat inspect_format = inspect::InspectFormat::Toon;
     bool include_anchors = false;
+    bool include_details = false;
     bool show_help = false;
 };
 
@@ -399,6 +346,10 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             }
             out_args.eval_opts.time_sec = t;
             out_args.has_time = true;
+        } else if (cmd == "check" && opt == "--all") {
+            out_args.check_all = true;
+        } else if ((cmd == "check" || cmd == "inspect") && opt == "--check-bounds") {
+            out_args.check_bounds = true;
         } else if (cmd == "render" && (opt == "-o" || opt == "--out")) {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -416,6 +367,16 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
             out_args.frames_dir = fs::path(val);
+        } else if (cmd == "render" && opt == "--storyboard") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            uint32_t cols = 0, rows = 0;
+            if (!parse_storyboard_grid(val, cols, rows)) {
+                err << "error: invalid --storyboard value '" << val
+                    << "' (expected <cols>x<rows>, e.g. 4x2, max 64 cells)\n";
+                return 2;
+            }
+            out_args.storyboard = std::make_pair(cols, rows);
         } else if (cmd == "render" && opt == "--all") {
             out_args.render_all = true;
         } else if (cmd == "render" && opt == "--scale") {
@@ -427,6 +388,7 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
                 return 2;
             }
             out_args.render_scale = scale;
+            out_args.scale_explicit = true;
         } else if (cmd == "inspect" && opt == "--format") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -440,6 +402,8 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             }
         } else if (cmd == "inspect" && opt == "--anchors") {
             out_args.include_anchors = true;
+        } else if (cmd == "inspect" && opt == "--details") {
+            out_args.include_details = true;
         } else if (a.starts_with("-")) {
             err << "error: unknown option '" << a << "' for '" << cmd << "'\n";
             return 2;
@@ -451,6 +415,10 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
         }
     }
 
+    if (cmd == "check" && out_args.check_all && !out_args.entry.empty()) {
+        err << "error: '--all' cannot be combined with an explicit [entry]\n";
+        return 2;
+    }
     if (cmd == "render" && out_args.render_all) {
         if (!out_args.output_path.empty()) {
             err << "error: '--all' cannot be combined with -o / --out\n";
@@ -458,6 +426,14 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
         }
         if (!out_args.entry.empty()) {
             err << "error: '--all' cannot be combined with an explicit [entry]\n";
+            return 2;
+        }
+    }
+    if (cmd == "render" && out_args.storyboard.has_value()) {
+        if (out_args.render_all || out_args.has_time || out_args.fps.has_value() ||
+            !out_args.frames_dir.empty()) {
+            err << "error: '--storyboard' cannot be combined with '--all', '--time', '--fps', or "
+                   "'--frames-dir'\n";
             return 2;
         }
     }
@@ -525,6 +501,27 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     if (cmd == "render") {
         const fs::path renders_dir = parsed.project_dir / project.manifest.paths.renders;
 
+        // Animation storyboard contact-sheet PNG (--storyboard WxH)
+        if (parsed.storyboard.has_value()) {
+            const fs::path dest =
+                parsed.output_path.empty()
+                    ? (renders_dir /
+                       (derive_output_stem(project.manifest, parsed.entry) + "_storyboard.png"))
+                    : parsed.output_path;
+            render::StoryboardOptions sb_opts;
+            sb_opts.cols = parsed.storyboard->first;
+            sb_opts.rows = parsed.storyboard->second;
+            sb_opts.scale = parsed.render_scale;
+            sb_opts.scale_explicit = parsed.scale_explicit;
+            auto res = render::render_animation_storyboard(session, project, parsed.eval_opts, dest,
+                                                           sb_opts);
+            emit_diagnostics(res.diagnostics(), err);
+            if (!res.ok()) return 1;
+            out << "rendered " << dest.string() << " (" << res.value() << " storyboard frames, "
+                << sb_opts.cols << "x" << sb_opts.rows << ")\n";
+            return 0;
+        }
+
         // PNG frame sequence export (--frames-dir)
         if (!parsed.frames_dir.empty()) {
             render::AnimationExportOptions aopts;
@@ -581,6 +578,52 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         return render_single_entry(project, session, parsed, parsed.entry, dest, out, err);
     }
 
+    if (cmd == "check" && parsed.check_all) {
+        std::vector<std::string> targets;
+        std::unordered_set<std::string> covered_graphics;
+
+        for (const auto& entry : project.manifest.entries) {
+            targets.push_back(entry.key);
+            if (entry.value.starts_with("@art/")) {
+                covered_graphics.insert(entry.value.substr(5));
+            } else {
+                covered_graphics.insert(entry.value);
+            }
+        }
+        for (const auto& g : project.graphics) {
+            if (g.kind == ir::GraphicKind::Scene &&
+                covered_graphics.count(g.canonical_id) == 0) {
+                targets.push_back(g.canonical_id);
+            }
+        }
+
+        bool any_error = false;
+        size_t checked_scenes = 0;
+        for (const auto& target : targets) {
+            eval::EvalOptions eopts = parsed.eval_opts;
+            eopts.entry = target;
+            eopts.text_measurer = &session.text_measurer();
+            eopts.image_prober = &session.image_prober();
+            auto ev = eval::evaluate_project(project, eopts);
+            emit_diagnostics(ev.diagnostics(), err);
+            if (!ev.ok()) {
+                any_error = true;
+                continue;
+            }
+            ++checked_scenes;
+            if (parsed.check_bounds) {
+                Diagnostics bdiags;
+                inspect::check_scene_bounds(ev.value(), bdiags, parsed.eval_opts.strict);
+                emit_diagnostics(bdiags, err);
+                if (bdiags.has_errors()) any_error = true;
+            }
+        }
+        if (any_error) return 1;
+        out << "ok: " << project.manifest.name << " (" << checked_scenes << " scene(s), "
+            << project.graphics.size() << " graphic(s) checked)\n";
+        return 0;
+    }
+
     eval::EvalOptions eval_opts = parsed.eval_opts;
     eval_opts.text_measurer = &session.text_measurer();
     eval_opts.image_prober = &session.image_prober();
@@ -594,6 +637,12 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     const auto& scene = evaluated.value();
 
     if (cmd == "check") {
+        if (parsed.check_bounds) {
+            Diagnostics bdiags;
+            inspect::check_scene_bounds(scene, bdiags, parsed.eval_opts.strict);
+            emit_diagnostics(bdiags, err);
+            if (bdiags.has_errors()) return 1;
+        }
         const long w = std::lround(scene.artboard_w);
         const long h = std::lround(scene.artboard_h);
         out << "ok: " << project.manifest.name << " (" << w << "x" << h << "px @ " << scene.dpi
@@ -605,7 +654,14 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         inspect::InspectOptions iopts;
         iopts.format = parsed.inspect_format;
         iopts.include_anchors = parsed.include_anchors;
+        iopts.include_details = parsed.include_details;
         out << inspect::inspect_scene(scene, iopts);
+        if (parsed.check_bounds) {
+            Diagnostics bdiags;
+            inspect::check_scene_bounds(scene, bdiags, parsed.eval_opts.strict);
+            emit_diagnostics(bdiags, err);
+            if (bdiags.has_errors()) return 1;
+        }
         return 0;
     }
 
@@ -738,6 +794,49 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
         }
         out << embedded::cli_guide();
         return 0;
+    }
+
+    if (subcmd == "schema") {
+        std::string_view topic;
+        for (const auto a : rest) {
+            if (a == "-h" || a == "--help") {
+                print_subcommand_help("schema", out);
+                return 0;
+            }
+            if (a.starts_with("-")) {
+                err << "error: unknown option '" << a << "' for 'schema'\n";
+                return 2;
+            }
+            if (topic.empty()) {
+                topic = a;
+            } else {
+                err << "error: unexpected argument '" << a << "' for 'schema'\n";
+                return 2;
+            }
+        }
+        if (topic.empty()) {
+            out << ir::format_schema_overview();
+            return 0;
+        }
+        if (topic == "cli") {
+            out << format_cli_schema();
+            return 0;
+        }
+        if (topic == "markdown-schema") {
+            out << ir::format_schema_markdown_reference();
+            return 0;
+        }
+        if (topic == "markdown-cli") {
+            out << format_cli_markdown_reference();
+            return 0;
+        }
+        if (auto formatted = ir::format_schema_topic(topic)) {
+            out << *formatted;
+            return 0;
+        }
+        err << "error: unknown schema topic '" << topic
+            << "' (run 'codlustrator schema' to list valid topics)\n";
+        return 2;
     }
 
     if (subcmd == "check" || subcmd == "render" || subcmd == "inspect") {
