@@ -21,7 +21,8 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
 - **Comments:** `//` starts a line comment at line start (after indentation) or preceded by whitespace outside double quotes. Never conflicts with `#RRGGBB` hex colors or `https://...` URLs.
 - **Indentation:** Spaces only (tabs rejected with `E101`).
 - **Tabular arrays:** `colors[5]{id,value}:` followed by `5` comma-separated rows (strict row & column count validation).
-- **Inline arrays & sequence lists:** `[92%, 14%]` for coordinates/offsets and `- id: ...` for heterogeneous node lists.
+- **Inline arrays & inline objects:** `[92%, 14%]` for coordinates/offsets, `{ color: $palette.accent, width: 2px }` for inline objects, and `- id: ...` for heterogeneous node lists.
+- **Strict schema validation:** Unknown keys on any `.toon` object are rejected with `E220` (with contextual suggestions), and unknown `style:` references (`E311`), unknown `with:` parameters (`E406`), and invalid `timeline.tracks` targets (`E218`) fail `check` immediately.
 
 ---
 
@@ -35,7 +36,7 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
   - `r`, `stroke.width` -> `%` of normalized diagonal `sqrt(w^2 + h^2) / sqrt(2)`.
   - Inside `anchors:` -> `%` of the element's own local bounding box.
   - **Exceptions:** Root `artboard` dimensions cannot use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), and `${...}` string interpolation.
+- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), and `${...}` string interpolation.
 
 ---
 

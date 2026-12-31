@@ -106,8 +106,9 @@ entries:
 - **Spaces only:** never use tabs (`E101`).
 - **Comments:** `//` at line start (after indentation) or preceded by a space outside double quotes. Never conflicts with `#RRGGBB` hex colors or `https://...` URLs.
 - **Tabular arrays:** `colors[3]{id,value}:` followed by exactly `3` comma-separated rows (quote cells containing commas).
-- **Inline arrays:** `[50%, 100%]`, `[0px, -12mm]`.
+- **Inline arrays & objects:** `[50%, 100%]`, `[0px, -12mm]`, `{ color: $palette.accent, width: 2px }`, `{ socket_name: [50%, 50%] }`.
 - **Sequence lists:** `- id: card` followed by aligned sibling fields.
+- **Strict validation:** Unknown property keys in any `.toon` file fail `check` with `E220` (with suggestions). Unknown `style:` refs (`E311`), unknown `with:` params (`E406`), and invalid `timeline.tracks` targets (`E218`) also fail `check`.
 
 ## Coordinates, Units & Pure Expressions
 
@@ -115,7 +116,7 @@ entries:
 - **Physical units (converted via `dpi`):** `mm`, `cm`, `in`, `pt`.
 - **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal; `anchors:` -> element's own bounding box.
   - **Rule:** Root `artboard` `width`/`height` CANNOT use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Expressions:** `+`, `-`, `*`, `/`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), string interpolation `"${title}"`.
+- **Expressions:** `+`, `-`, `*`, `/`, `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), string interpolation `"${title}"`.
 
 ## Primitives & Dual `path`
 
