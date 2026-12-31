@@ -2,6 +2,7 @@
 
 #include "common/result.h"
 #include "eval/evaluated_scene.h"
+#include "eval/image_prober.h"
 #include "eval/text_measurer.h"
 #include "ir/project.h"
 
@@ -23,6 +24,7 @@ struct EvalOptions {
     bool offline = false;
     std::optional<std::filesystem::path> cache_dir_override;
     const ITextMeasurer* text_measurer = nullptr;
+    const IImageProber* image_prober = nullptr;
 };
 
 Result<EvaluatedScene> evaluate_project(const ir::ProjectIR& root_project,

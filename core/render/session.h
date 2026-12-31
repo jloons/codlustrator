@@ -1,5 +1,6 @@
 #pragma once
 
+#include "eval/image_prober.h"
 #include "eval/text_measurer.h"
 
 #include <cstdint>
@@ -27,8 +28,9 @@ public:
 
     bool is_ready() const noexcept;
 
-    // Pure C++20 interface backed by ThorVG glyph metrics (zero <thorvg.h> exposure).
+    // Pure C++20 interfaces backed by ThorVG metrics/probing (zero <thorvg.h> exposure).
     const eval::ITextMeasurer& text_measurer() const noexcept;
+    const eval::IImageProber& image_prober() const noexcept;
 
     // Loads a TTF/OTF font into ThorVG memory cache keyed by canonical path (non-locking).
     bool ensure_font_loaded(const std::filesystem::path& font_path, std::string& out_key) const;

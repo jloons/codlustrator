@@ -501,3 +501,75 @@ nodes:
     CHECK(fg->points[0].x == doctest::Approx(10.0));
     CHECK(fg->points[1].y == doctest::Approx(80.0));
 }
+
+TEST_CASE("Evaluator probes image dimensions, preserves single-axis aspect ratio, and guards E315/E321") {
+    TempProject tmp("eval_images");
+    tmp.write_file("project.toon", R"(name: ei
+paths:
+  assets: assets
+entries:
+  default: @art/main
+)");
+    // Valid 200x100 SVG asset (2:1 aspect ratio)
+    tmp.write_file("assets/banner.svg",
+                   R"(<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#ff0000"/></svg>)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: natural_img
+    type: image
+    src: @assets/banner.svg
+  - id: width_only
+    type: image
+    src: @assets/banner.svg
+    width: 100px
+  - id: height_only
+    type: image
+    src: @assets/banner.svg
+    height: 40px
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto& n0 = std::get<eval::EvaluatedImage>(res.value().find_by_id("natural_img")->payload);
+    CHECK(n0.width == doctest::Approx(200.0));
+    CHECK(n0.height == doctest::Approx(100.0));
+
+    const auto& n1 = std::get<eval::EvaluatedImage>(res.value().find_by_id("width_only")->payload);
+    CHECK(n1.width == doctest::Approx(100.0));
+    CHECK(n1.height == doctest::Approx(50.0));
+
+    const auto& n2 = std::get<eval::EvaluatedImage>(res.value().find_by_id("height_only")->payload);
+    CHECK(n2.width == doctest::Approx(80.0));
+    CHECK(n2.height == doctest::Approx(40.0));
+
+    // Missing file -> E315; escaping path -> E321
+    TempProject bad("eval_img_bad");
+    bad.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: missing
+    type: image
+    src: @assets/missing.png
+  - id: escape
+    type: image
+    src: ../../etc/passwd
+)");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_eval = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_eval.ok());
+    const std::string err_str = bad_eval.diagnostics().format_all();
+    CHECK(err_str.find("E315") != std::string::npos);
+    CHECK(err_str.find("E321") != std::string::npos);
+}

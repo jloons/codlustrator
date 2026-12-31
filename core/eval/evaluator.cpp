@@ -253,11 +253,18 @@ void propagate_world_transforms(EvaluatedNode& node, const Matrix3x3& parent_wor
             propagate_world_transforms(child, node.world_transform);
         }
     }
+    if (node.clip_node) {
+        propagate_world_transforms(*node.clip_node, node.world_transform);
+    }
+    if (node.mask && node.mask->node) {
+        propagate_world_transforms(*node.mask->node, node.world_transform);
+    }
 }
 
 struct ScopeFrame {
     const ir::ProjectIR* project = nullptr;
     std::string graphic_id;
+    fs::path source_dir;
     double ref_w = 0.0;
     double ref_h = 0.0;
     const ir::PaletteIR* active_palette = nullptr;
@@ -282,7 +289,8 @@ public:
     SceneEvaluator(const ir::ProjectIR& root_project, const EvalOptions& options)
         : root_project_(root_project),
           options_(options),
-          measurer_(options.text_measurer ? options.text_measurer : &fallback_measurer_) {}
+          measurer_(options.text_measurer ? options.text_measurer : &fallback_measurer_),
+          prober_(options.image_prober ? options.image_prober : &default_prober_) {}
 
     Result<EvaluatedScene> run() {
         // 1. Register root project, load codlustrator.lock, and load local/remote dependencies.
@@ -356,6 +364,7 @@ public:
         ScopeFrame root_scope;
         root_scope.project = target_proj;
         root_scope.graphic_id = target_g->canonical_id;
+        root_scope.source_dir = fs::path(target_g->source_file).parent_path();
         root_scope.active_palette = default_palette_;
 
         const ir::GraphicIR* render_graphic = target_g;
@@ -380,6 +389,7 @@ public:
 
             root_scope.project = render_project;
             root_scope.graphic_id = render_graphic->canonical_id;
+            root_scope.source_dir = fs::path(render_graphic->source_file).parent_path();
 
             // Bind template params from `with:` (evaluated in caller scene_scope) + CLI overrides + defaults.
             bind_graphic_params(*render_graphic, target_g->with, cli_params, scene_scope,
@@ -474,6 +484,8 @@ public:
             }
             if (auto gprop = ir::parse_gradient_track_prop(tr->property_name)) {
                 validate_gradient_track(*target_node, *tr, *gprop);
+            } else if (auto eprop = ir::parse_effect_track_prop(tr->property_name)) {
+                validate_effect_track(*target_node, *tr, *eprop);
             }
         }
 
@@ -1128,6 +1140,101 @@ private:
         return out;
     }
 
+    bool resolve_and_probe_image(const ScopeFrame& scope, std::string_view src_text,
+                                 const SourceSpan& span, fs::path& out_path, ImageSize& out_size) {
+        if (src_text.empty()) {
+            diags_.add_error("E315", "image 'src' cannot be empty", span);
+            return false;
+        }
+        if (src_text.starts_with("@")) {
+            auto parsed = pkg::parse_at_ref(src_text, dep_aliases(*scope.project), span);
+            if (!parsed.ok()) {
+                diags_.append(parsed.take_diagnostics());
+                return false;
+            }
+            if (parsed.value().kind != pkg::RefKind::Asset) {
+                diags_.add_error("E315",
+                                 "image reference '" + std::string(src_text) +
+                                     "' must use '@assets/...' or '@<dep>/assets/...'",
+                                 span);
+                return false;
+            }
+            const ir::ProjectIR* target_proj =
+                parsed.value().package_alias.empty()
+                    ? scope.project
+                    : find_project(parsed.value().package_alias);
+            if (!target_proj) {
+                diags_.add_error("E320", "unknown package '" + parsed.value().package_alias + "'",
+                                 span);
+                return false;
+            }
+            auto resolved = pkg::resolve_contained_path(
+                target_proj->root_dir / target_proj->manifest.paths.assets,
+                parsed.value().resource_id, target_proj->root_dir, span);
+            if (!resolved.ok()) {
+                diags_.append(resolved.take_diagnostics());
+                return false;
+            }
+            out_path = resolved.take_value();
+        } else if (src_text.starts_with("./") || src_text.starts_with("../")) {
+            const fs::path base =
+                scope.source_dir.empty() ? scope.project->root_dir : scope.source_dir;
+            auto resolved = pkg::resolve_contained_path(base, src_text, scope.project->root_dir,
+                                                        span);
+            if (!resolved.ok()) {
+                diags_.append(resolved.take_diagnostics());
+                return false;
+            }
+            out_path = resolved.take_value();
+        } else {
+            auto resolved = pkg::resolve_contained_path(scope.project->root_dir, src_text,
+                                                        scope.project->root_dir, span);
+            if (!resolved.ok()) {
+                diags_.append(resolved.take_diagnostics());
+                return false;
+            }
+            out_path = resolved.take_value();
+        }
+
+        std::error_code ec;
+        if (!fs::exists(out_path, ec) || !fs::is_regular_file(out_path, ec)) {
+            diags_.add_error("E315", "image file not found: '" + out_path.string() + "'", span);
+            return false;
+        }
+
+        std::string ext = out_path.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".svg") {
+            diags_.add_error("E315",
+                             "unsupported image format '" + ext +
+                                 "' (expected .png, .jpg, .jpeg, or .svg)",
+                             span);
+            return false;
+        }
+
+        auto probed = prober_->probe(out_path);
+        if (!probed.has_value() || probed->width <= 0.0 || probed->height <= 0.0) {
+            diags_.add_error("E315",
+                             "failed to read intrinsic dimensions of image '" + out_path.string() +
+                                 "'",
+                             span);
+            return false;
+        }
+        out_size = *probed;
+        return true;
+    }
+
+    double eval_align_ratio(const std::optional<ir::LengthProp>& prop, const ScopeFrame& scope,
+                            expr::Axis axis, double default_val) {
+        if (!prop.has_value()) return default_val;
+        ScopeFrame unit_scope = scope;
+        unit_scope.ref_w = 1.0;
+        unit_scope.ref_h = 1.0;
+        auto ctx = make_expr_ctx(unit_scope, axis, true);
+        return std::clamp(eval_length_prop(*prop, ctx).value_or(default_val), 0.0, 1.0);
+    }
+
     std::optional<EvaluatedPaint> eval_paint(const ir::PaintIR& paint,
                                              const WorldBounds& local_bounds,
                                              const ScopeFrame& scope, std::string_view node_id,
@@ -1384,7 +1491,237 @@ private:
             return EvaluatedPaint{std::move(out)};
         }
 
+        if (const auto* img = std::get_if<ir::ImageFillIR>(&paint.value)) {
+            EvaluatedImageFill out;
+            out.fit = img->fit;
+            out.filter = img->filter;
+            const std::string src_str = eval_string_prop(img->src, hctx);
+            ImageSize nat{};
+            if (resolve_and_probe_image(scope, src_str, img->span, out.src_path, nat)) {
+                out.natural_w = nat.width;
+                out.natural_h = nat.height;
+            }
+            out.align_x = eval_align_ratio(img->align_x, scope, expr::Axis::Horizontal, 0.5);
+            out.align_y = eval_align_ratio(img->align_y, scope, expr::Axis::Vertical, 0.5);
+
+            if (const auto* tr = track_for("offset_x")) {
+                out.offset_x = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else if (img->offset_x) {
+                out.offset_x = eval_length_prop(*img->offset_x, hctx).value_or(0.0);
+            }
+            if (const auto* tr = track_for("offset_y")) {
+                out.offset_y = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+            } else if (img->offset_y) {
+                out.offset_y = eval_length_prop(*img->offset_y, vctx).value_or(0.0);
+            }
+            if (const auto* tr = track_for("scale")) {
+                out.scale = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+            } else if (img->scale) {
+                out.scale = eval_number_prop(*img->scale, hctx).value_or(1.0);
+            }
+            if (const auto* tr = track_for("rotate")) {
+                out.rotate_deg = eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else if (img->rotate) {
+                out.rotate_deg = eval_angle_prop(*img->rotate, hctx).value_or(0.0);
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
         return std::nullopt;
+    }
+
+    std::vector<EvaluatedEffect> eval_effects(const std::vector<ir::EffectIR>& ir_effects,
+                                              const ScopeFrame& scope, std::string_view node_id) {
+        std::vector<EvaluatedEffect> out;
+        out.reserve(ir_effects.size());
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
+        auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
+
+        for (size_t i = 0; i < ir_effects.size(); ++i) {
+            const std::string prefix = "effects[" + std::to_string(i) + "].";
+            auto tr_for = [&](std::string_view member) -> const ir::TrackIR* {
+                return find_track(scope, node_id, prefix + std::string(member));
+            };
+
+            auto eval_shadow_offset = [&](const auto& s_ir, double def_oy, double& out_ox,
+                                          double& out_oy) {
+                const auto* tr_ox = tr_for("offset_x");
+                const auto* tr_oy = tr_for("offset_y");
+                const auto* tr_ang = tr_for("angle");
+                const auto* tr_dist = tr_for("distance");
+                if (s_ir.angle || s_ir.distance || tr_ang || tr_dist) {
+                    const double ang_deg =
+                        tr_ang ? eval_track_angle(*tr_ang, scope.sampled_time_sec, hctx).value_or(90.0)
+                               : (s_ir.angle ? eval_angle_prop(*s_ir.angle, hctx).value_or(90.0)
+                                             : 90.0);
+                    const double dist =
+                        tr_dist ? eval_track_length(*tr_dist, scope.sampled_time_sec, dctx).value_or(def_oy)
+                                : (s_ir.distance
+                                       ? eval_length_prop(*s_ir.distance, dctx).value_or(def_oy)
+                                       : def_oy);
+                    const double rad = ang_deg * std::numbers::pi / 180.0;
+                    out_ox = dist * std::cos(rad);
+                    out_oy = dist * std::sin(rad);
+                } else {
+                    out_ox = tr_ox ? eval_track_length(*tr_ox, scope.sampled_time_sec, hctx).value_or(0.0)
+                                   : (s_ir.offset_x ? eval_length_prop(*s_ir.offset_x, hctx).value_or(0.0)
+                                                    : 0.0);
+                    out_oy = tr_oy ? eval_track_length(*tr_oy, scope.sampled_time_sec, vctx).value_or(def_oy)
+                                   : (s_ir.offset_y ? eval_length_prop(*s_ir.offset_y, vctx).value_or(def_oy)
+                                                    : def_oy);
+                }
+            };
+
+            if (const auto* ds = std::get_if<ir::DropShadowEffectIR>(&ir_effects[i].value)) {
+                EvaluatedDropShadow e;
+                if (const auto* tr = tr_for("color")) {
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
+                } else if (ds->color) {
+                    if (auto c = eval_color_prop(*ds->color, hctx)) e.color = *c;
+                }
+                if (const auto* tr = tr_for("opacity")) {
+                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.5);
+                } else if (ds->opacity) {
+                    e.opacity = eval_number_prop(*ds->opacity, hctx).value_or(0.5);
+                }
+                eval_shadow_offset(*ds, 8.0, e.offset_x, e.offset_y);
+                if (const auto* tr = tr_for("blur")) {
+                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(12.0));
+                } else if (ds->blur) {
+                    e.blur = std::max(0.0, eval_length_prop(*ds->blur, dctx).value_or(12.0));
+                }
+                if (ds->quality) {
+                    e.quality = std::clamp(
+                        static_cast<int>(std::lround(eval_number_prop(*ds->quality, hctx).value_or(50.0))),
+                        0, 100);
+                }
+                out.push_back(EvaluatedEffect{e});
+            } else if (const auto* is = std::get_if<ir::InnerShadowEffectIR>(&ir_effects[i].value)) {
+                EvaluatedInnerShadow e;
+                if (const auto* tr = tr_for("color")) {
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
+                } else if (is->color) {
+                    if (auto c = eval_color_prop(*is->color, hctx)) e.color = *c;
+                }
+                if (const auto* tr = tr_for("opacity")) {
+                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.5);
+                } else if (is->opacity) {
+                    e.opacity = eval_number_prop(*is->opacity, hctx).value_or(0.5);
+                }
+                eval_shadow_offset(*is, 4.0, e.offset_x, e.offset_y);
+                if (const auto* tr = tr_for("blur")) {
+                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(10.0));
+                } else if (is->blur) {
+                    e.blur = std::max(0.0, eval_length_prop(*is->blur, dctx).value_or(10.0));
+                }
+                if (is->quality) {
+                    e.quality = std::clamp(
+                        static_cast<int>(std::lround(eval_number_prop(*is->quality, hctx).value_or(50.0))),
+                        0, 100);
+                }
+                out.push_back(EvaluatedEffect{e});
+            } else if (const auto* og = std::get_if<ir::OuterGlowEffectIR>(&ir_effects[i].value)) {
+                EvaluatedOuterGlow e;
+                e.self_color = og->self_color;
+                if (const auto* tr = tr_for("color")) {
+                    e.self_color = false;
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
+                } else if (!og->self_color && og->color) {
+                    if (auto c = eval_color_prop(*og->color, hctx)) e.color = *c;
+                }
+                if (const auto* tr = tr_for("opacity")) {
+                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.8);
+                } else if (og->opacity) {
+                    e.opacity = eval_number_prop(*og->opacity, hctx).value_or(0.8);
+                }
+                if (const auto* tr = tr_for("blur")) {
+                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(16.0));
+                } else if (og->blur) {
+                    e.blur = std::max(0.0, eval_length_prop(*og->blur, dctx).value_or(16.0));
+                }
+                if (og->quality) {
+                    e.quality = std::clamp(
+                        static_cast<int>(std::lround(eval_number_prop(*og->quality, hctx).value_or(50.0))),
+                        0, 100);
+                }
+                out.push_back(EvaluatedEffect{e});
+            } else if (const auto* ig = std::get_if<ir::InnerGlowEffectIR>(&ir_effects[i].value)) {
+                EvaluatedInnerGlow e;
+                if (const auto* tr = tr_for("color")) {
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
+                } else if (ig->color) {
+                    if (auto c = eval_color_prop(*ig->color, hctx)) e.color = *c;
+                }
+                if (const auto* tr = tr_for("opacity")) {
+                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.6);
+                } else if (ig->opacity) {
+                    e.opacity = eval_number_prop(*ig->opacity, hctx).value_or(0.6);
+                }
+                if (const auto* tr = tr_for("blur")) {
+                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(14.0));
+                } else if (ig->blur) {
+                    e.blur = std::max(0.0, eval_length_prop(*ig->blur, dctx).value_or(14.0));
+                }
+                if (ig->quality) {
+                    e.quality = std::clamp(
+                        static_cast<int>(std::lround(eval_number_prop(*ig->quality, hctx).value_or(50.0))),
+                        0, 100);
+                }
+                out.push_back(EvaluatedEffect{e});
+            } else if (const auto* bl = std::get_if<ir::BlurEffectIR>(&ir_effects[i].value)) {
+                EvaluatedBlur e;
+                e.direction = bl->direction;
+                if (const auto* tr = tr_for("sigma")) {
+                    e.sigma = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0));
+                } else if (const auto* trb = tr_for("blur")) {
+                    e.sigma = std::max(0.0, eval_track_length(*trb, scope.sampled_time_sec, dctx).value_or(0.0));
+                } else {
+                    e.sigma = std::max(0.0, eval_length_prop(bl->sigma, dctx).value_or(0.0));
+                }
+                if (bl->quality) {
+                    e.quality = std::clamp(
+                        static_cast<int>(std::lround(eval_number_prop(*bl->quality, hctx).value_or(50.0))),
+                        0, 100);
+                }
+                out.push_back(EvaluatedEffect{e});
+            }
+        }
+        return out;
+    }
+
+    void validate_effect_track(const EvaluatedNode& node, const ir::TrackIR& track,
+                               const ir::ParsedEffectTrackProp& eprop) {
+        if (eprop.index >= node.effects.size()) {
+            diags_.add_error("E218",
+                             "effect index " + std::to_string(eprop.index) +
+                                 " out of range on node '" + node.id + "'",
+                             track.span);
+            return;
+        }
+        const auto& eff = node.effects[eprop.index].value;
+        const auto f = eprop.field;
+        bool valid = false;
+        if (std::holds_alternative<EvaluatedDropShadow>(eff) ||
+            std::holds_alternative<EvaluatedInnerShadow>(eff)) {
+            valid = (f == ir::EffectTrackField::Blur || f == ir::EffectTrackField::Opacity ||
+                     f == ir::EffectTrackField::Color || f == ir::EffectTrackField::OffsetX ||
+                     f == ir::EffectTrackField::OffsetY || f == ir::EffectTrackField::Distance ||
+                     f == ir::EffectTrackField::Angle);
+        } else if (std::holds_alternative<EvaluatedOuterGlow>(eff) ||
+                   std::holds_alternative<EvaluatedInnerGlow>(eff)) {
+            valid = (f == ir::EffectTrackField::Blur || f == ir::EffectTrackField::Opacity ||
+                     f == ir::EffectTrackField::Color);
+        } else if (std::holds_alternative<EvaluatedBlur>(eff)) {
+            valid = (f == ir::EffectTrackField::Sigma || f == ir::EffectTrackField::Blur);
+        }
+        if (!valid) {
+            diags_.add_error("E218",
+                             "effect property '" + track.property_name +
+                                 "' is not valid for effect[" + std::to_string(eprop.index) +
+                                 "] on node '" + node.id + "'",
+                             track.span);
+        }
     }
 
     void validate_gradient_track(const EvaluatedNode& node, const ir::TrackIR& track,
@@ -1489,6 +1826,14 @@ private:
                                      " out of range on node '" + node.id + "'",
                                  track.span);
             }
+        } else if (std::holds_alternative<EvaluatedImageFill>(paint->value)) {
+            if (f != ir::GradientTrackField::OffsetX && f != ir::GradientTrackField::OffsetY &&
+                f != ir::GradientTrackField::Scale && f != ir::GradientTrackField::Rotate) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for image fill on node '" + node.id + "'",
+                                 track.span);
+            }
         }
     }
 
@@ -1521,7 +1866,8 @@ private:
             (base_style && base_style->stroke) ? &(*base_style->stroke) : nullptr;
         const auto* tr_color = find_track(scope, node_id, "stroke.color");
         const auto* tr_width = find_track(scope, node_id, "stroke.width");
-        if (!node_stroke && !style_stroke && !tr_color && !tr_width) {
+        const auto* tr_doff = find_track(scope, node_id, "stroke.dash_offset");
+        if (!node_stroke && !style_stroke && !tr_color && !tr_width && !tr_doff) {
             return std::nullopt;
         }
 
@@ -1558,6 +1904,24 @@ private:
 
         if (node_stroke && !node_stroke->join.empty()) out.join = node_stroke->join;
         else if (style_stroke && !style_stroke->join.empty()) out.join = style_stroke->join;
+
+        const auto* dash_src =
+            (node_stroke && !node_stroke->dash.empty())
+                ? &node_stroke->dash
+                : ((style_stroke && !style_stroke->dash.empty()) ? &style_stroke->dash : nullptr);
+        if (dash_src) {
+            out.dash.reserve(dash_src->size());
+            for (const auto& d : *dash_src) {
+                out.dash.push_back(std::max(0.0, eval_length_prop(d, dctx).value_or(0.0)));
+            }
+        }
+        if (tr_doff) {
+            out.dash_offset = eval_track_length(*tr_doff, scope.sampled_time_sec, dctx).value_or(0.0);
+        } else if (node_stroke && node_stroke->dash_offset) {
+            out.dash_offset = eval_length_prop(*node_stroke->dash_offset, dctx).value_or(0.0);
+        } else if (style_stroke && style_stroke->dash_offset) {
+            out.dash_offset = eval_length_prop(*style_stroke->dash_offset, dctx).value_or(0.0);
+        }
 
         return out;
     }
@@ -1706,6 +2070,37 @@ private:
                     } else {
                         pn.node.visible = res.value().as_bool();
                     }
+                }
+            }
+
+            if (ir_node.blend.has_value()) {
+                pn.node.blend = *ir_node.blend;
+            } else if (base_style && base_style->blend.has_value()) {
+                pn.node.blend = *base_style->blend;
+            }
+            if (!ir_node.effects.empty()) {
+                pn.node.effects = eval_effects(ir_node.effects, scope, ir_node.id);
+            } else if (base_style && !base_style->effects.empty()) {
+                pn.node.effects = eval_effects(base_style->effects, scope, ir_node.id);
+            }
+            if (ir_node.clip_path.has_value()) {
+                pn.node.clip_path_cmds = parse_svg_path_d(*ir_node.clip_path);
+            }
+            if (ir_node.clip_node) {
+                std::vector<ir::NodeIR> single{*ir_node.clip_node};
+                auto ev = evaluate_node_list(single, scope, depth + 1, false);
+                if (!ev.empty()) {
+                    pn.node.clip_node = std::make_shared<EvaluatedNode>(std::move(ev.front()));
+                }
+            }
+            if (ir_node.mask.has_value() && ir_node.mask->node) {
+                std::vector<ir::NodeIR> single{*ir_node.mask->node};
+                auto ev = evaluate_node_list(single, scope, depth + 1, false);
+                if (!ev.empty()) {
+                    EvaluatedMask em;
+                    em.method = ir_node.mask->method;
+                    em.node = std::make_shared<EvaluatedNode>(std::move(ev.front()));
+                    pn.node.mask = std::move(em);
                 }
             }
 
@@ -1858,18 +2253,36 @@ private:
             } else if (const auto* img = std::get_if<ir::ImageIR>(&ir_node.payload)) {
                 pn.node.type_name = "image";
                 EvaluatedImage ei;
+                ei.fit = img->fit;
+                ei.filter = img->filter;
                 const std::string src = eval_string_prop(img->src, hctx);
-                ei.src_path = scope.project->root_dir / fs::path(src);
-                if (const auto* tr = find_track(scope, ir_node.id, "width")) {
-                    ei.width = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
-                } else if (img->width) {
-                    ei.width = eval_length_prop(*img->width, hctx).value_or(0.0);
+                ImageSize nat{};
+                if (resolve_and_probe_image(scope, src, ir_node.span, ei.src_path, nat)) {
+                    ei.natural_w = nat.width;
+                    ei.natural_h = nat.height;
                 }
-                if (const auto* tr = find_track(scope, ir_node.id, "height")) {
-                    ei.height = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
-                } else if (img->height) {
-                    ei.height = eval_length_prop(*img->height, vctx).value_or(0.0);
+                const auto* tr_w = find_track(scope, ir_node.id, "width");
+                const auto* tr_h = find_track(scope, ir_node.id, "height");
+                const bool has_w = tr_w || img->width.has_value();
+                const bool has_h = tr_h || img->height.has_value();
+                if (has_w) {
+                    ei.width = tr_w ? eval_track_length(*tr_w, scope.sampled_time_sec, hctx).value_or(0.0)
+                                    : eval_length_prop(*img->width, hctx).value_or(0.0);
                 }
+                if (has_h) {
+                    ei.height = tr_h ? eval_track_length(*tr_h, scope.sampled_time_sec, vctx).value_or(0.0)
+                                     : eval_length_prop(*img->height, vctx).value_or(0.0);
+                }
+                if (!has_w && !has_h) {
+                    ei.width = ei.natural_w;
+                    ei.height = ei.natural_h;
+                } else if (has_w && !has_h && ei.natural_w > 0.0) {
+                    ei.height = ei.width * (ei.natural_h / ei.natural_w);
+                } else if (!has_w && has_h && ei.natural_h > 0.0) {
+                    ei.width = ei.height * (ei.natural_w / ei.natural_h);
+                }
+                ei.align_x = eval_align_ratio(img->align_x, scope, expr::Axis::Horizontal, 0.5);
+                ei.align_y = eval_align_ratio(img->align_y, scope, expr::Axis::Vertical, 0.5);
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, ei.width, ei.height};
                 pn.node.payload = std::move(ei);
             } else if (const auto* grp = std::get_if<ir::GroupIR>(&ir_node.payload)) {
@@ -1891,6 +2304,28 @@ private:
                     has_explicit = true;
                 }
                 EvaluatedGroup eg;
+                if (const auto* tr = find_track(scope, ir_node.id, "rx")) {
+                    eg.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else if (grp->rx) {
+                    eg.rx = eval_length_prop(*grp->rx, hctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "ry")) {
+                    eg.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                } else if (grp->ry) {
+                    eg.ry = eval_length_prop(*grp->ry, vctx).value_or(0.0);
+                }
+                if (grp->clip) {
+                    if (!has_explicit) {
+                        diags_.add_error(
+                            "E221",
+                            "group with 'clip: true' requires explicit 'width' and 'height'",
+                            ir_node.span);
+                    } else {
+                        eg.clip_to_bounds = true;
+                        eg.clip_w = explicit_w;
+                        eg.clip_h = explicit_h;
+                    }
+                }
                 eg.children = evaluate_node_list(grp->children, child_scope, depth + 1, false);
                 WorldBounds b{};
                 if (has_explicit) {
@@ -1921,6 +2356,7 @@ private:
                         ScopeFrame comp_scope;
                         comp_scope.project = comp->first;
                         comp_scope.graphic_id = comp->second->canonical_id;
+                        comp_scope.source_dir = fs::path(comp->second->source_file).parent_path();
                         comp_scope.active_palette = scope.active_palette;
                         comp_scope.ref_w = scope.ref_w;
                         comp_scope.ref_h = scope.ref_h;
@@ -2126,6 +2562,8 @@ private:
     const EvalOptions& options_;
     FallbackTextMeasurer fallback_measurer_;
     const ITextMeasurer* measurer_ = nullptr;
+    DefaultImageProber default_prober_;
+    const IImageProber* prober_ = nullptr;
     fonts::FontResolver font_resolver_;
     pkg::Lockfile lockfile_;
 

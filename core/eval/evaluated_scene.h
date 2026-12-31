@@ -2,10 +2,12 @@
 
 #include "eval/math2d.h"
 #include "expr/value.h"
+#include "ir/effects.h"
 #include "ir/paint.h"
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -101,10 +103,31 @@ struct EvaluatedMeshGradient {
     }
 };
 
+struct EvaluatedImageFill {
+    std::filesystem::path src_path;
+    double natural_w = 0.0;
+    double natural_h = 0.0;
+    ir::ImageFit fit = ir::ImageFit::Cover;
+    double align_x = 0.5;
+    double align_y = 0.5;
+    double offset_x = 0.0;
+    double offset_y = 0.0;
+    double scale = 1.0;
+    double rotate_deg = 0.0;
+    ir::ImageFilter filter = ir::ImageFilter::Bilinear;
+
+    bool operator==(const EvaluatedImageFill& o) const noexcept {
+        return src_path == o.src_path && natural_w == o.natural_w && natural_h == o.natural_h &&
+               fit == o.fit && align_x == o.align_x && align_y == o.align_y &&
+               offset_x == o.offset_x && offset_y == o.offset_y && scale == o.scale &&
+               rotate_deg == o.rotate_deg && filter == o.filter;
+    }
+};
+
 struct EvaluatedPaint {
     using Variant = std::variant<EvaluatedColor, EvaluatedLinearGradient, EvaluatedRadialGradient,
                                  EvaluatedConicGradient, EvaluatedFreeformGradient,
-                                 EvaluatedMeshGradient>;
+                                 EvaluatedMeshGradient, EvaluatedImageFill>;
 
     Variant value = EvaluatedColor{};
 
@@ -115,12 +138,16 @@ struct EvaluatedPaint {
     EvaluatedPaint(EvaluatedConicGradient g) : value(std::move(g)) {}
     EvaluatedPaint(EvaluatedFreeformGradient g) : value(std::move(g)) {}
     EvaluatedPaint(EvaluatedMeshGradient g) : value(std::move(g)) {}
+    EvaluatedPaint(EvaluatedImageFill i) : value(std::move(i)) {}
 
     bool is_solid() const noexcept { return std::holds_alternative<EvaluatedColor>(value); }
     const EvaluatedColor* as_solid() const noexcept { return std::get_if<EvaluatedColor>(&value); }
     bool is_raster_gradient() const noexcept {
         return std::holds_alternative<EvaluatedFreeformGradient>(value) ||
                std::holds_alternative<EvaluatedMeshGradient>(value);
+    }
+    bool is_image_fill() const noexcept {
+        return std::holds_alternative<EvaluatedImageFill>(value);
     }
 
     bool operator==(const EvaluatedPaint& o) const noexcept { return value == o.value; }
@@ -131,6 +158,8 @@ struct EvaluatedStroke {
     double width = 1.0;
     std::string cap = "butt";
     std::string join = "miter";
+    std::vector<double> dash;
+    double dash_offset = 0.0;
 };
 
 // Normalized concrete Bezier path command (M, L, C, Z).
@@ -191,12 +220,73 @@ struct EvaluatedText {
 
 struct EvaluatedImage {
     std::filesystem::path src_path;
+    double natural_w = 0.0;
+    double natural_h = 0.0;
     double width = 0.0;
     double height = 0.0;
+    ir::ImageFit fit = ir::ImageFit::Contain;
+    double align_x = 0.5;
+    double align_y = 0.5;
+    ir::ImageFilter filter = ir::ImageFilter::Bilinear;
 };
 
 struct EvaluatedGroup {
+    double rx = 0.0;
+    double ry = 0.0;
+    bool clip_to_bounds = false;
+    double clip_w = 0.0;
+    double clip_h = 0.0;
     std::vector<EvaluatedNode> children;
+};
+
+struct EvaluatedDropShadow {
+    EvaluatedColor color{0, 0, 0, 255};
+    double opacity = 0.5;
+    double offset_x = 0.0;
+    double offset_y = 8.0;
+    double blur = 12.0;
+    int quality = 50;
+};
+
+struct EvaluatedInnerShadow {
+    EvaluatedColor color{0, 0, 0, 255};
+    double opacity = 0.5;
+    double offset_x = 0.0;
+    double offset_y = 4.0;
+    double blur = 10.0;
+    int quality = 50;
+};
+
+struct EvaluatedOuterGlow {
+    bool self_color = true;
+    EvaluatedColor color{255, 255, 255, 255};
+    double opacity = 0.8;
+    double blur = 16.0;
+    int quality = 50;
+};
+
+struct EvaluatedInnerGlow {
+    EvaluatedColor color{255, 255, 255, 255};
+    double opacity = 0.6;
+    double blur = 14.0;
+    int quality = 50;
+};
+
+struct EvaluatedBlur {
+    double sigma = 0.0;
+    ir::BlurDirection direction = ir::BlurDirection::Both;
+    int quality = 50;
+};
+
+struct EvaluatedEffect {
+    using Variant = std::variant<EvaluatedDropShadow, EvaluatedInnerShadow, EvaluatedOuterGlow,
+                                 EvaluatedInnerGlow, EvaluatedBlur>;
+    Variant value;
+};
+
+struct EvaluatedMask {
+    ir::MaskMethod method = ir::MaskMethod::Alpha;
+    std::shared_ptr<EvaluatedNode> node;
 };
 
 struct EvaluatedAnchor {
@@ -218,11 +308,22 @@ struct EvaluatedNode {
     WorldBounds world_bounds;
     double opacity = 1.0;
     bool visible = true;
+    ir::BlendMode blend = ir::BlendMode::Normal;
+    std::vector<EvaluatedPathCommand> clip_path_cmds;
+    std::shared_ptr<EvaluatedNode> clip_node;
+    std::optional<EvaluatedMask> mask;
+    std::vector<EvaluatedEffect> effects;
     std::vector<EvaluatedAnchor> anchors;
     Payload payload;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {
         if (id == target_id) return this;
+        if (clip_node) {
+            if (const auto* found = clip_node->find_by_id(target_id)) return found;
+        }
+        if (mask && mask->node) {
+            if (const auto* found = mask->node->find_by_id(target_id)) return found;
+        }
         if (const auto* g = std::get_if<EvaluatedGroup>(&payload)) {
             for (const auto& child : g->children) {
                 if (const auto* found = child.find_by_id(target_id)) {

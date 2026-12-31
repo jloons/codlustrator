@@ -427,8 +427,8 @@ constexpr std::array<FieldSpec, 23> kGroupNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", false, true},
     {"height", "Length", false, true},
-    {"rx", "Length", false, false},
-    {"ry", "Length", false, false},
+    {"rx", "Length", false, true},
+    {"ry", "Length", false, true},
     {"nodes", "NodeList", false, false},
 }};
 

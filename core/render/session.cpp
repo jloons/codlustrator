@@ -57,6 +57,33 @@ private:
     eval::FallbackTextMeasurer fallback_;
 };
 
+class ThorvgImageProber final : public eval::IImageProber {
+public:
+    explicit ThorvgImageProber(const RenderSession* session) : session_(session) {}
+
+    std::optional<eval::ImageSize> probe(const fs::path& path) const override {
+        if (auto fast = default_prober_.probe(path)) {
+            return fast;
+        }
+        if (!session_ || !session_->is_ready()) return std::nullopt;
+        auto* pic = tvg::Picture::gen();
+        if (!pic) return std::nullopt;
+        std::optional<eval::ImageSize> out;
+        if (pic->load(path.string().c_str()) == tvg::Result::Success) {
+            float w = 0.0f, h = 0.0f;
+            if (pic->size(&w, &h) == tvg::Result::Success && w > 0.0f && h > 0.0f) {
+                out = eval::ImageSize{static_cast<double>(w), static_cast<double>(h)};
+            }
+        }
+        tvg::Paint::rel(pic);
+        return out;
+    }
+
+private:
+    const RenderSession* session_ = nullptr;
+    eval::DefaultImageProber default_prober_;
+};
+
 std::string font_mime_from_ext(const fs::path& p) {
     std::string ext = p.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -71,8 +98,9 @@ struct RenderSession::Impl {
     bool initialized = false;
     std::unordered_set<std::string> loaded_fonts;
     ThorvgTextMeasurer measurer;
+    ThorvgImageProber prober;
 
-    explicit Impl(const RenderSession* owner) : measurer(owner) {
+    explicit Impl(const RenderSession* owner) : measurer(owner), prober(owner) {
         initialized = (tvg::Initializer::init(0) == tvg::Result::Success);
     }
 
@@ -97,6 +125,10 @@ bool RenderSession::is_ready() const noexcept {
 
 const eval::ITextMeasurer& RenderSession::text_measurer() const noexcept {
     return impl_->measurer;
+}
+
+const eval::IImageProber& RenderSession::image_prober() const noexcept {
+    return impl_->prober;
 }
 
 bool RenderSession::ensure_font_loaded(const fs::path& font_path, std::string& out_key) const {

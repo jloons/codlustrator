@@ -409,7 +409,7 @@ timeline:
             if (ntype == "polygon") return "  - id: n\n    type: polygon\n    points: [[0px, 0px], [20px, 0px], [10px, 20px]]\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
             if (ntype == "path") return "  - id: n\n    type: path\n    d: \"M 0 0 L 20 0 Z\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
             if (ntype == "text") return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "image") return "  - id: n\n    type: image\n    src: dummy.png\n    width: 20px\n    height: 20px\n";
+            if (ntype == "image") return "  - id: n\n    type: image\n    src: dummy.svg\n    width: 20px\n    height: 20px\n";
             return "  - id: n\n    type: group\n    width: 20px\n    height: 20px\n";
         };
         auto kf_values = [](std::string_view prop) -> std::pair<std::string, std::string> {
@@ -425,6 +425,10 @@ timeline:
         for (const auto& [ntype, prop] : pairs) {
             TempProject tmp("parity_" + std::string(ntype) + "_" + std::string(prop));
             tmp.write_file("project.toon", "name: parity\nentries:\n  default: @art/main\n");
+            if (ntype == "image") {
+                tmp.write_file("dummy.svg",
+                               "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>");
+            }
             const auto [v0, v1] = kf_values(prop);
             std::string scene_src = "kind: scene\nartboard:\n  width: 200px\n  height: 200px\nnodes:\n" +
                                     make_node_yaml(ntype) +
@@ -471,6 +475,9 @@ timeline:
                 } else if (const auto* ee0 = std::get_if<eval::EvaluatedEllipse>(&n0->payload)) {
                     const auto* ee1 = std::get_if<eval::EvaluatedEllipse>(&n1->payload);
                     changed = (ee0->rx != ee1->rx || ee0->ry != ee1->ry);
+                } else if (const auto* eg0 = std::get_if<eval::EvaluatedGroup>(&n0->payload)) {
+                    const auto* eg1 = std::get_if<eval::EvaluatedGroup>(&n1->payload);
+                    changed = (eg0->rx != eg1->rx || eg0->ry != eg1->ry);
                 }
             } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
                 auto extract_paint = [&](const eval::EvaluatedNode& nd)
@@ -608,4 +615,88 @@ timeline:
     auto bad_eval = eval::evaluate_project(bad_loaded.value());
     CHECK_FALSE(bad_eval.ok());
     CHECK(bad_eval.diagnostics().format_all().find("E218") != std::string::npos);
+}
+
+TEST_CASE("Timeline animates image-fill pan/zoom/rotate, stroke.dash_offset, effects[i], and clip/mask nodes") {
+    TempProject tmp("stage11_anim");
+    tmp.write_file("project.toon", "name: s11a\nentries:\n  default: @art/main\n");
+    tmp.write_file("assets/pic.svg",
+                   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"/>");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: frame
+    type: circle
+    r: 60px
+    fill:
+      type: image
+      src: @assets/pic.svg
+      offset: [0px, 0px]
+      scale: 1.0
+      rotate: 0deg
+    stroke:
+      color: #ffffff
+      width: 2px
+      dash: [6px, 4px]
+      dash_offset: 0px
+    clip:
+      id: moving_clip
+      type: rect
+      x: 0px
+      y: 0px
+      width: 80px
+      height: 80px
+    effects:
+      - type: outer_glow
+        color: #ff0000
+        blur: 4px
+        opacity: 0.2
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: frame.fill.offset_x
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        1.0s,20px,linear
+    - target: frame.fill.scale
+      keyframes[2]{time,value,ease}:
+        0.0s,1.0,linear
+        1.0s,1.5,linear
+    - target: frame.stroke.dash_offset
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        1.0s,10px,linear
+    - target: frame.effects[0].blur
+      keyframes[2]{time,value,ease}:
+        0.0s,4px,linear
+        1.0s,20px,linear
+    - target: moving_clip.x
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        1.0s,30px,linear
+)");
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o1;
+    o1.time_sec = 1.0;
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    INFO(r1.diagnostics().format_all());
+    REQUIRE(r1.ok());
+
+    const auto* fr = r1.value().find_by_id("frame");
+    REQUIRE(fr != nullptr);
+    const auto& cir = std::get<eval::EvaluatedCircle>(fr->payload);
+    const auto* imgf = std::get_if<eval::EvaluatedImageFill>(&cir.fill->value);
+    REQUIRE(imgf != nullptr);
+    CHECK(imgf->offset_x == doctest::Approx(20.0));
+    CHECK(imgf->scale == doctest::Approx(1.5));
+    CHECK(cir.stroke->dash_offset == doctest::Approx(10.0));
+    REQUIRE(fr->effects.size() == 1);
+    CHECK(std::get<eval::EvaluatedOuterGlow>(fr->effects[0].value).blur == doctest::Approx(20.0));
+    REQUIRE(fr->clip_node != nullptr);
+    CHECK(fr->clip_node->local_transform.e13 == doctest::Approx(30.0));
 }

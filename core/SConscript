@@ -6,6 +6,7 @@ core_objs = firstparty_env.StaticObject(
         "ir/schema_registry.cpp",
         "loader/project_loader.cpp",
         "eval/animation.cpp",
+        "eval/image_prober.cpp",
         "eval/evaluator.cpp",
         "inspect/inspector.cpp",
     ]

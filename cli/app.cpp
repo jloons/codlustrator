@@ -483,6 +483,7 @@ int render_single_entry(const ir::ProjectIR& project, const render::RenderSessio
     eval::EvalOptions eval_opts = parsed.eval_opts;
     eval_opts.entry = entry_override;
     eval_opts.text_measurer = &session.text_measurer();
+    eval_opts.image_prober = &session.image_prober();
 
     auto evaluated = eval::evaluate_project(project, eval_opts);
     emit_diagnostics(evaluated.diagnostics(), err);
@@ -582,6 +583,7 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
 
     eval::EvalOptions eval_opts = parsed.eval_opts;
     eval_opts.text_measurer = &session.text_measurer();
+    eval_opts.image_prober = &session.image_prober();
 
     auto evaluated = eval::evaluate_project(project, eval_opts);
     emit_diagnostics(evaluated.diagnostics(), err);
