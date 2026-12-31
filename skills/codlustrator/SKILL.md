@@ -29,7 +29,11 @@ Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the exec
      ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
    ```
    *(If a project uses local `deps:` outside `$PWD`, mount the shared parent directory via `CODLUSTRATOR_ROOT=<parent>` with the wrapper or adjust `-v <parent>:<parent>`.)*
-4. **Linux wrapper installer (if missing):**
+4. **Native run via Nix (if Nix with flakes is installed):**
+   ```bash
+   nix run github:jloons/codlustrator -- <subcommand> [args...]
+   ```
+5. **Linux container wrapper installer (if missing):**
    ```bash
    curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
    ```

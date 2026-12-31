@@ -12,6 +12,13 @@ On Debian/Ubuntu:
 sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev scons
 ```
 
+Or enter a reproducible development shell via Nix (`flake.nix`):
+```bash
+nix develop
+# Or build the release package directly:
+nix build && ./result/bin/codlustrator --version
+```
+
 No external system graphics libraries (`libpng`, `libjpeg`, `freetype`, etc.) are required—all third-party dependencies are vendored and built statically from [thirdparty/](../thirdparty/README.md).
 
 ## Common Commands

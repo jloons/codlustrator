@@ -21,6 +21,19 @@ podman run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/jloons/codlustrator:0.1 --versi
 
 See [docs/containers.md](docs/containers.md) for Docker usage, local `Containerfile` builds, SELinux notes, and `CODLUSTRATOR_ROOT`.
 
+## Native Install via Nix (Linux & macOS)
+
+If you have Nix with flakes enabled (on Debian: `sudo apt install nix-setup-systemd`), you can run or install a native binary directly from GitHub with no container mount limitations:
+
+```bash
+# Run once without installing
+nix run github:jloons/codlustrator -- --version
+
+# Install into your user profile (PATH)
+nix profile install github:jloons/codlustrator
+codlustrator --version
+```
+
 ## Build from Source & Quickstart
 
 ```bash
@@ -70,6 +83,7 @@ codlustrator/
 ├── skills/        # Canonical cross-agent Skill (`SKILL.md`) embedded into `codlustrator guide` & `init`
 ├── scripts/       # Linux Podman/Docker wrapper installer & uninstaller (`install.sh`, `uninstall.sh`)
 ├── Containerfile  # Multi-stage Podman/Docker image definition (published to GHCR)
+├── flake.nix      # Reproducible Nix package & devShell (Linux & macOS)
 ├── docs/          # Permanent engineering, architecture, build, container, and language docs
 ├── specs/         # Graduated stage roadmap archive (see `specs/README.md`)
 └── build/         # Out-of-tree SCons build artifacts (gitignored)
