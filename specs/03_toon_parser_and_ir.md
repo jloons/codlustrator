@@ -90,9 +90,9 @@ The IR is an **immutable, UI-agnostic, renderer-independent** representation of 
 
 ## Acceptance Criteria
 
-- [ ] `libs/common/` implements `SourceSpan`, `Diagnostic`, `Diagnostics`, and `Result<T>` with unit tests.
-- [ ] `libs/toon/` parses objects, nested indentation, inline arrays, `-` lists, `name[N]{cols}:` tables, `//` comments, strings/escapes, numbers, booleans, `null`, and tracks accurate `line:col` spans.
-- [ ] `libs/toon/` rejects mismatched table row counts, mismatched column counts, tabs, duplicate keys, and bad indentation with accurate `file:line:col` diagnostics.
-- [ ] `core/ir/` and `core/loader/` load the Stage 02 Flyer `.toon` project structure into `ProjectIR` without errors and accumulate diagnostics on invalid schemas.
-- [ ] All tests pass under ASan + UBSan (`scons test`).
-- [ ] Documented in `libs/docs/toon.md` and `core/docs/ir.md`.
+- [x] `libs/common/` implements `SourceSpan`, `Diagnostic`, `Diagnostics`, and `Result<T>` with unit tests.
+- [x] `libs/toon/` parses objects, nested indentation, inline arrays, `-` lists, `name[N]{cols}:` tables, `//` comments, strings/escapes, numbers, booleans, `null`, and tracks accurate `line:col` spans.
+- [x] `libs/toon/` rejects mismatched table row counts, mismatched column counts, tabs, duplicate keys, and bad indentation with accurate `file:line:col` diagnostics.
+- [x] `core/ir/` and `core/loader/` load the Stage 02 Flyer `.toon` project structure into `ProjectIR` without errors and accumulate diagnostics on invalid schemas.
+- [x] All tests pass under ASan + UBSan (`scons test`).
+- [x] Documented in `libs/docs/toon.md` and `core/docs/ir.md`.
