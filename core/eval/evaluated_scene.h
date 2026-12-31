@@ -2,6 +2,7 @@
 
 #include "eval/math2d.h"
 #include "expr/value.h"
+#include "ir/paint.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -15,6 +16,115 @@ namespace codlustrator::eval {
 struct EvaluatedNode;
 
 using EvaluatedColor = expr::ColorValue;
+
+struct EvaluatedColorStop {
+    double offset = 0.0;
+    EvaluatedColor color{};
+
+    bool operator==(const EvaluatedColorStop& o) const noexcept {
+        return offset == o.offset && color == o.color;
+    }
+};
+
+struct EvaluatedLinearGradient {
+    double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+    ir::GradientSpread spread = ir::GradientSpread::Pad;
+    std::vector<EvaluatedColorStop> stops;
+
+    bool operator==(const EvaluatedLinearGradient& o) const noexcept {
+        return x1 == o.x1 && y1 == o.y1 && x2 == o.x2 && y2 == o.y2 && spread == o.spread &&
+               stops == o.stops;
+    }
+};
+
+struct EvaluatedRadialGradient {
+    double cx = 0.0, cy = 0.0, r = 0.0;
+    double fx = 0.0, fy = 0.0, fr = 0.0;
+    ir::GradientSpread spread = ir::GradientSpread::Pad;
+    std::vector<EvaluatedColorStop> stops;
+
+    bool operator==(const EvaluatedRadialGradient& o) const noexcept {
+        return cx == o.cx && cy == o.cy && r == o.r && fx == o.fx && fy == o.fy && fr == o.fr &&
+               spread == o.spread && stops == o.stops;
+    }
+};
+
+struct EvaluatedConicGradient {
+    double cx = 0.0, cy = 0.0;
+    double angle_deg = 0.0;
+    std::vector<EvaluatedColorStop> stops;
+
+    bool operator==(const EvaluatedConicGradient& o) const noexcept {
+        return cx == o.cx && cy == o.cy && angle_deg == o.angle_deg && stops == o.stops;
+    }
+};
+
+struct EvaluatedFreeformPoint {
+    double x = 0.0, y = 0.0;
+    EvaluatedColor color{};
+    double weight = 1.0;
+    double radius = 0.0;
+
+    bool operator==(const EvaluatedFreeformPoint& o) const noexcept {
+        return x == o.x && y == o.y && color == o.color && weight == o.weight && radius == o.radius;
+    }
+};
+
+struct EvaluatedFreeformGradient {
+    double power = 2.0;
+    std::optional<EvaluatedColor> background;
+    std::vector<EvaluatedFreeformPoint> points;
+
+    bool operator==(const EvaluatedFreeformGradient& o) const noexcept {
+        return power == o.power && background == o.background && points == o.points;
+    }
+};
+
+struct EvaluatedMeshPoint {
+    double x = 0.0, y = 0.0;
+    EvaluatedColor color{};
+
+    bool operator==(const EvaluatedMeshPoint& o) const noexcept {
+        return x == o.x && y == o.y && color == o.color;
+    }
+};
+
+struct EvaluatedMeshGradient {
+    uint32_t rows = 0;
+    uint32_t cols = 0;
+    ir::MeshInterpolation interpolation = ir::MeshInterpolation::Smooth;
+    std::vector<EvaluatedMeshPoint> points;
+
+    bool operator==(const EvaluatedMeshGradient& o) const noexcept {
+        return rows == o.rows && cols == o.cols && interpolation == o.interpolation &&
+               points == o.points;
+    }
+};
+
+struct EvaluatedPaint {
+    using Variant = std::variant<EvaluatedColor, EvaluatedLinearGradient, EvaluatedRadialGradient,
+                                 EvaluatedConicGradient, EvaluatedFreeformGradient,
+                                 EvaluatedMeshGradient>;
+
+    Variant value = EvaluatedColor{};
+
+    EvaluatedPaint() = default;
+    EvaluatedPaint(EvaluatedColor c) : value(c) {}
+    EvaluatedPaint(EvaluatedLinearGradient g) : value(std::move(g)) {}
+    EvaluatedPaint(EvaluatedRadialGradient g) : value(std::move(g)) {}
+    EvaluatedPaint(EvaluatedConicGradient g) : value(std::move(g)) {}
+    EvaluatedPaint(EvaluatedFreeformGradient g) : value(std::move(g)) {}
+    EvaluatedPaint(EvaluatedMeshGradient g) : value(std::move(g)) {}
+
+    bool is_solid() const noexcept { return std::holds_alternative<EvaluatedColor>(value); }
+    const EvaluatedColor* as_solid() const noexcept { return std::get_if<EvaluatedColor>(&value); }
+    bool is_raster_gradient() const noexcept {
+        return std::holds_alternative<EvaluatedFreeformGradient>(value) ||
+               std::holds_alternative<EvaluatedMeshGradient>(value);
+    }
+
+    bool operator==(const EvaluatedPaint& o) const noexcept { return value == o.value; }
+};
 
 struct EvaluatedStroke {
     EvaluatedColor color{0, 0, 0, 255};
