@@ -31,9 +31,11 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | Command | Purpose |
 | --- | --- |
 | `codelustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
-| `codelustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`) |
-| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--param`, `--palette`, `--dpi`) |
-| `codelustrator render [entry]` | Render entry to `renders/<entry>.png` (`-o <file.png>`, `--all`, `--scale F`, `--param`, `--palette`, `--dpi`) |
+| `codelustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
+| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codelustrator render [entry]` | Render entry to `renders/<entry>.png` (`-o <file.png>`, `--all`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codelustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codelustrator.lock` |
+| `codelustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codelustrator.lock` |
 | `codelustrator guide` | Print this guide to `stdout` |
 
 Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
@@ -57,7 +59,9 @@ defaults:
   palette: @palettes/default
 
 deps:
-  // Local dependency aliases (e.g. icons: ../shared-icons)
+  // Local paths or remote Git tags/commits (pinned in codelustrator.lock via `deps sync`)
+  // icons: ../shared-icons
+  // brand: git:github.com/acme/brand-tokens@v1.0.0
 
 entries:
   default: @art/main

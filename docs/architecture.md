@@ -52,6 +52,7 @@
 - `libs/common` & `libs/toon`: [libs/docs/toon.md](../libs/docs/toon.md)
 - `libs/expr`: [libs/docs/expr.md](../libs/docs/expr.md)
 - `libs/fonts`: [libs/docs/fonts.md](../libs/docs/fonts.md)
+- `libs/pkg`: [libs/docs/pkg.md](../libs/docs/pkg.md)
 - `core/ir` & `core/loader`: [core/docs/ir.md](../core/docs/ir.md)
 - `core/eval`: [core/docs/evaluator.md](../core/docs/evaluator.md)
 - `core/render` & `core/inspect`: [core/docs/renderer.md](../core/docs/renderer.md)

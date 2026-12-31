@@ -17,7 +17,7 @@ Stages `00`–`06` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++
 
 | Stage | Spec File | Scope | Target `docs/` Graduation | Status |
 | --- | --- | --- | --- | --- |
-| 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `pending` |
+| 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `done` |
 | 08 | [08_animation_foundation.md](08_animation_foundation.md) | Timelines, keyframes, cubic Bezier easing, articulated rigs, GIF/sequence export | `core/docs/animation.md` | `pending` |
 
 ## Completion Checklist per Stage

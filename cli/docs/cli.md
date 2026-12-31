@@ -31,6 +31,7 @@ Loads and evaluates the project (including real glyph text measurement) without 
 - `--palette <ref>`: Override active palette (e.g., `@palettes/warm-paper`)
 - `--dpi <number>`: Override DPI for physical units (`mm`, `cm`, `in`, `pt`)
 - `--strict`: Promote portability warnings (such as `W310` unbundled system fonts) to errors (`E312`)
+- `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
 ### `codelustrator render [entry] [-o <output.png>] [--all]`
 Evaluates the entry scene(s) and writes PNG output(s) atomically (temp `.png` + rename) using ThorVG's CPU engine.
@@ -45,6 +46,11 @@ Evaluates the scene and writes artboard metadata, world bounding boxes, and opti
 - `--format <toon|json>`: Output format (default: `toon`, compact and parseable by `libs/toon/`)
 - `--anchors`: Include the `anchors` table/array with resolved world positions
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`
+
+### `codelustrator deps sync` / `codelustrator deps update [alias]`
+Manages remote `git:` dependencies declared in `project.toon` and pinned in `codelustrator.lock`.
+- `deps sync [-p/--project <dir>]`: Fetches missing direct and transitive remote dependencies into the local cache (`~/.cache/codelustrator/pkgs/` or `$CODELUSTRATOR_CACHE_DIR`) and writes `codelustrator.lock` atomically, preserving already-pinned commits.
+- `deps update [alias] [-p/--project <dir>]`: Re-resolves the specified alias (or all remote dependencies if omitted) to the latest commit for its tag and updates `codelustrator.lock`.
 
 ### `codelustrator guide`
 Prints the canonical, token-optimized `.toon` language, CLI, and AI-agent workflow guide to `stdout`. Embedded directly at build time by `cli/SConscript` from [skills/codelustrator/SKILL.md](../../skills/codelustrator/SKILL.md) (YAML frontmatter stripped) so CLI help and agent skills stay 100% synchronized.

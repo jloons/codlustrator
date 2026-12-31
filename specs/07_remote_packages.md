@@ -48,8 +48,8 @@ packages[2]{alias,url,ref,commit}:
 
 ## Acceptance Criteria
 
-- [ ] `libs/pkg/` resolves both local path deps and remote `git:` deps via `PackageFetcher`.
-- [ ] `codelustrator.lock` records exact commit SHAs and guarantees deterministic offline resolution once cached.
-- [ ] Automated tests exercise remote resolution against a local bare Git repository (`file:///...` with tags — zero internet dependency in CI/unit tests).
-- [ ] `scons test` passes cleanly under ASan + UBSan.
-- [ ] Documented in `libs/docs/pkg.md`.
+- [x] `libs/pkg/` resolves both local path deps and remote `git:` deps via `PackageFetcher`.
+- [x] `codelustrator.lock` records exact commit SHAs and guarantees deterministic offline resolution once cached.
+- [x] Automated tests exercise remote resolution against a local bare Git repository (`file:///...` with tags — zero internet dependency in CI/unit tests).
+- [x] `scons test` passes cleanly under ASan + UBSan.
+- [x] Documented in `libs/docs/pkg.md`.
