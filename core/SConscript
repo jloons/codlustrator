@@ -4,15 +4,21 @@ Import("firstparty_env", "thorvg_inc")
 core_objs = firstparty_env.StaticObject(
     source=[
         "loader/project_loader.cpp",
+        "eval/animation.cpp",
         "eval/evaluator.cpp",
         "inspect/inspector.cpp",
     ]
 )
 
-# Only core/render/ is permitted to include <thorvg.h>.
+# Only core/render/ is permitted to include ThorVG headers.
 render_env = firstparty_env.Clone()
 render_env.Append(
-    CXXFLAGS=["-isystem", thorvg_inc.abspath],
+    CXXFLAGS=[
+        "-isystem", thorvg_inc.abspath,
+        "-isystem", Dir("#thirdparty/thorvg").abspath,
+        "-isystem", Dir("#thirdparty/thorvg/src/common").abspath,
+        "-isystem", Dir("#thirdparty/thorvg/src/modules/gif/save").abspath,
+    ],
     CPPDEFINES=["TVG_STATIC"],
 )
 
@@ -20,6 +26,7 @@ render_objs = render_env.StaticObject(
     source=[
         "render/session.cpp",
         "render/renderer.cpp",
+        "render/gif_exporter.cpp",
     ]
 )
 
