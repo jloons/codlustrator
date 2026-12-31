@@ -1,4 +1,5 @@
 #include "eval/evaluator.h"
+#include "eval/path_utils.h"
 #include "loader/project_loader.h"
 
 #include <cmath>
@@ -572,4 +573,220 @@ nodes:
     const std::string err_str = bad_eval.diagnostics().format_all();
     CHECK(err_str.find("E315") != std::string::npos);
     CHECK(err_str.find("E321") != std::string::npos);
+}
+
+TEST_CASE("SVG arc parsing and ArcLengthPath sampling handle clip, wrap, and extend") {
+    const auto cmds = eval::parse_svg_path_d("M 0 100 A 100 100 0 0 1 200 100");
+    REQUIRE(cmds.size() >= 3);
+    eval::ArcLengthPath arc(cmds);
+    CHECK_FALSE(arc.is_closed());
+    // Semicircle of radius 100 has length ~ 100 * pi (~314.16)
+    CHECK(arc.total_length() == doctest::Approx(314.159).epsilon(0.02));
+
+    bool vis = false;
+    auto mid = arc.sample(arc.total_length() * 0.5, ir::TextPathOverflow::Clip, vis);
+    CHECK(vis);
+    CHECK(mid.pos.x == doctest::Approx(100.0).epsilon(0.02));
+    CHECK(mid.pos.y == doctest::Approx(0.0).epsilon(0.05));
+    CHECK(std::abs(mid.angle_deg) < 2.0);
+
+    // Clip hides out-of-range samples
+    (void)arc.sample(-10.0, ir::TextPathOverflow::Clip, vis);
+    CHECK_FALSE(vis);
+    (void)arc.sample(arc.total_length() + 10.0, ir::TextPathOverflow::Clip, vis);
+    CHECK_FALSE(vis);
+
+    // Wrap wraps modulo total_length
+    auto wrapped = arc.sample(arc.total_length() + 10.0, ir::TextPathOverflow::Wrap, vis);
+    auto base = arc.sample(10.0, ir::TextPathOverflow::Wrap, vis);
+    CHECK(vis);
+    CHECK(wrapped.pos.x == doctest::Approx(base.pos.x).epsilon(0.01));
+    CHECK(wrapped.pos.y == doctest::Approx(base.pos.y).epsilon(0.01));
+
+    // Extend extrapolates linearly along end tangent
+    auto ext = arc.sample(arc.total_length() + 20.0, ir::TextPathOverflow::Extend, vis);
+    CHECK(vis);
+    CHECK(ext.pos.y > 115.0);
+}
+
+TEST_CASE("Evaluator resolves Stage 12 vars, stroke.color: fill, origin, scale, global cross-subtree anchors, and text_path") {
+    TempProject tmp("eval_stage12");
+    tmp.write_file("project.toon", "name: s12\nentries:\n  default: @art/main\n");
+    tmp.write_file("styles/facet.toon", R"(kind: style
+stroke:
+  color: fill
+  width: 1px
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+vars:
+  pad: 20px
+  half_w: $artboard.w / 2
+  v_top: [$half_w, $pad]
+  v_off: [10px, -5px]
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: backdrop
+    type: rect
+    x: 0px
+    y: 0px
+    width: 400px
+    height: 400px
+    fill: #102030
+    anchors:
+      floor_center: [50%, 80%]
+
+  - id: pivot_box
+    type: rect
+    x: 100px
+    y: 100px
+    width: 40px
+    height: 20px
+    origin: center
+    scale: 2.0
+    fill: #ff0000
+    style: @styles/facet
+
+  - id: tri
+    type: polygon
+    points: [$v_top, [$v_top.x - 20px, 80px], [$v_top.x + 20px, 80px]]
+    fill: #00ff00
+    stroke:
+      color: fill
+      width: 2px
+
+  - id: cat
+    type: group
+    x: 50px
+    y: 20px
+    nodes:
+      - id: body
+        type: rect
+        width: 40px
+        height: 40px
+        fill: #ffaa00
+        anchors:
+          neck_socket: [50%, 0%]
+        pin:
+          self: bottom-center
+          target: backdrop.floor_center
+          offset: $v_off
+
+  - id: collar
+    type: group
+    x: 10px
+    y: 10px
+    nodes:
+      - id: tag
+        type: circle
+        r: 10px
+        fill: #ffffff
+        pin:
+          self: center
+          target: cat.body.neck_socket
+
+  - id: curved_title
+    type: text
+    content: "HELLO"
+    size: 20px
+    fill: #ffffff
+    path: "M 50 200 A 150 150 0 0 1 350 200"
+    start_offset: 50%
+    text_align: center
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    // 1. origin: center + scale: 2.0 keeps visual center at (120, 110) and doubles size to 80x40
+    const auto* pb = res.value().find_by_id("pivot_box");
+    REQUIRE(pb != nullptr);
+    CHECK(pb->world_bounds.x == doctest::Approx(80.0));
+    CHECK(pb->world_bounds.y == doctest::Approx(90.0));
+    CHECK(pb->world_bounds.w == doctest::Approx(80.0));
+    CHECK(pb->world_bounds.h == doctest::Approx(40.0));
+    // stroke.color: fill inherited from @styles/facet
+    const auto& pb_rect = std::get<eval::EvaluatedRect>(pb->payload);
+    REQUIRE(pb_rect.stroke.has_value());
+    REQUIRE(pb_rect.stroke->color.is_solid());
+    CHECK(pb_rect.stroke->color.as_solid()->r == 255);
+    CHECK(pb_rect.stroke->color.as_solid()->g == 0);
+
+    // 2. vars: point var $v_top = [200, 20] and $v_top.x arithmetic
+    const auto* tri = res.value().find_by_id("tri");
+    REQUIRE(tri != nullptr);
+    const auto& tri_poly = std::get<eval::EvaluatedPolygon>(tri->payload);
+    REQUIRE(tri_poly.points.size() == 3);
+    CHECK(tri_poly.points[0].x == doctest::Approx(200.0));
+    CHECK(tri_poly.points[0].y == doctest::Approx(20.0));
+    CHECK(tri_poly.points[1].x == doctest::Approx(180.0));
+    CHECK(tri_poly.points[2].x == doctest::Approx(220.0));
+
+    // 3. Cross-subtree lexical upward pin: cat.body bottom-center -> backdrop.floor_center (200, 320) + [10, -5] = (210, 315)
+    const auto* body = res.value().find_by_id("body");
+    REQUIRE(body != nullptr);
+    CHECK(body->world_bounds.x == doctest::Approx(190.0));
+    CHECK(body->world_bounds.y == doctest::Approx(275.0));
+
+    // 4. Cross-subtree qualified path pin: collar.tag center -> cat.body.neck_socket (210, 275)
+    const auto* tag = res.value().find_by_id("tag");
+    REQUIRE(tag != nullptr);
+    CHECK(tag->world_bounds.x == doctest::Approx(200.0));
+    CHECK(tag->world_bounds.y == doctest::Approx(265.0));
+
+    // 5. Curved text placed 5 glyphs
+    const auto* ct = res.value().find_by_id("curved_title");
+    REQUIRE(ct != nullptr);
+    const auto& ct_txt = std::get<eval::EvaluatedText>(ct->payload);
+    CHECK(ct_txt.on_path);
+    CHECK(ct_txt.placed_glyphs.size() == 5);
+
+    // 6. Global cross-subtree cycle emits E404 & stroke.color: fill on line emits E316
+    TempProject bad("eval_stage12_bad");
+    bad.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: g1
+    type: group
+    nodes:
+      - id: a
+        type: rect
+        width: 10px
+        height: 10px
+        pin:
+          target: g2.b.center
+  - id: g2
+    type: group
+    nodes:
+      - id: b
+        type: rect
+        width: 10px
+        height: 10px
+        pin:
+          target: g1.a.center
+  - id: bad_line
+    type: line
+    x1: 0px
+    y1: 0px
+    x2: 10px
+    y2: 10px
+    stroke:
+      color: fill
+      width: 2px
+)");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_res = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_res.ok());
+    const std::string bad_msg = bad_res.diagnostics().format_all();
+    CHECK(bad_msg.find("E404") != std::string::npos);
+    CHECK(bad_msg.find("E316") != std::string::npos);
 }

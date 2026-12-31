@@ -360,7 +360,7 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"y", "Length", false, true},                                                                  \
     {"origin", "Anchor|Vec2", false, false},                                                       \
     {"rotate", "Angle", false, true},                                                              \
-    {"scale", "Number", false, false},                                                             \
+    {"scale", "Number", false, true},                                                              \
     {"scale_x", "Number", false, true},                                                            \
     {"scale_y", "Number", false, true},                                                            \
     {"opacity", "Number", false, true},                                                            \
@@ -435,11 +435,11 @@ constexpr std::array<FieldSpec, 36> kTextNodeFields = {{
     {"max_width", "Length", false, false},
     {"max_height", "Length", false, false},
     {"wrap", "TextWrap", false, false},
-    {"line_height", "Number", false, false},
-    {"letter_spacing", "Number", false, false},
+    {"line_height", "Number", false, true},
+    {"letter_spacing", "Number", false, true},
     {"italic", "Bool|Number", false, false},
     {"path", "String", false, false},
-    {"start_offset", "Length", false, false},
+    {"start_offset", "Length", false, true},
     {"side", "TextPathSide", false, false},
     {"path_overflow", "TextPathOverflow", false, false},
 }};
@@ -749,10 +749,11 @@ std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view pr
 }
 
 bool is_known_animatable_property(std::string_view prop) noexcept {
-    if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" || prop == "scale_y" ||
-        prop == "opacity" || prop == "width" || prop == "height" || prop == "r" || prop == "rx" ||
-        prop == "ry" || prop == "fill" || prop == "stroke.color" || prop == "stroke.width" ||
-        prop == "stroke.dash_offset") {
+    if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" || prop == "scale_x" ||
+        prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
+        prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" || prop == "stroke.color" ||
+        prop == "stroke.width" || prop == "stroke.dash_offset" || prop == "start_offset" ||
+        prop == "line_height" || prop == "letter_spacing") {
         return true;
     }
     return parse_gradient_track_prop(prop).has_value() ||

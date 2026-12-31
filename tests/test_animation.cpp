@@ -414,7 +414,10 @@ timeline:
         };
         auto kf_values = [](std::string_view prop) -> std::pair<std::string, std::string> {
             if (prop == "rotate") return {"0deg", "90deg"};
-            if (prop == "scale_x" || prop == "scale_y") return {"1.0", "2.0"};
+            if (prop == "scale" || prop == "scale_x" || prop == "scale_y" ||
+                prop == "line_height" || prop == "letter_spacing") {
+                return {"1.0", "2.0"};
+            }
             if (prop == "opacity") return {"0.2", "0.8"};
             if (prop == "fill" || prop == "stroke.color") return {"#102030", "#f0e0d0"};
             return {"10px", "50px"};
@@ -457,14 +460,23 @@ timeline:
             REQUIRE(n1 != nullptr);
 
             bool changed = false;
-            if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
-                prop == "scale_y") {
+            if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" ||
+                prop == "scale_x" || prop == "scale_y") {
                 const auto& m0 = n0->local_transform;
                 const auto& m1 = n1->local_transform;
                 changed = (m0.e11 != m1.e11 || m0.e12 != m1.e12 || m0.e13 != m1.e13 ||
                            m0.e21 != m1.e21 || m0.e22 != m1.e22 || m0.e23 != m1.e23);
             } else if (prop == "opacity") {
                 changed = (n0->opacity != n1->opacity);
+            } else if (prop == "start_offset" || prop == "line_height" ||
+                       prop == "letter_spacing") {
+                const auto* et0 = std::get_if<eval::EvaluatedText>(&n0->payload);
+                const auto* et1 = std::get_if<eval::EvaluatedText>(&n1->payload);
+                REQUIRE(et0 != nullptr);
+                REQUIRE(et1 != nullptr);
+                if (prop == "start_offset") changed = (et0->start_offset_px != et1->start_offset_px);
+                else if (prop == "line_height") changed = (et0->line_height != et1->line_height);
+                else changed = (et0->letter_spacing != et1->letter_spacing);
             } else if (prop == "width" || prop == "height" || prop == "r") {
                 changed = (n0->local_bounds.w != n1->local_bounds.w ||
                            n0->local_bounds.h != n1->local_bounds.h);

@@ -4,6 +4,7 @@
 #include "expr/value.h"
 #include "ir/effects.h"
 #include "ir/paint.h"
+#include "ir/resources.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -210,12 +211,31 @@ struct EvaluatedPath {
     std::optional<EvaluatedStroke> stroke;
 };
 
+struct EvaluatedPlacedGlyph {
+    std::string utf8;
+    double x = 0.0;
+    double y = 0.0;
+    double angle_deg = 0.0;
+    double advance = 0.0;
+    double ascent = 0.0;
+};
+
 struct EvaluatedText {
     std::string content;
     std::filesystem::path font_path;
     double size_px = 16.0;
     std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
+    ir::TextAlign text_align = ir::TextAlign::Left;
+    double max_width = 0.0;
+    double max_height = 0.0;
+    ir::TextWrapMode wrap = ir::TextWrapMode::None;
+    double line_height = 1.0;
+    double letter_spacing = 1.0;
+    double italic = 0.0;
+    bool on_path = false;
+    double start_offset_px = 0.0;
+    std::vector<EvaluatedPlacedGlyph> placed_glyphs;
 };
 
 struct EvaluatedImage {
