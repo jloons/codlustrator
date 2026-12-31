@@ -31,6 +31,7 @@ render_objs = render_env.StaticObject(
         "render/session.cpp",
         "render/renderer.cpp",
         "render/gif_exporter.cpp",
+        "render/storyboard.cpp",
     ]
 )
 

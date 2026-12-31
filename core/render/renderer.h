@@ -52,4 +52,17 @@ Result<uint32_t> render_animation_to_frames(const RenderSession& session,
                                             const std::filesystem::path& frames_dir,
                                             const AnimationExportOptions& anim_opts = {});
 
+struct StoryboardOptions {
+    uint32_t cols = 4;
+    uint32_t rows = 2;
+    double scale = 1.0;
+    bool scale_explicit = false;
+};
+
+Result<uint32_t> render_animation_storyboard(const RenderSession& session,
+                                             const ir::ProjectIR& project,
+                                             const eval::EvalOptions& base_eval_opts,
+                                             const std::filesystem::path& output_png,
+                                             const StoryboardOptions& sb_opts = {});
+
 } // namespace codlustrator::render

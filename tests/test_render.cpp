@@ -870,3 +870,71 @@ timeline:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("render_animation_storyboard produces a valid contact-sheet PNG and rejects static scenes") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage13_storyboard";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: sb\nentries:\n  default: @art/anim\n  still: @art/still\n");
+    write_f("art/anim.toon", R"(kind: scene
+artboard:
+  width: 120px
+  height: 80px
+  background: #101020
+nodes:
+  - id: dot
+    type: circle
+    x: 10px
+    y: 25px
+    r: 15px
+    fill: #ff4488
+timeline:
+  duration: 2.0s
+  tracks:
+    - target: dot.x
+      keyframes[2]{time,value,ease}:
+        0.0s,10px,linear
+        2.0s,80px,linear
+)");
+    write_f("art/still.toon", R"(kind: scene
+artboard:
+  width: 120px
+  height: 80px
+  background: #101020
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+
+    const std::filesystem::path out_png = tmp_dir / "sheet.png";
+    render::StoryboardOptions sb_opts;
+    sb_opts.cols = 4;
+    sb_opts.rows = 2;
+    auto res = render::render_animation_storyboard(session, loaded.value(), {}, out_png, sb_opts);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    CHECK(res.value() == 8);
+    REQUIRE(std::filesystem::exists(out_png));
+    CHECK(std::filesystem::file_size(out_png) > 500);
+
+    // Static scene without timeline -> E505
+    eval::EvalOptions still_opts;
+    still_opts.entry = "still";
+    auto bad = render::render_animation_storyboard(session, loaded.value(), still_opts,
+                                                   tmp_dir / "bad.png", sb_opts);
+    CHECK_FALSE(bad.ok());
+    CHECK(bad.diagnostics().format_all().find("E505") != std::string::npos);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

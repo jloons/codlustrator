@@ -44,6 +44,7 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
     // Evaluate frame 0 to obtain timeline duration and artboard dimensions.
     eval::EvalOptions opts = base_eval_opts;
     opts.text_measurer = &session.text_measurer();
+    opts.image_prober = &session.image_prober();
     opts.time_sec = 0.0;
 
     auto first_eval = eval::evaluate_project(project, opts);
