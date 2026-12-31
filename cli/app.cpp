@@ -76,8 +76,11 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
             << "If -o/--out is omitted, writes to <project>/<paths.renders>/<entry>.png.\n"
             << "If [entry] is omitted, renders 'entries.default' from project.toon.\n\n"
             << "Options:\n"
-            << "  -o, --out <path.png>    Explicit output PNG file path (optional)\n"
+            << "  -o, --out <path>        Explicit output PNG or GIF path (optional)\n"
             << "  --all                   Render all entries declared in project.toon into renders/\n"
+            << "  --time <sec|ms>         Render a single timestamp frame (e.g. 0.75s, 500ms)\n"
+            << "  --fps <number>          Export animated GIF or PNG sequence at given FPS\n"
+            << "  --frames-dir <dir>      Export PNG frame sequence (frame_0001.png, ...) into dir\n"
             << "  --scale <factor>        Output pixel scale multiplier (default: 1.0)\n"
             << "  -p, --project <dir>     Project root directory (default: .)\n"
             << "  --param <key>=<value>   Override a parameter (repeatable)\n"
@@ -93,6 +96,7 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
             << "Options:\n"
             << "  --format <toon|json>    Output format (default: toon)\n"
             << "  --anchors               Include resolved named anchor coordinates\n"
+            << "  --time <sec|ms>         Inspect scene at an exact animation timestamp\n"
             << "  -p, --project <dir>     Project root directory (default: .)\n"
             << "  --param <key>=<value>   Override a parameter (repeatable)\n"
             << "  --palette <ref>         Override active palette\n"
@@ -117,6 +121,26 @@ void print_subcommand_help(std::string_view cmd, std::ostream& out) {
         return;
     }
     print_usage(out);
+}
+
+bool parse_time_arg(std::string_view sv, double& out) {
+    if (sv.empty()) return false;
+    double scale = 1.0;
+    if (sv.size() > 2 && sv.substr(sv.size() - 2) == "ms") {
+        scale = 0.001;
+        sv.remove_suffix(2);
+    } else if (sv.size() > 1 && sv.back() == 's') {
+        sv.remove_suffix(1);
+    }
+    if (sv.empty()) return false;
+    std::string tmp(sv);
+    char* end = nullptr;
+    const double v = std::strtod(tmp.c_str(), &end);
+    if (end != tmp.c_str() + tmp.size() || !std::isfinite(v) || v < 0.0) {
+        return false;
+    }
+    out = v * scale;
+    return true;
 }
 
 bool parse_positive_double(std::string_view sv, double& out) {
@@ -299,7 +323,10 @@ struct CommonArgs {
     std::string entry;
     eval::EvalOptions eval_opts;
     fs::path output_path;
+    fs::path frames_dir;
     bool render_all = false;
+    bool has_time = false;
+    std::optional<double> fps;
     double render_scale = 1.0;
     inspect::InspectFormat inspect_format = inspect::InspectFormat::Toon;
     bool include_anchors = false;
@@ -362,10 +389,33 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             out_args.eval_opts.strict = true;
         } else if (opt == "--offline") {
             out_args.eval_opts.offline = true;
+        } else if (opt == "--time") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            double t = 0.0;
+            if (!parse_time_arg(val, t)) {
+                err << "error: invalid --time value '" << val << "' (e.g. 0.75s, 500ms)\n";
+                return 2;
+            }
+            out_args.eval_opts.time_sec = t;
+            out_args.has_time = true;
         } else if (cmd == "render" && (opt == "-o" || opt == "--out")) {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
             out_args.output_path = fs::path(val);
+        } else if (cmd == "render" && opt == "--fps") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            double f = 0.0;
+            if (!parse_positive_double(val, f)) {
+                err << "error: invalid --fps value '" << val << "' (expected positive number)\n";
+                return 2;
+            }
+            out_args.fps = f;
+        } else if (cmd == "render" && opt == "--frames-dir") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            out_args.frames_dir = fs::path(val);
         } else if (cmd == "render" && opt == "--all") {
             out_args.render_all = true;
         } else if (cmd == "render" && opt == "--scale") {
@@ -410,6 +460,11 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             err << "error: '--all' cannot be combined with an explicit [entry]\n";
             return 2;
         }
+    }
+    if (cmd == "render" && out_args.has_time &&
+        (out_args.fps.has_value() || !out_args.frames_dir.empty())) {
+        err << "error: '--time' cannot be combined with '--fps' or '--frames-dir'\n";
+        return 2;
     }
 
     out_args.eval_opts.entry = out_args.entry;
@@ -468,6 +523,42 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
 
     if (cmd == "render") {
         const fs::path renders_dir = parsed.project_dir / project.manifest.paths.renders;
+
+        // PNG frame sequence export (--frames-dir)
+        if (!parsed.frames_dir.empty()) {
+            render::AnimationExportOptions aopts;
+            aopts.fps = parsed.fps.value_or(30.0);
+            aopts.scale = parsed.render_scale;
+            auto res = render::render_animation_to_frames(session, project, parsed.eval_opts,
+                                                          parsed.frames_dir, aopts);
+            emit_diagnostics(res.diagnostics(), err);
+            if (!res.ok()) return 1;
+            out << "rendered " << res.value() << " frame(s) -> " << parsed.frames_dir.string()
+                << " (" << aopts.fps << " fps)\n";
+            return 0;
+        }
+
+        // Animated GIF export (when --fps is given or -o ends in .gif)
+        const bool is_gif_out =
+            parsed.fps.has_value() || (!parsed.output_path.empty() &&
+                                       parsed.output_path.extension() == ".gif");
+        if (is_gif_out) {
+            const fs::path dest =
+                parsed.output_path.empty()
+                    ? (renders_dir / (derive_output_stem(project.manifest, parsed.entry) + ".gif"))
+                    : parsed.output_path;
+            render::AnimationExportOptions aopts;
+            aopts.fps = parsed.fps.value_or(30.0);
+            aopts.scale = parsed.render_scale;
+            auto res = render::render_animation_to_gif(session, project, parsed.eval_opts, dest,
+                                                       aopts);
+            emit_diagnostics(res.diagnostics(), err);
+            if (!res.ok()) return 1;
+            out << "rendered " << dest.string() << " (" << res.value() << " frames @ " << aopts.fps
+                << " fps)\n";
+            return 0;
+        }
+
         if (parsed.render_all) {
             if (project.manifest.entries.empty()) {
                 err << "error[E400]: no 'entries' declared in project.toon for --all\n";
