@@ -3,12 +3,14 @@ import os
 vars = Variables(None, ARGUMENTS)
 vars.Add(EnumVariable("mode", "Build mode", "debug", allowed_values=("debug", "release")))
 vars.Add(BoolVariable("sanitize", "Enable ASan + UBSan on first-party code in debug mode", True))
+vars.Add(BoolVariable("portable", "Link libstdc++ and libgcc statically (Linux release builds)", False))
 
 base_env = Environment(variables=vars, ENV=os.environ)
 Help(vars.GenerateHelpText(base_env))
 
 mode = base_env["mode"]
 use_sanitizers = (mode == "debug") and bool(base_env["sanitize"])
+use_portable = bool(base_env["portable"])
 
 if mode == "debug" and not use_sanitizers:
     build_dir = "build/debug-nosan"
@@ -50,6 +52,8 @@ if mode == "debug":
         fp_linkflags.append(san_flag)
 else:
     fp_cxxflags += ["-O3", "-DNDEBUG"]
+    if use_portable:
+        fp_linkflags += ["-static-libstdc++", "-static-libgcc"]
 
 firstparty_env = Environment(
     ENV=os.environ,

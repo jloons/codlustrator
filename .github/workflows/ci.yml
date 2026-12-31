@@ -73,21 +73,32 @@ jobs:
           docker run --rm codlustrator:ci --version
           docker run --rm -v "$PWD:$PWD" -w "$PWD" codlustrator:ci check --project examples/rig --strict
 
-  nix-check:
-    name: Nix Flake Build Check
+  portable-linux-check:
+    name: Portable Linux Binary Check (Debian 12 / glibc 2.36)
     runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm-slim
     steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            clang \
+            scons \
+            python3 \
+            git \
+            ca-certificates \
+            fonts-dejavu-core
+          rm -rf /var/lib/apt/lists/*
+
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@v32
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - name: Build and smoke test Nix package
+      - name: Build portable release binary and verify shared libs
         run: |
-          nix build --no-link --print-build-logs
-          nix run . -- --version
-          nix run . -- check --project examples/rig --strict
+          scons mode=release portable=yes -j"$(nproc)"
+          strip build/release/bin/codlustrator
+          ldd build/release/bin/codlustrator
+          ! ldd build/release/bin/codlustrator | grep -E "libstdc\+\+|libgcc_s"
+          ./build/release/bin/codlustrator --version
+          ./build/release/bin/codlustrator check --project examples/rig --strict

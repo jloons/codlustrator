@@ -48,6 +48,59 @@ jobs:
           scons mode=release -j"$(nproc)"
           scons mode=release test -j"$(nproc)"
 
+  build-linux-binary:
+    name: Build Portable Linux Binary (${{ matrix.arch }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:bookworm-slim
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            clang \
+            scons \
+            python3 \
+            git \
+            ca-certificates \
+            fonts-dejavu-core
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build portable release binary
+        run: |
+          scons mode=release portable=yes -j"$(nproc)"
+          scons mode=release portable=yes test -j"$(nproc)"
+          strip build/release/bin/codlustrator
+          ldd build/release/bin/codlustrator
+          ! ldd build/release/bin/codlustrator | grep -E "libstdc\+\+|libgcc_s"
+
+      - name: Package tarball
+        run: |
+          mkdir -p dist/pkg
+          cp build/release/bin/codlustrator dist/pkg/codlustrator
+          cp LICENSE README.md dist/pkg/
+          chmod 755 dist/pkg/codlustrator
+          tar -C dist/pkg -czf "dist/codlustrator-linux-${{ matrix.arch }}.tar.gz" codlustrator LICENSE README.md
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: codlustrator-linux-${{ matrix.arch }}
+          path: dist/codlustrator-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
   publish-container:
     name: Build & Push OCI Image to GHCR
     needs: verify
@@ -95,11 +148,23 @@ jobs:
   github-release:
     name: Create GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: publish-container
+    needs: [build-linux-binary, publish-container]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          sha256sum codlustrator-linux-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Create GitHub Release
         env:
@@ -109,6 +174,14 @@ jobs:
           VER="${TAG#v}"
           MINOR="$(echo "$VER" | awk -F. '{print $1"."$2}')"
           cat > /tmp/release_notes.md <<EOF
+          ## Native Linux User Install (Recommended, ~600 KB)
+
+          Installs directly into \`~/.local/bin/codlustrator\` (no root/container required; install \`git\` via your system package manager if using remote \`git:\` dependencies):
+
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/${TAG}/scripts/install.sh | bash -s -- --tag ${TAG}
+          \`\`\`
+
           ## Container Image (Podman & Docker)
 
           \`\`\`bash
@@ -116,8 +189,8 @@ jobs:
           podman pull ghcr.io/jloons/codlustrator:${VER}
           # or: docker pull ghcr.io/jloons/codlustrator:${VER}
 
-          # Install ~/.local/bin/codlustrator wrapper on Linux
-          curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/${TAG}/scripts/install.sh | bash -s -- --tag ${VER}
+          # Install container-backed ~/.local/bin/codlustrator wrapper
+          curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/${TAG}/scripts/install.sh | bash -s -- --container --tag ${VER}
           \`\`\`
 
           Run directly without installing:
@@ -126,6 +199,8 @@ jobs:
           \`\`\`
           EOF
           gh release create "${TAG}" \
+            dist/codlustrator-linux-*.tar.gz \
+            dist/SHA256SUMS \
             --title "codlustrator ${TAG}" \
             --notes-file /tmp/release_notes.md \
             --generate-notes
