@@ -200,8 +200,7 @@ void check_bounds_recursive(const std::vector<eval::EvaluatedNode>& nodes,
         }
 
         const auto* grp = std::get_if<eval::EvaluatedGroup>(&n.payload);
-        const bool node_clips =
-            (grp && grp->clip_to_bounds) || n.clip_node != nullptr || !n.clip_path_cmds.empty();
+        const bool node_clips = (grp && grp->clip_to_bounds) || n.clip_node != nullptr;
 
         // Check visible leaf nodes (or clipped container groups) when not already clipped by an ancestor.
         const bool should_check = !inside_clipped_ancestor && (!grp || node_clips);

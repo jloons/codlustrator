@@ -248,7 +248,6 @@ struct NodeIR {
     std::optional<NumberProp> opacity;
     std::optional<BoolProp> visible;
     std::optional<std::string> style_ref;
-    std::optional<std::string> clip_path;
     std::shared_ptr<NodeIR> clip_node;
     std::optional<MaskIR> mask;
     std::vector<EffectIR> effects;

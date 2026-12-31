@@ -2117,9 +2117,6 @@ private:
             } else if (base_style && !base_style->effects.empty()) {
                 arena_[my_idx].node.effects = eval_effects(base_style->effects, scope, ir_node.id);
             }
-            if (ir_node.clip_path.has_value()) {
-                arena_[my_idx].node.clip_path_cmds = parse_svg_path_d(*ir_node.clip_path);
-            }
             if (ir_node.clip_node) {
                 if (auto ev = evaluate_isolated_node(*ir_node.clip_node, scope, depth + 1)) {
                     arena_[my_idx].node.clip_node = std::make_shared<EvaluatedNode>(std::move(*ev));

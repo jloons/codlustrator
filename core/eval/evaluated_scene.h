@@ -329,7 +329,6 @@ struct EvaluatedNode {
     double opacity = 1.0;
     bool visible = true;
     ir::BlendMode blend = ir::BlendMode::Normal;
-    std::vector<EvaluatedPathCommand> clip_path_cmds;
     std::shared_ptr<EvaluatedNode> clip_node;
     std::optional<EvaluatedMask> mask;
     std::vector<EvaluatedEffect> effects;

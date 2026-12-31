@@ -1487,9 +1487,6 @@ private:
         if (const auto* v = obj.get("opacity")) node.opacity = parse_number_prop(*v);
         if (const auto* v = obj.get("visible")) node.visible = parse_bool_prop(*v);
         if (const auto* v = obj.get("style"); v && v->is_string()) node.style_ref = v->as_string();
-        if (const auto* v = obj.get("clip_path"); v && v->is_string()) {
-            node.clip_path = v->as_string();
-        }
         if (const auto* effs = obj.get("effects")) {
             node.effects = parse_effects_list(*effs);
         }
@@ -1991,9 +1988,16 @@ private:
                 const auto* fw = frow.get("stroke.width");
                 const auto* fcap = frow.get("stroke.cap");
                 const auto* fjoin = frow.get("stroke.join");
-                if (nested_st) {
+                const auto* fdoff = frow.get("stroke.dash_offset");
+                const bool has_flat_st = fc || fw || fcap || fjoin || fdoff;
+                if (nested_st && has_flat_st) {
+                    diags_.add_error(
+                        "E203",
+                        "cannot mix nested 'stroke' object with flat 'stroke.*' fields on polymesh face",
+                        frow.span);
+                } else if (nested_st) {
                     face.stroke = parse_stroke(*nested_st);
-                } else if (fc || fw || fcap || fjoin) {
+                } else if (has_flat_st) {
                     ir::StrokeIR st;
                     st.span = frow.span;
                     if (fc) {
@@ -2006,6 +2010,7 @@ private:
                     if (fw) st.width = parse_length_prop(*fw);
                     if (fcap && fcap->is_string()) st.cap = fcap->as_string();
                     if (fjoin && fjoin->is_string()) st.join = fjoin->as_string();
+                    if (fdoff) st.dash_offset = parse_length_prop(*fdoff);
                     face.stroke = std::move(st);
                 }
                 pm.faces.push_back(std::move(face));

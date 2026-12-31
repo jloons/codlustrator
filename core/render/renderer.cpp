@@ -806,23 +806,6 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
 
     if (!paint) return nullptr;
 
-    // Apply vector clip_path (legacy/raw path string) in node-local space.
-    if (!node.clip_path_cmds.empty()) {
-        if (tvg::Shape* clipper = build_path_shape(node.clip_path_cmds)) {
-            auto* clipped = tvg::Scene::gen();
-            if (clipped) {
-                clipped->add(paint);
-                if (clipped->clip(clipper) != tvg::Result::Success) {
-                    tvg::Paint::rel(clipper);
-                }
-                paint = clipped;
-                needs_transform_wrapper = true;
-            } else {
-                tvg::Paint::rel(clipper);
-            }
-        }
-    }
-
     // Apply structured vector `clip:` shape node in node-local space.
     if (node.clip_node) {
         if (tvg::Shape* clipper = build_shape_geometry(*node.clip_node)) {

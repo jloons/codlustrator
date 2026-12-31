@@ -369,7 +369,7 @@ constexpr std::array<FieldSpec, 3> kPolyMeshVertexRowFields = {{
     {"y", "Length", true, false},
 }};
 
-constexpr std::array<FieldSpec, 10> kPolyMeshFaceRowFields = {{
+constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
     {"vertices", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -377,12 +377,13 @@ constexpr std::array<FieldSpec, 10> kPolyMeshFaceRowFields = {{
     {"stroke.width", "Length", false, false},
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
+    {"stroke.dash_offset", "Length", false, false},
     {"opacity", "Number", false, false},
     {"style", "StyleRef", false, false},
     {"id", "String", false, false},
 }};
 
-// Per-node schemas (20 common fields + payload-specific fields).
+// Per-node schemas (19 common fields + payload-specific fields).
 #define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
     {"id", "String", false, false},                                                                \
     {"type", "String", true, false},                                                               \
@@ -396,7 +397,6 @@ constexpr std::array<FieldSpec, 10> kPolyMeshFaceRowFields = {{
     {"opacity", "Number", false, true},                                                            \
     {"visible", "Bool", false, false},                                                             \
     {"style", "StyleRef", false, false},                                                           \
-    {"clip_path", "String", false, false},                                                         \
     {"clip", "Bool|Node", false, false},                                                           \
     {"mask", "Mask", false, false},                                                                \
     {"effects", "EffectList", false, false},                                                       \
@@ -405,7 +405,7 @@ constexpr std::array<FieldSpec, 10> kPolyMeshFaceRowFields = {{
     {"pin", "AnchorLink", false, false},                                                           \
     {"attach", "AnchorLink", false, false}
 
-constexpr std::array<FieldSpec, 26> kRectNodeFields = {{
+constexpr std::array<FieldSpec, 25> kRectNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", true, true},
     {"height", "Length", true, true},
@@ -415,14 +415,14 @@ constexpr std::array<FieldSpec, 26> kRectNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kCircleNodeFields = {{
+constexpr std::array<FieldSpec, 22> kCircleNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"r", "Length", true, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 24> kEllipseNodeFields = {{
+constexpr std::array<FieldSpec, 23> kEllipseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"rx", "Length", true, true},
     {"ry", "Length", true, true},
@@ -430,7 +430,7 @@ constexpr std::array<FieldSpec, 24> kEllipseNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 25> kLineNodeFields = {{
+constexpr std::array<FieldSpec, 24> kLineNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"x1", "Length", true, false},
     {"y1", "Length", true, false},
@@ -439,14 +439,14 @@ constexpr std::array<FieldSpec, 25> kLineNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kPolygonNodeFields = {{
+constexpr std::array<FieldSpec, 22> kPolygonNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"points", "PointList", true, false},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 24> kPathNodeFields = {{
+constexpr std::array<FieldSpec, 23> kPathNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"d", "String", false, false},
     {"commands", "Table", false, false},
@@ -454,7 +454,7 @@ constexpr std::array<FieldSpec, 24> kPathNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 36> kTextNodeFields = {{
+constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"content", "String", true, false},
     {"font", "FontRef", false, false},
@@ -474,7 +474,7 @@ constexpr std::array<FieldSpec, 36> kTextNodeFields = {{
     {"path_overflow", "TextPathOverflow", false, false},
 }};
 
-constexpr std::array<FieldSpec, 26> kImageNodeFields = {{
+constexpr std::array<FieldSpec, 25> kImageNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"src", "String", true, false},
     {"width", "Length", false, true},
@@ -484,7 +484,7 @@ constexpr std::array<FieldSpec, 26> kImageNodeFields = {{
     {"filter", "ImageFilter", false, false},
 }};
 
-constexpr std::array<FieldSpec, 25> kGroupNodeFields = {{
+constexpr std::array<FieldSpec, 24> kGroupNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", false, true},
     {"height", "Length", false, true},
@@ -493,20 +493,20 @@ constexpr std::array<FieldSpec, 25> kGroupNodeFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kUseNodeFields = {{
+constexpr std::array<FieldSpec, 22> kUseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"ref", "GraphicRef", true, false},
     {"with", "Object", false, false},
     {"slots", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kSlotNodeFields = {{
+constexpr std::array<FieldSpec, 21> kSlotNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"name", "String", true, false},
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 36> kPatternNodeFields = {{
+constexpr std::array<FieldSpec, 35> kPatternNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"mode", "PatternMode", true, false},
     {"count", "Int", false, false},
@@ -526,7 +526,7 @@ constexpr std::array<FieldSpec, 36> kPatternNodeFields = {{
     {"node", "Node", true, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kPolyMeshNodeFields = {{
+constexpr std::array<FieldSpec, 21> kPolyMeshNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"vertices", "Table", true, false},
     {"faces", "Table", true, false},
@@ -610,6 +610,9 @@ size_t levenshtein_distance(std::string_view a, std::string_view b) {
 
 std::string suggest_hint(std::string_view key, const ObjectSchema& schema) {
     // High-signal contextual hints for common SVG/CSS/schema mistakes.
+    if (key == "clip_path") {
+        return "use 'clip: { type: path, d: ... }' instead";
+    }
     if (schema.context_name == "group node" && key == "children") {
         return "did you mean 'nodes'?";
     }

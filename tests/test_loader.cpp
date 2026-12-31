@@ -756,4 +756,33 @@ nodes:
     CHECK(msg.find("duplicate polymesh vertex id") != std::string::npos);
     CHECK(msg.find("unknown vertex 'ghost'") != std::string::npos);
     CHECK(msg.find("at least 3 vertices") != std::string::npos);
+
+    // Legacy clip_path rejected with E220 + hint; mixed nested/flat stroke on polymesh face -> E203
+    TempDir bad_clip("legacy_clip_and_mixed_stroke");
+    bad_clip.write_file("project.toon", "name: badclip\n");
+    bad_clip.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: r
+    type: rect
+    width: 50px
+    height: 50px
+    clip_path: "M 0 0 L 10 0 L 10 10 Z"
+  - id: m
+    type: polymesh
+    vertices[3]{id,x,y}:
+      a,0px,0px
+      b,10px,0px
+      c,0px,10px
+    faces[1]{vertices,stroke,stroke.width}:
+      "a b c",{ color: #ffffff },2px
+)");
+    auto bad_clip_res = loader::load_project(bad_clip.path);
+    CHECK_FALSE(bad_clip_res.ok());
+    const std::string cmsg = bad_clip_res.diagnostics().format_all();
+    CHECK(cmsg.find("E220") != std::string::npos);
+    CHECK(cmsg.find("use 'clip: { type: path, d: ... }' instead") != std::string::npos);
+    CHECK(cmsg.find("E203") != std::string::npos);
 }
