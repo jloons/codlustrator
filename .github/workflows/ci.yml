@@ -98,6 +98,7 @@ jobs:
       - name: Build portable release binary and verify shared libs
         run: |
           scons mode=release portable=yes -j"$(nproc)"
+          scons mode=release portable=yes test -j"$(nproc)"
           strip build/release/bin/codlustrator
           ldd build/release/bin/codlustrator
           ! ldd build/release/bin/codlustrator | grep -E "libstdc\+\+|libgcc_s"
