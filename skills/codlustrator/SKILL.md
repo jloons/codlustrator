@@ -7,6 +7,33 @@ description: Author, validate, inspect, and render declarative multi-file vector
 
 Use **codlustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, or PNG frame sequences via ThorVG.
 
+## Locating & Running the CLI
+
+Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the executable in this order:
+
+1. **System / user `PATH` (including `~/.local/bin/codlustrator` wrapper):** `command -v codlustrator`
+2. **Local engine build (if working inside the engine repo):** `./build/release/bin/codlustrator` or `./build/debug/bin/codlustrator`
+3. **Container image (Podman or Docker, no host install required):**
+   ```bash
+   # Podman
+   podman run --rm -v "$PWD:$PWD" -w "$PWD" \
+     -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
+     -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
+     ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
+
+   # Docker (Linux UID-safe)
+   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+     -v "$PWD:$PWD" -w "$PWD" \
+     -v "${HOME}/.cache/codlustrator:/codlustrator-cache" \
+     -e CODLUSTRATOR_CACHE_DIR=/codlustrator-cache \
+     ghcr.io/jloons/codlustrator:0.1 <subcommand> [args...]
+   ```
+   *(If a project uses local `deps:` outside `$PWD`, mount the shared parent directory via `CODLUSTRATOR_ROOT=<parent>` with the wrapper or adjust `-v <parent>:<parent>`.)*
+4. **Linux wrapper installer (if missing):**
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+   ```
+
 ## Recommended AI & Developer Workflow
 
 Always iterate in this tight feedback loop instead of guessing coordinates:

@@ -4,7 +4,24 @@
 
 Instead of storing artwork inside monolithic binary files or giant single-file SVGs, a `codlustrator` project organizes reusable design entities (palettes, styles, fonts) and graphical artwork (scenes, templates, components) as small, human- and AI-friendly `.toon` source files that compose like software libraries and render cleanly via [ThorVG](https://github.com/thorvg/thorvg).
 
-## Quickstart
+## Quick Install (Linux via Podman or Docker)
+
+Install the `~/.local/bin/codlustrator` container wrapper backed by `ghcr.io/jloons/codlustrator:0.1`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+codlustrator --version
+```
+
+Or run directly from the OCI image without installing anything:
+
+```bash
+podman run --rm -v "$PWD:$PWD" -w "$PWD" ghcr.io/jloons/codlustrator:0.1 --version
+```
+
+See [docs/containers.md](docs/containers.md) for Docker usage, local `Containerfile` builds, SELinux notes, and `CODLUSTRATOR_ROOT`.
+
+## Build from Source & Quickstart
 
 ```bash
 # Build debug binary (Clang C++20 + ASan/UBSan on first-party code)
@@ -51,13 +68,16 @@ codlustrator/
 ├── tests/         # doctest unit & end-to-end integration tests
 ├── examples/      # Reference projects (`examples/flyer/`, `examples/flyer-lib/`, `examples/rig/`)
 ├── skills/        # Canonical cross-agent Skill (`SKILL.md`) embedded into `codlustrator guide` & `init`
-├── docs/          # Permanent engineering, architecture, build, and language docs
+├── scripts/       # Linux Podman/Docker wrapper installer (`scripts/install.sh`)
+├── Containerfile  # Multi-stage Podman/Docker image definition (published to GHCR)
+├── docs/          # Permanent engineering, architecture, build, container, and language docs
 ├── specs/         # Graduated stage roadmap archive (see `specs/README.md`)
 └── build/         # Out-of-tree SCons build artifacts (gitignored)
 ```
 
 ## Documentation
 
+- Container installation & usage (Podman/Docker): [docs/containers.md](docs/containers.md)
 - Architecture overview: [docs/architecture.md](docs/architecture.md)
 - Build & sanitizers guide: [docs/build.md](docs/build.md)
 - `.toon` language & project schema: [docs/language.md](docs/language.md)

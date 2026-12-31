@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `codlustrator` executable (`build/<mode>/bin/codlustrator`) is a thin shell over `core/` and `libs/` with zero direct third-party dependencies.
+The `codlustrator` executable (`build/<mode>/bin/codlustrator`) is a thin shell over `core/` and `libs/` with zero direct third-party dependencies. For container installation via Podman/Docker (`ghcr.io/jloons/codlustrator`), see [docs/containers.md](../../docs/containers.md).
 
 ## Exit Codes
 
