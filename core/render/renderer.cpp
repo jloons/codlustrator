@@ -8,6 +8,7 @@
 #include <deque>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <string>
 
 #if defined(_WIN32)
@@ -56,6 +57,53 @@ tvg::FillSpread to_tvg_spread(ir::GradientSpread spread) noexcept {
         case ir::GradientSpread::Repeat: return tvg::FillSpread::Repeat;
     }
     return tvg::FillSpread::Pad;
+}
+
+tvg::FilterMethod to_tvg_filter(ir::ImageFilter filter) noexcept {
+    switch (filter) {
+        case ir::ImageFilter::Bilinear: return tvg::FilterMethod::Bilinear;
+        case ir::ImageFilter::Nearest: return tvg::FilterMethod::Nearest;
+    }
+    return tvg::FilterMethod::Bilinear;
+}
+
+tvg::MaskMethod to_tvg_mask_method(ir::MaskMethod m) noexcept {
+    switch (m) {
+        case ir::MaskMethod::Alpha: return tvg::MaskMethod::Alpha;
+        case ir::MaskMethod::InvAlpha: return tvg::MaskMethod::InvAlpha;
+        case ir::MaskMethod::Luma: return tvg::MaskMethod::Luma;
+        case ir::MaskMethod::InvLuma: return tvg::MaskMethod::InvLuma;
+        case ir::MaskMethod::Add: return tvg::MaskMethod::Add;
+        case ir::MaskMethod::Subtract: return tvg::MaskMethod::Subtract;
+        case ir::MaskMethod::Intersect: return tvg::MaskMethod::Intersect;
+        case ir::MaskMethod::Difference: return tvg::MaskMethod::Difference;
+        case ir::MaskMethod::Lighten: return tvg::MaskMethod::Lighten;
+        case ir::MaskMethod::Darken: return tvg::MaskMethod::Darken;
+    }
+    return tvg::MaskMethod::Alpha;
+}
+
+tvg::BlendMethod to_tvg_blend_method(ir::BlendMode b) noexcept {
+    switch (b) {
+        case ir::BlendMode::Normal: return tvg::BlendMethod::Normal;
+        case ir::BlendMode::Multiply: return tvg::BlendMethod::Multiply;
+        case ir::BlendMode::Screen: return tvg::BlendMethod::Screen;
+        case ir::BlendMode::Overlay: return tvg::BlendMethod::Overlay;
+        case ir::BlendMode::Darken: return tvg::BlendMethod::Darken;
+        case ir::BlendMode::Lighten: return tvg::BlendMethod::Lighten;
+        case ir::BlendMode::ColorDodge: return tvg::BlendMethod::ColorDodge;
+        case ir::BlendMode::ColorBurn: return tvg::BlendMethod::ColorBurn;
+        case ir::BlendMode::HardLight: return tvg::BlendMethod::HardLight;
+        case ir::BlendMode::SoftLight: return tvg::BlendMethod::SoftLight;
+        case ir::BlendMode::Difference: return tvg::BlendMethod::Difference;
+        case ir::BlendMode::Exclusion: return tvg::BlendMethod::Exclusion;
+        case ir::BlendMode::Hue: return tvg::BlendMethod::Hue;
+        case ir::BlendMode::Saturation: return tvg::BlendMethod::Saturation;
+        case ir::BlendMode::Color: return tvg::BlendMethod::Color;
+        case ir::BlendMode::Luminosity: return tvg::BlendMethod::Luminosity;
+        case ir::BlendMode::Add: return tvg::BlendMethod::Add;
+    }
+    return tvg::BlendMethod::Normal;
 }
 
 struct RenderContext {
@@ -155,6 +203,76 @@ tvg::Picture* build_raster_gradient_picture(RenderContext& ctx, const eval::Eval
     return pic;
 }
 
+tvg::Picture* build_fitted_image_paint(RenderContext& ctx, const fs::path& src_path,
+                                       double natural_w, double natural_h,
+                                       const eval::WorldBounds& target_bounds, ir::ImageFit fit,
+                                       double align_x, double align_y, double offset_x,
+                                       double offset_y, double user_scale, double rotate_deg,
+                                       ir::ImageFilter filter) {
+    auto* pic = tvg::Picture::gen();
+    if (!pic) return nullptr;
+    if (pic->load(src_path.string().c_str()) != tvg::Result::Success) {
+        ctx.diags.add_error("E503", "failed to load image '" + src_path.string() + "' in ThorVG",
+                            {});
+        tvg::Paint::rel(pic);
+        return nullptr;
+    }
+    pic->filter(to_tvg_filter(filter));
+
+    float pw = 0.0f;
+    float ph = 0.0f;
+    pic->size(&pw, &ph);
+    double iw = (pw > 0.0f) ? static_cast<double>(pw) : natural_w;
+    double ih = (ph > 0.0f) ? static_cast<double>(ph) : natural_h;
+    if (iw <= 0.0) iw = (target_bounds.w > 0.0) ? target_bounds.w : 1.0;
+    if (ih <= 0.0) ih = (target_bounds.h > 0.0) ? target_bounds.h : 1.0;
+
+    const double tw = (target_bounds.w > 0.0) ? target_bounds.w : iw;
+    const double th = (target_bounds.h > 0.0) ? target_bounds.h : ih;
+
+    double sx = 1.0;
+    double sy = 1.0;
+    switch (fit) {
+        case ir::ImageFit::Stretch:
+            sx = tw / iw;
+            sy = th / ih;
+            break;
+        case ir::ImageFit::Contain: {
+            const double s = std::min(tw / iw, th / ih);
+            sx = s;
+            sy = s;
+            break;
+        }
+        case ir::ImageFit::Cover: {
+            const double s = std::max(tw / iw, th / ih);
+            sx = s;
+            sy = s;
+            break;
+        }
+    }
+
+    sx *= user_scale;
+    sy *= user_scale;
+
+    const double dw = iw * sx;
+    const double dh = ih * sy;
+    const double tx = target_bounds.x + (tw - dw) * align_x + offset_x;
+    const double ty = target_bounds.y + (th - dh) * align_y + offset_y;
+
+    eval::Matrix3x3 m = eval::Matrix3x3::scale(sx, sy);
+    if (std::abs(rotate_deg) > 1e-9) {
+        const double cx = dw * 0.5;
+        const double cy = dh * 0.5;
+        m = eval::Matrix3x3::multiply(eval::Matrix3x3::translate(-cx, -cy), m);
+        m = eval::Matrix3x3::multiply(eval::Matrix3x3::rotate_deg(rotate_deg), m);
+        m = eval::Matrix3x3::multiply(eval::Matrix3x3::translate(tx + cx, ty + cy), m);
+    } else {
+        m = eval::Matrix3x3::multiply(eval::Matrix3x3::translate(tx, ty), m);
+    }
+    pic->transform(to_tvg_matrix(m));
+    return pic;
+}
+
 void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedStroke>& stroke) {
     if (!stroke.has_value() || stroke->width <= 0.0) return;
     shape->strokeWidth(static_cast<float>(stroke->width));
@@ -165,6 +283,15 @@ void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedSt
     }
     shape->strokeCap(to_tvg_cap(stroke->cap));
     shape->strokeJoin(to_tvg_join(stroke->join));
+    if (!stroke->dash.empty()) {
+        std::vector<float> dashes;
+        dashes.reserve(stroke->dash.size());
+        for (double d : stroke->dash) {
+            dashes.push_back(static_cast<float>(d));
+        }
+        shape->strokeDash(dashes.data(), static_cast<uint32_t>(dashes.size()),
+                          static_cast<float>(stroke->dash_offset));
+    }
 }
 
 void apply_shape_paint(tvg::Shape* shape, const std::optional<eval::EvaluatedPaint>& fill,
@@ -177,6 +304,33 @@ void apply_shape_paint(tvg::Shape* shape, const std::optional<eval::EvaluatedPai
         }
     }
     apply_shape_stroke(shape, stroke);
+}
+
+tvg::Shape* build_path_shape(const std::vector<eval::EvaluatedPathCommand>& commands) {
+    if (commands.empty()) return nullptr;
+    auto* shape = tvg::Shape::gen();
+    if (!shape) return nullptr;
+    for (const auto& cmd : commands) {
+        switch (cmd.op) {
+            case 'M':
+                shape->moveTo(static_cast<float>(cmd.x), static_cast<float>(cmd.y));
+                break;
+            case 'L':
+                shape->lineTo(static_cast<float>(cmd.x), static_cast<float>(cmd.y));
+                break;
+            case 'C':
+                shape->cubicTo(static_cast<float>(cmd.x1), static_cast<float>(cmd.y1),
+                               static_cast<float>(cmd.x2), static_cast<float>(cmd.y2),
+                               static_cast<float>(cmd.x), static_cast<float>(cmd.y));
+                break;
+            case 'Z':
+                shape->close();
+                break;
+            default:
+                break;
+        }
+    }
+    return shape;
 }
 
 tvg::Shape* build_shape_geometry(const eval::EvaluatedNode& node) {
@@ -217,30 +371,7 @@ tvg::Shape* build_shape_geometry(const eval::EvaluatedNode& node) {
         return shape;
     }
     if (const auto* path = std::get_if<eval::EvaluatedPath>(&node.payload)) {
-        if (path->commands.empty()) return nullptr;
-        auto* shape = tvg::Shape::gen();
-        if (!shape) return nullptr;
-        for (const auto& cmd : path->commands) {
-            switch (cmd.op) {
-                case 'M':
-                    shape->moveTo(static_cast<float>(cmd.x), static_cast<float>(cmd.y));
-                    break;
-                case 'L':
-                    shape->lineTo(static_cast<float>(cmd.x), static_cast<float>(cmd.y));
-                    break;
-                case 'C':
-                    shape->cubicTo(static_cast<float>(cmd.x1), static_cast<float>(cmd.y1),
-                                   static_cast<float>(cmd.x2), static_cast<float>(cmd.y2),
-                                   static_cast<float>(cmd.x), static_cast<float>(cmd.y));
-                    break;
-                case 'Z':
-                    shape->close();
-                    break;
-                default:
-                    break;
-            }
-        }
-        return shape;
+        return build_path_shape(path->commands);
     }
     return nullptr;
 }
@@ -248,12 +379,22 @@ tvg::Shape* build_shape_geometry(const eval::EvaluatedNode& node) {
 tvg::Paint* build_vector_shape_paint(RenderContext& ctx, const eval::EvaluatedNode& node,
                                      const std::optional<eval::EvaluatedPaint>& fill,
                                      const std::optional<eval::EvaluatedStroke>& stroke) {
-    if (fill.has_value() && fill->is_raster_gradient()) {
+    const bool is_image_fill = fill.has_value() && fill->is_image_fill();
+    if (fill.has_value() && (fill->is_raster_gradient() || is_image_fill)) {
         auto* outer = tvg::Scene::gen();
         if (!outer) return nullptr;
 
-        tvg::Picture* pic = build_raster_gradient_picture(
-            ctx, *fill, node.local_bounds, matrix_max_scale(node.world_transform));
+        tvg::Picture* pic = nullptr;
+        if (is_image_fill) {
+            const auto& imgf = std::get<eval::EvaluatedImageFill>(fill->value);
+            pic = build_fitted_image_paint(ctx, imgf.src_path, imgf.natural_w, imgf.natural_h,
+                                           node.local_bounds, imgf.fit, imgf.align_x, imgf.align_y,
+                                           imgf.offset_x, imgf.offset_y, imgf.scale,
+                                           imgf.rotate_deg, imgf.filter);
+        } else {
+            pic = build_raster_gradient_picture(ctx, *fill, node.local_bounds,
+                                                matrix_max_scale(node.world_transform));
+        }
         if (pic) {
             auto* fill_scene = tvg::Scene::gen();
             if (fill_scene) {
@@ -290,12 +431,163 @@ tvg::Paint* build_vector_shape_paint(RenderContext& ctx, const eval::EvaluatedNo
     return shape;
 }
 
+tvg::Paint* apply_inner_effect(tvg::Paint* current, const eval::WorldBounds& lb,
+                               const eval::EvaluatedColor& color, double opacity, double offset_x,
+                               double offset_y, double blur, int quality) {
+    auto* wrapper = tvg::Scene::gen();
+    if (!wrapper) return current;
+
+    tvg::Paint* hole_mask = current->duplicate();
+    tvg::Paint* clip_mask = current->duplicate();
+    if (!hole_mask || !clip_mask) {
+        if (hole_mask) tvg::Paint::rel(hole_mask);
+        if (clip_mask) tvg::Paint::rel(clip_mask);
+        tvg::Paint::rel(wrapper);
+        return current;
+    }
+
+    tvg::Paint* shifted_hole = hole_mask;
+    if (auto* shift_scene = tvg::Scene::gen()) {
+        shift_scene->add(hole_mask);
+        if (std::abs(offset_x) > 1e-6 || std::abs(offset_y) > 1e-6) {
+            shift_scene->translate(static_cast<float>(offset_x), static_cast<float>(offset_y));
+        }
+        shifted_hole = shift_scene;
+    }
+
+    const double pad = std::ceil(3.0 * blur + std::hypot(offset_x, offset_y) + 8.0);
+    auto* inv_fill = tvg::Shape::gen();
+    auto* blur_scene = tvg::Scene::gen();
+    auto* clipped_scene = tvg::Scene::gen();
+    if (!inv_fill || !blur_scene || !clipped_scene) {
+        if (inv_fill) tvg::Paint::rel(inv_fill);
+        if (blur_scene) tvg::Paint::rel(blur_scene);
+        if (clipped_scene) tvg::Paint::rel(clipped_scene);
+        tvg::Paint::rel(shifted_hole);
+        tvg::Paint::rel(clip_mask);
+        tvg::Paint::rel(wrapper);
+        return current;
+    }
+
+    inv_fill->appendRect(static_cast<float>(lb.x - pad), static_cast<float>(lb.y - pad),
+                         static_cast<float>(lb.w + 2.0 * pad),
+                         static_cast<float>(lb.h + 2.0 * pad), 0.0f, 0.0f);
+    inv_fill->fill(color.r, color.g, color.b, 255);
+    if (inv_fill->mask(shifted_hole, tvg::MaskMethod::InvAlpha) != tvg::Result::Success) {
+        tvg::Paint::rel(shifted_hole);
+    }
+
+    if (blur_scene->add(inv_fill) != tvg::Result::Success) {
+        tvg::Paint::rel(inv_fill);
+    }
+    if (blur > 0.0) {
+        blur_scene->add(tvg::SceneEffect::GaussianBlur, blur, 0, 0, quality);
+    }
+
+    tvg::Paint* clip_target = clip_mask;
+    if (auto* clip_mask_scene = tvg::Scene::gen()) {
+        clip_mask_scene->add(clip_mask);
+        clip_target = clip_mask_scene;
+    }
+
+    if (clipped_scene->add(blur_scene) != tvg::Result::Success) {
+        tvg::Paint::rel(blur_scene);
+    }
+    if (clipped_scene->mask(clip_target, tvg::MaskMethod::Alpha) != tvg::Result::Success) {
+        tvg::Paint::rel(clip_target);
+    }
+    const double eff_op =
+        std::clamp(opacity, 0.0, 1.0) * (static_cast<double>(color.a) / 255.0);
+    clipped_scene->opacity(opacity_to_u8(eff_op));
+
+    wrapper->add(current);
+    wrapper->add(clipped_scene);
+    return wrapper;
+}
+
+tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
+    if (!paint || node.effects.empty()) return paint;
+    tvg::Paint* current = paint;
+
+    for (const auto& eff : node.effects) {
+        if (const auto* ds = std::get_if<eval::EvaluatedDropShadow>(&eff.value)) {
+            auto* s = tvg::Scene::gen();
+            if (!s) continue;
+            s->add(current);
+            const double dist = std::hypot(ds->offset_x, ds->offset_y);
+            const double tvg_angle =
+                (dist > 1e-6)
+                    ? std::fmod(std::atan2(ds->offset_x, -ds->offset_y) * 180.0 /
+                                        std::numbers::pi +
+                                    360.0,
+                                360.0)
+                    : 180.0;
+            const int alpha = static_cast<int>(std::lround(
+                std::clamp(ds->opacity, 0.0, 1.0) * static_cast<double>(ds->color.a)));
+            s->add(tvg::SceneEffect::DropShadow, static_cast<int>(ds->color.r),
+                   static_cast<int>(ds->color.g), static_cast<int>(ds->color.b), alpha, tvg_angle,
+                   dist, ds->blur, ds->quality);
+            current = s;
+        } else if (const auto* og = std::get_if<eval::EvaluatedOuterGlow>(&eff.value)) {
+            if (og->self_color) {
+                auto* wrapper = tvg::Scene::gen();
+                auto* glow_scene = tvg::Scene::gen();
+                tvg::Paint* dup = current->duplicate();
+                if (wrapper && glow_scene && dup) {
+                    glow_scene->add(dup);
+                    if (og->blur > 0.0) {
+                        glow_scene->add(tvg::SceneEffect::GaussianBlur, og->blur, 0, 0,
+                                        og->quality);
+                    }
+                    glow_scene->opacity(opacity_to_u8(og->opacity));
+                    wrapper->add(glow_scene);
+                    wrapper->add(current);
+                    current = wrapper;
+                } else {
+                    if (dup) tvg::Paint::rel(dup);
+                    if (glow_scene) tvg::Paint::rel(glow_scene);
+                    if (wrapper) tvg::Paint::rel(wrapper);
+                }
+            } else {
+                auto* s = tvg::Scene::gen();
+                if (!s) continue;
+                s->add(current);
+                const int alpha = static_cast<int>(std::lround(
+                    std::clamp(og->opacity, 0.0, 1.0) * static_cast<double>(og->color.a)));
+                s->add(tvg::SceneEffect::DropShadow, static_cast<int>(og->color.r),
+                       static_cast<int>(og->color.g), static_cast<int>(og->color.b), alpha, 0.0,
+                       0.0, og->blur, og->quality);
+                current = s;
+            }
+        } else if (const auto* bl = std::get_if<eval::EvaluatedBlur>(&eff.value)) {
+            if (bl->sigma <= 0.0) continue;
+            auto* s = tvg::Scene::gen();
+            if (!s) continue;
+            s->add(current);
+            int dir = 0;
+            if (bl->direction == ir::BlurDirection::Horizontal) dir = 1;
+            else if (bl->direction == ir::BlurDirection::Vertical) dir = 2;
+            s->add(tvg::SceneEffect::GaussianBlur, bl->sigma, dir, 0, bl->quality);
+            current = s;
+        } else if (const auto* is = std::get_if<eval::EvaluatedInnerShadow>(&eff.value)) {
+            current = apply_inner_effect(current, node.local_bounds, is->color, is->opacity,
+                                         is->offset_x, is->offset_y, is->blur, is->quality);
+        } else if (const auto* ig = std::get_if<eval::EvaluatedInnerGlow>(&eff.value)) {
+            current = apply_inner_effect(current, node.local_bounds, ig->color, ig->opacity, 0.0,
+                                         0.0, ig->blur, ig->quality);
+        }
+    }
+    return current;
+}
+
 tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node) {
     if (!node.visible || node.opacity <= 0.0) {
         return nullptr;
     }
 
     tvg::Paint* paint = nullptr;
+    double effective_opacity = node.opacity;
+    bool needs_transform_wrapper = false;
 
     if (const auto* r = std::get_if<eval::EvaluatedRect>(&node.payload)) {
         paint = build_vector_shape_paint(ctx, node, r->fill, r->stroke);
@@ -335,12 +627,22 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
             return t;
         };
 
-        if (txt->fill.has_value() && txt->fill->is_raster_gradient()) {
+        if (txt->fill.has_value() &&
+            (txt->fill->is_raster_gradient() || txt->fill->is_image_fill())) {
             auto* mask_txt = make_text();
             if (!mask_txt) return nullptr;
             mask_txt->fill(255, 255, 255);
-            tvg::Picture* pic = build_raster_gradient_picture(
-                ctx, *txt->fill, node.local_bounds, matrix_max_scale(node.world_transform));
+            tvg::Picture* pic = nullptr;
+            if (txt->fill->is_image_fill()) {
+                const auto& imgf = std::get<eval::EvaluatedImageFill>(txt->fill->value);
+                pic = build_fitted_image_paint(
+                    ctx, imgf.src_path, imgf.natural_w, imgf.natural_h, node.local_bounds,
+                    imgf.fit, imgf.align_x, imgf.align_y, imgf.offset_x, imgf.offset_y,
+                    imgf.scale, imgf.rotate_deg, imgf.filter);
+            } else {
+                pic = build_raster_gradient_picture(ctx, *txt->fill, node.local_bounds,
+                                                    matrix_max_scale(node.world_transform));
+            }
             if (!pic) {
                 tvg::Paint::rel(mask_txt);
                 return nullptr;
@@ -361,7 +663,6 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
         } else {
             auto* t = make_text();
             if (!t) return nullptr;
-            double effective_opacity = node.opacity;
             if (txt->fill.has_value()) {
                 if (const auto* c = txt->fill->as_solid()) {
                     t->fill(c->r, c->g, c->b);
@@ -377,24 +678,37 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
                     t->outline(static_cast<float>(txt->stroke->width), sc->r, sc->g, sc->b);
                 }
             }
-            t->transform(to_tvg_matrix(node.local_transform));
-            t->opacity(opacity_to_u8(effective_opacity));
-            return t;
+            paint = t;
         }
     } else if (const auto* img = std::get_if<eval::EvaluatedImage>(&node.payload)) {
-        auto* pic = tvg::Picture::gen();
+        const eval::WorldBounds box{0.0, 0.0, img->width, img->height};
+        tvg::Picture* pic = build_fitted_image_paint(
+            ctx, img->src_path, img->natural_w, img->natural_h, box, img->fit, img->align_x,
+            img->align_y, 0.0, 0.0, 1.0, 0.0, img->filter);
         if (!pic) return nullptr;
-        if (pic->load(img->src_path.string().c_str()) != tvg::Result::Success) {
-            ctx.diags.add_error("E503",
-                                "failed to load image '" + img->src_path.string() + "' in ThorVG",
-                                {});
-            tvg::Paint::rel(pic);
-            return nullptr;
+        if (img->fit == ir::ImageFit::Cover && img->width > 0.0 && img->height > 0.0) {
+            auto* clip_scene = tvg::Scene::gen();
+            if (clip_scene) {
+                if (clip_scene->add(pic) != tvg::Result::Success) {
+                    tvg::Paint::rel(pic);
+                }
+                if (auto* clipper = tvg::Shape::gen()) {
+                    clipper->appendRect(0.0f, 0.0f, static_cast<float>(img->width),
+                                        static_cast<float>(img->height), 0.0f, 0.0f);
+                    if (clip_scene->clip(clipper) != tvg::Result::Success) {
+                        tvg::Paint::rel(clipper);
+                    }
+                }
+                paint = clip_scene;
+                needs_transform_wrapper = true;
+            } else {
+                paint = pic;
+                needs_transform_wrapper = true;
+            }
+        } else {
+            paint = pic;
+            needs_transform_wrapper = true;
         }
-        if (img->width > 0.0 && img->height > 0.0) {
-            pic->size(static_cast<float>(img->width), static_cast<float>(img->height));
-        }
-        paint = pic;
     } else if (const auto* grp = std::get_if<eval::EvaluatedGroup>(&node.payload)) {
         auto* scene = tvg::Scene::gen();
         if (!scene) return nullptr;
@@ -405,12 +719,96 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
                 }
             }
         }
+        if (grp->clip_to_bounds && grp->clip_w > 0.0 && grp->clip_h > 0.0) {
+            if (auto* clipper = tvg::Shape::gen()) {
+                clipper->appendRect(0.0f, 0.0f, static_cast<float>(grp->clip_w),
+                                    static_cast<float>(grp->clip_h), static_cast<float>(grp->rx),
+                                    static_cast<float>(grp->ry > 0.0 ? grp->ry : grp->rx));
+                if (scene->clip(clipper) != tvg::Result::Success) {
+                    tvg::Paint::rel(clipper);
+                } else {
+                    needs_transform_wrapper = true;
+                }
+            }
+        }
         paint = scene;
     }
 
-    if (paint) {
-        paint->transform(to_tvg_matrix(node.local_transform));
-        paint->opacity(opacity_to_u8(node.opacity));
+    if (!paint) return nullptr;
+
+    // Apply vector clip_path (legacy/raw path string) in node-local space.
+    if (!node.clip_path_cmds.empty()) {
+        if (tvg::Shape* clipper = build_path_shape(node.clip_path_cmds)) {
+            auto* clipped = tvg::Scene::gen();
+            if (clipped) {
+                clipped->add(paint);
+                if (clipped->clip(clipper) != tvg::Result::Success) {
+                    tvg::Paint::rel(clipper);
+                }
+                paint = clipped;
+                needs_transform_wrapper = true;
+            } else {
+                tvg::Paint::rel(clipper);
+            }
+        }
+    }
+
+    // Apply structured vector `clip:` shape node in node-local space.
+    if (node.clip_node) {
+        if (tvg::Shape* clipper = build_shape_geometry(*node.clip_node)) {
+            clipper->transform(to_tvg_matrix(node.clip_node->local_transform));
+            auto* clipped = tvg::Scene::gen();
+            if (clipped) {
+                clipped->add(paint);
+                if (clipped->clip(clipper) != tvg::Result::Success) {
+                    tvg::Paint::rel(clipper);
+                }
+                paint = clipped;
+                needs_transform_wrapper = true;
+            } else {
+                tvg::Paint::rel(clipper);
+            }
+        }
+    }
+
+    // Apply structured `mask:` in node-local space.
+    if (node.mask && node.mask->node) {
+        if (tvg::Paint* mask_paint = build_node_paint(ctx, *node.mask->node)) {
+            auto* masked = tvg::Scene::gen();
+            if (masked) {
+                masked->add(paint);
+                if (masked->mask(mask_paint, to_tvg_mask_method(node.mask->method)) !=
+                    tvg::Result::Success) {
+                    tvg::Paint::rel(mask_paint);
+                }
+                paint = masked;
+                needs_transform_wrapper = true;
+            } else {
+                tvg::Paint::rel(mask_paint);
+            }
+        }
+    }
+
+    // Apply ordered visual effects stack in node-local space.
+    if (!node.effects.empty()) {
+        paint = apply_effects(paint, node);
+        needs_transform_wrapper = false;
+    }
+
+    // ThorVG evaluates Paint::clip() and Paint::mask() in the parent matrix space (not including
+    // the paint's own transform), and Paint::transform() replaces any prior transform on a Picture.
+    // Wrapping in a Scene ensures node.local_transform applies uniformly to both content and clips.
+    if (needs_transform_wrapper) {
+        if (auto* xform_scene = tvg::Scene::gen()) {
+            xform_scene->add(paint);
+            paint = xform_scene;
+        }
+    }
+
+    paint->transform(to_tvg_matrix(node.local_transform));
+    paint->opacity(opacity_to_u8(effective_opacity));
+    if (node.blend != ir::BlendMode::Normal) {
+        paint->blend(to_tvg_blend_method(node.blend));
     }
     return paint;
 }

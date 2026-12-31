@@ -387,3 +387,351 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer supports PNG/JPG/SVG images, shape image fills, dashes, clipping, and masking") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage11_render_img";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "assets");
+
+    std::filesystem::copy_file(fixtures_dir() / "assets" / "quad.png",
+                               tmp_dir / "assets" / "quad.png");
+    std::filesystem::copy_file(fixtures_dir() / "assets" / "magenta.jpg",
+                               tmp_dir / "assets" / "magenta.jpg");
+    std::filesystem::copy_file(fixtures_dir() / "assets" / "box.svg",
+                               tmp_dir / "assets" / "box.svg");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage11-img\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 320px
+  height: 220px
+  background: #000000
+nodes:
+  - id: png_auto_h
+    type: image
+    src: @assets/quad.png
+    x: 10px
+    y: 10px
+    width: 80px
+    filter: nearest
+
+  - id: jpg_img
+    type: image
+    src: @assets/magenta.jpg
+    x: 100px
+    y: 10px
+    width: 40px
+    height: 40px
+
+  - id: svg_img
+    type: image
+    src: @assets/box.svg
+    x: 150px
+    y: 10px
+    width: 40px
+    height: 40px
+
+  - id: framed_circle
+    type: circle
+    x: 210px
+    y: 10px
+    r: 40px
+    fill:
+      type: image
+      src: @assets/quad.png
+      fit: cover
+      filter: nearest
+    stroke:
+      color: #ffffff
+      width: 4px
+      dash: [10px, 10px]
+
+  - id: clipped_grp
+    type: group
+    x: 10px
+    y: 110px
+    width: 60px
+    height: 60px
+    clip: true
+    nodes:
+      - id: big_red
+        type: rect
+        x: 0px
+        y: 0px
+        width: 100px
+        height: 100px
+        fill: #ff0000
+
+  - id: node_clipped
+    type: rect
+    x: 90px
+    y: 110px
+    width: 60px
+    height: 60px
+    fill: #00ff00
+    clip:
+      type: circle
+      x: 10px
+      y: 10px
+      r: 20px
+
+  - id: inv_masked
+    type: rect
+    x: 170px
+    y: 110px
+    width: 60px
+    height: 60px
+    fill: #0088ff
+    mask:
+      method: inv-alpha
+      node:
+        type: circle
+        x: 15px
+        y: 15px
+        r: 15px
+        fill: #ffffff
+
+  - id: blend_base
+    type: rect
+    x: 250px
+    y: 110px
+    width: 50px
+    height: 50px
+    fill: #0000ff
+
+  - id: blend_top
+    type: rect
+    x: 250px
+    y: 110px
+    width: 50px
+    height: 50px
+    fill: #ff0000
+    blend: screen
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions opts;
+    opts.image_prober = &session.image_prober();
+    auto evaluated = eval::evaluate_project(loaded.value(), opts);
+    INFO(evaluated.diagnostics().format_all());
+    REQUIRE(evaluated.ok());
+
+    auto rendered = render::render_scene(session, evaluated.value());
+    INFO(rendered.diagnostics().format_all());
+    REQUIRE(rendered.ok());
+    const auto& img = rendered.value();
+
+    // 1. PNG auto-height (80x40 at 10,10): 4 quadrants
+    const auto q_tl = sample_pixel(img, 20, 20);
+    const auto q_tr = sample_pixel(img, 70, 20);
+    const auto q_bl = sample_pixel(img, 20, 40);
+    const auto q_br = sample_pixel(img, 70, 40);
+    CHECK(q_tl.r > 230);
+    CHECK(q_tr.g > 230);
+    CHECK(q_bl.b > 230);
+    CHECK(q_br.r > 230);
+    CHECK(q_br.g > 230);
+    // Below 80x40 box (y=55) must remain black background
+    const auto q_below = sample_pixel(img, 40, 55);
+    CHECK(q_below.r == 0);
+    CHECK(q_below.g == 0);
+    CHECK(q_below.b == 0);
+
+    // 2. JPG magenta at (120, 30)
+    const auto jpg_px = sample_pixel(img, 120, 30);
+    CHECK(jpg_px.r > 220);
+    CHECK(jpg_px.g < 30);
+    CHECK(jpg_px.b > 220);
+
+    // 3. SVG cyan at (170, 30)
+    const auto svg_px = sample_pixel(img, 170, 30);
+    CHECK(svg_px.r < 20);
+    CHECK(svg_px.g > 220);
+    CHECK(svg_px.b > 220);
+
+    // 4. Framed circle with image fill: corner outside circle stays black, inside shows quadrants
+    const auto fc_out = sample_pixel(img, 212, 12);
+    CHECK(fc_out.r == 0);
+    CHECK(fc_out.g == 0);
+    CHECK(fc_out.b == 0);
+    const auto fc_tl = sample_pixel(img, 235, 35);
+    const auto fc_tr = sample_pixel(img, 265, 35);
+    CHECK(fc_tl.r > 200);
+    CHECK(fc_tr.g > 200);
+
+    // 5. Clipped group (10..70, 110..170): inside is red, outside (75, 140) is black
+    const auto cg_in = sample_pixel(img, 40, 140);
+    const auto cg_out = sample_pixel(img, 75, 140);
+    CHECK(cg_in.r > 230);
+    CHECK(cg_out.r == 0);
+
+    // 6. Node `clip:` circle at (90+10..90+50, 110+10..110+50): center green, corner black
+    const auto nc_in = sample_pixel(img, 120, 140);
+    const auto nc_out = sample_pixel(img, 93, 113);
+    CHECK(nc_in.g > 230);
+    CHECK(nc_out.g == 0);
+
+    // 7. Inv-alpha mask punches a hole in center (200, 140), outer corner (175, 115) stays blue
+    const auto im_hole = sample_pixel(img, 200, 140);
+    const auto im_edge = sample_pixel(img, 175, 115);
+    CHECK(im_hole.b < 20);
+    CHECK(im_edge.b > 220);
+
+    // 8. Screen blend of red over blue => magenta (#ff00ff)
+    const auto bl_px = sample_pixel(img, 275, 135);
+    CHECK(bl_px.r > 230);
+    CHECK(bl_px.g < 20);
+    CHECK(bl_px.b > 230);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
+
+TEST_CASE("Renderer applies all 5 Stage 11 visual effects with accurate geometry") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage11_render_fx";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage11-fx\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 160px
+  background: #000000
+nodes:
+  - id: ds_box
+    type: rect
+    x: 20px
+    y: 40px
+    width: 40px
+    height: 40px
+    fill: #ffffff
+    effects:
+      - type: drop_shadow
+        color: #ff0000
+        opacity: 1.0
+        offset: [0px, 14px]
+        blur: 4px
+
+  - id: og_box
+    type: rect
+    x: 100px
+    y: 40px
+    width: 40px
+    height: 40px
+    fill: #ffffff
+    effects:
+      - type: outer_glow
+        color: #00ff00
+        opacity: 1.0
+        blur: 10px
+
+  - id: bl_box
+    type: rect
+    x: 180px
+    y: 40px
+    width: 40px
+    height: 40px
+    fill: #ffffff
+    effects:
+      - type: blur
+        sigma: 6px
+
+  - id: is_box
+    type: rect
+    x: 260px
+    y: 40px
+    width: 50px
+    height: 50px
+    fill: #ffffff
+    effects:
+      - type: inner_shadow
+        color: #000000
+        opacity: 1.0
+        offset: [0px, 10px]
+        blur: 6px
+
+  - id: ig_box
+    type: rect
+    x: 330px
+    y: 40px
+    width: 50px
+    height: 50px
+    fill: #ffffff
+    effects:
+      - type: inner_glow
+        color: #0000ff
+        opacity: 1.0
+        blur: 10px
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto evaluated = eval::evaluate_project(loaded.value());
+    INFO(evaluated.diagnostics().format_all());
+    REQUIRE(evaluated.ok());
+
+    auto rendered = render::render_scene(session, evaluated.value());
+    INFO(rendered.diagnostics().format_all());
+    REQUIRE(rendered.ok());
+    const auto& img = rendered.value();
+
+    // 1. drop_shadow offset [0, +14]: red shadow appears BELOW (40, 88), NOT above (40, 30)
+    const auto ds_below = sample_pixel(img, 40, 88);
+    const auto ds_above = sample_pixel(img, 40, 30);
+    CHECK(ds_below.r > 120);
+    CHECK(ds_below.g < 40);
+    CHECK(ds_above.r < 20);
+
+    // 2. outer_glow green: green halo appears on all sides, e.g., above (120, 34) & below (120, 86)
+    const auto og_above = sample_pixel(img, 120, 34);
+    const auto og_below = sample_pixel(img, 120, 86);
+    CHECK(og_above.g > 40);
+    CHECK(og_below.g > 40);
+
+    // 3. blur: pixel just outside edge (176, 60) gets partial white bleed
+    const auto bl_out = sample_pixel(img, 176, 60);
+    CHECK(bl_out.r > 20);
+    CHECK(bl_out.r < 240);
+
+    // 4. inner_shadow offset [0, +10]: top interior edge (285, 43) is darker than bottom interior (285, 84)
+    const auto is_top = sample_pixel(img, 285, 43);
+    const auto is_bot = sample_pixel(img, 285, 84);
+    const auto is_out = sample_pixel(img, 285, 34);
+    CHECK(is_top.r < 120);
+    CHECK(is_bot.r > 200);
+    CHECK(is_out.r == 0);
+
+    // 5. inner_glow blue: interior edge (333, 65) has higher blue than red; outside (324, 65) stays black
+    const auto ig_edge = sample_pixel(img, 333, 65);
+    const auto ig_out = sample_pixel(img, 324, 65);
+    CHECK(ig_edge.b > ig_edge.r + 40);
+    CHECK(ig_out.b == 0);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
