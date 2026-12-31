@@ -31,7 +31,7 @@ This document defines the mandatory operating instructions for AI agents collabo
 
 ## Architecture Quick Reference
 
-- `libs/toon/` — Custom C++20 TOON parser (core TOON spec + `#` line comments + `line:col` spans + strict table length validation).
+- `libs/toon/` — Custom C++20 TOON parser (core TOON spec + `//` line comments + `line:col` spans + strict table length validation).
 - `libs/expr/` — Pure typed expression parser & evaluator (lengths, `%`, physical units via DPI, color functions, string interpolation).
 - `libs/fonts/` — Cross-platform font registry (project `fonts/` + zero-dependency OS TTF/OTF directory scanner reading SFNT `name`/`OS/2` tables).
 - `libs/pkg/` — Local alias/path resolver (MVP) and Git tag remote package fetcher + lockfile (Stage 07).

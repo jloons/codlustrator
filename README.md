@@ -33,7 +33,7 @@ codelustrator/
 - **Compiler:** Clang (`-Wall -Wextra`, with ASan + UBSan enabled on first-party code in debug builds)
 - **Build System:** SCons (out-of-tree via `VariantDir` into `build/`)
 - **Vector Renderer:** Vendored, pruned ThorVG (CPU `sw_engine` + static PNG/JPG/SVG/SFNT/GIF modules)
-- **Source Format:** Custom C++20 TOON parser (`libs/toon/`) with exact `line:col` source spans and `#` comments
+- **Source Format:** Custom C++20 TOON parser (`libs/toon/`) with exact `line:col` source spans and `//` comments
 - **Testing:** `doctest` (single-header, vendored)
 
 ## Documentation & Roadmap

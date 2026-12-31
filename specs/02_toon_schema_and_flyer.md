@@ -140,7 +140,7 @@ Two explicit modes are supported:
 
 ### `examples/flyer/project.toon`
 ```toon
-# Flyer MVP project manifest
+// Flyer MVP project manifest
 name: event-flyer-demo
 version: 0.1.0
 
@@ -155,8 +155,8 @@ defaults:
   palette: @palettes/neon-night
 
 deps:
-  # Local or future remote Git dependencies go here
-  # icons: ./vendor/icons
+  // Local or future remote Git dependencies go here
+  // icons: ./vendor/icons
 
 entries:
   default: @art/concert-flyer
@@ -164,7 +164,7 @@ entries:
 
 ### `examples/flyer/palettes/neon-night.toon`
 ```toon
-# Color palette using TOON tabular syntax
+// Color palette using TOON tabular syntax
 kind: palette
 colors[5]{id,value}:
   bg,#0f1021
@@ -243,8 +243,8 @@ params:
     default: @project.palette
 
 artboard:
-  width: 148mm     # A5 width converted via DPI
-  height: 210mm    # A5 height converted via DPI
+  width: 148mm     // A5 width converted via DPI
+  height: 210mm    // A5 height converted via DPI
   background: $palette.bg
 
 nodes:

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Build our first-party C++20 **TOON** parser with exact `file:line:col` spans and `#` comment support (replacing `TOONc` completely), establish `libs/common/` diagnostics, and define the immutable **Project IR** inside `core/` ready for parameterization, named anchors, and future animation.
+Build our first-party C++20 **TOON** parser with exact `file:line:col` spans and `//` comment support (replacing `TOONc` completely), establish `libs/common/` diagnostics, and define the immutable **Project IR** inside `core/` ready for parameterization, named anchors, and future animation.
 
 ---
 
@@ -29,7 +29,7 @@ Implements the core **TOON (Token-Oriented Object Notation)** data model with so
 - **Inline arrays:** `[a, b, c]` (essential for anchor coordinates `[50%, 100%]`, offsets `[0px, -12mm]`, and short lists).
 - **List arrays (`-` items):** YAML/TOON-style sequence items (`- id: hero_card\n  type: rect`) for heterogeneous lists like `nodes:`.
 - **TOON tabular arrays:** `name[N]{col1,col2,...}:` followed by `N` comma-separated rows, with **strict validation** of row count (`== N`) and column count per row (`== header columns`), supporting quoted cells containing commas.
-- **Line comments:** `# ...` ignored anywhere outside quoted strings, without breaking indentation tracking.
+- **Line comments:** `// ...` ignored at the start of a line (after indentation) or when preceded by whitespace outside quoted strings (zero conflict with `#RRGGBB` hex colors or `https://` URLs), without breaking indentation tracking.
 - **Exact source spans:** Every `DocNode` (object, key, array, table row/cell, scalar) records its exact `SourceSpan { file, line, col, length }`.
 
 ### Public C++20 Data Model
@@ -91,7 +91,7 @@ The IR is an **immutable, UI-agnostic, renderer-independent** representation of 
 ## Acceptance Criteria
 
 - [ ] `libs/common/` implements `SourceSpan`, `Diagnostic`, `Diagnostics`, and `Result<T>` with unit tests.
-- [ ] `libs/toon/` parses objects, nested indentation, inline arrays, `-` lists, `name[N]{cols}:` tables, `#` comments, strings/escapes, numbers, booleans, `null`, and tracks accurate `line:col` spans.
+- [ ] `libs/toon/` parses objects, nested indentation, inline arrays, `-` lists, `name[N]{cols}:` tables, `//` comments, strings/escapes, numbers, booleans, `null`, and tracks accurate `line:col` spans.
 - [ ] `libs/toon/` rejects mismatched table row counts, mismatched column counts, tabs, duplicate keys, and bad indentation with accurate `file:line:col` diagnostics.
 - [ ] `core/ir/` and `core/loader/` load the Stage 02 Flyer `.toon` project structure into `ProjectIR` without errors and accumulate diagnostics on invalid schemas.
 - [ ] All tests pass under ASan + UBSan (`scons test`).
