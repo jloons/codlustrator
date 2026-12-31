@@ -13,17 +13,20 @@ scons -j$(nproc)
 # Run full unit & end-to-end test suite under ASan + UBSan + LSan
 scons test -j$(nproc)
 
-# Validate, inspect, and render the reference A5 Flyer MVP
+# Validate, inspect, and render the reference A5 Flyer MVP (outputs to examples/flyer/renders/concert-flyer.png)
 ./build/debug/bin/codelustrator check --project examples/flyer
 ./build/debug/bin/codelustrator inspect --project examples/flyer --anchors
-./build/debug/bin/codelustrator render --project examples/flyer -o flyer_neon.png
+./build/debug/bin/codelustrator render --project examples/flyer
 
-# Swap theme, headline, and print DPI from the CLI
+# Swap theme, headline, print DPI, and explicit output path from the CLI
 ./build/debug/bin/codelustrator render --project examples/flyer \
   --palette @palettes/warm-paper \
   --param "title=DESIGN SUMMIT" \
   --dpi 300 \
   -o flyer_print.png
+
+# Print the embedded AI/developer language guide
+./build/debug/bin/codelustrator guide
 ```
 
 ## Core Capabilities (Milestone 1 Complete)
@@ -44,6 +47,7 @@ codelustrator/
 ├── thirdparty/    # Vendored dependencies (pruned ThorVG 1.2.0, doctest 2.5.3)
 ├── tests/         # doctest unit & end-to-end integration tests
 ├── examples/      # Reference MVP projects (`examples/flyer/` + `examples/flyer-lib/`)
+├── skills/        # Canonical cross-agent Skill (`SKILL.md`) embedded into `codelustrator guide` & `init`
 ├── docs/          # Permanent engineering, architecture, build, and language docs
 ├── specs/         # Temporary roadmap for upcoming stages (07: remote Git pkgs, 08: animation)
 └── build/         # Out-of-tree SCons build artifacts (gitignored)

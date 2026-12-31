@@ -7,10 +7,10 @@ This document describes the implemented **codelustrator** project layout and `.t
 ## 1. Project Layout (`project.toon`)
 
 A project is a directory with a root `project.toon` manifest:
-- `paths:` configures schema directories (defaults: `art`, `palettes`, `styles`, `fonts`).
+- `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `fonts`, `renders`).
 - `defaults:` sets default `dpi` (default `96`) and active `palette` (e.g., `@palettes/neon-night`).
 - `deps:` maps stable dependency aliases to local project directories (e.g., `flyerlib: ../flyer-lib`; remote `git:` dependencies arrive in Stage 07).
-- `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`).
+- `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`, `poster: @art/poster`), addressable by short name in `check`, `inspect`, and `render` (or compiled together via `render --all` into `<paths.renders>/`).
 
 Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define either a single entity (`kind: palette | style | font`) or a collection (`kind: style_collection | font_collection`). Graphic files under `art/` (`kind: scene | template | component`) may be organized in any nested folder hierarchy.
 

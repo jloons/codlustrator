@@ -22,9 +22,14 @@ This document defines the mandatory operating instructions for AI agents collabo
 6. **UI-Agnostic, Non-Locking `core/`:**
    - `core/` must never depend on GUI libraries, windowing systems, or terminal I/O.
    - `core/` must never hold persistent file locks or open handles on user project files. Read files into immutable snapshots; future disk writes must be atomic (write temp + rename).
-7. **Specs-to-Docs Lifecycle:**
+7. **Specs-to-Docs Lifecycle & Single-Source-of-Truth Sync:**
    - `specs/` is a **temporary** numbered roadmap for planned work.
    - When completing a stage in `specs/`, write the real, implementation-accurate documentation in the relevant module's `docs/` directory (`core/docs/`, `libs/docs/`, `cli/docs/`, or root `docs/`), update `specs/README.md`, and remove/retire absorbed specs once their milestone is complete.
+   - **`skills/codelustrator/SKILL.md`** and **`skills/codelustrator/AGENTS.template.md`** are the single source of truth embedded at build time by `cli/SConscript` into `codelustrator guide` and `codelustrator init`. Never duplicate guide text inside C++.
+   - **Mandatory sync check:** Whenever you modify `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, you MUST review and update in the same feature:
+     - `skills/codelustrator/SKILL.md` (and `AGENTS.template.md` if layout/workflow changed),
+     - `cli/app.cpp` `--help` messages (if CLI changed), and
+     - `docs/language.md` / `cli/docs/cli.md` / module `docs/`.
 8. **Scope Discipline:**
    - Do not add new third-party dependencies or refactor modules outside the active stage without proposing it first.
    - Every new feature in `core/` or `libs/` must include `doctest` unit tests in `tests/`.

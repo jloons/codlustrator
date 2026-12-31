@@ -77,7 +77,7 @@ This document establishes the engineering standards for **codelustrator**. All c
 
 ---
 
-## 7. Documentation Lifecycle (`specs/` -> `docs/`)
+## 7. Documentation Lifecycle (`specs/` -> `docs/`) & Single Source of Truth
 
 - **`specs/` is temporary:** It holds numbered, forward-looking design specifications (`00_...`, `01_...`, ...) describing what we plan to build.
 - **`docs/` is permanent and distributed:** Root documentation lives in `docs/`, while implementation documentation lives alongside each module (`core/docs/`, `libs/docs/`, `cli/docs/`).
@@ -85,3 +85,11 @@ This document establishes the engineering standards for **codelustrator**. All c
   1. The implementation builds cleanly and passes `scons test` under ASan + UBSan.
   2. Real, implementation-accurate documentation has been written in the corresponding module `docs/` directory.
 - Once a milestone's specs have been fully absorbed into `docs/`, those temporary spec files should be removed to keep a single source of truth.
+- **Canonical Agent Skill & CLI Guide (Single Source of Truth):**
+  - `skills/codelustrator/SKILL.md` and `skills/codelustrator/AGENTS.template.md` are the single canonical sources for agent skills and compact CLI help.
+  - `cli/SConscript` embeds them at build time into `build/<mode>/cli/embedded_guides.h`, which directly powers both `codelustrator guide` and `codelustrator init` (`.agents/skills/codelustrator/SKILL.md` + `AGENTS.md`). Never duplicate guide text manually inside C++ source files.
+- **Mandatory Documentation & Guide Sync Rule:**
+  - Whenever any change modifies `.toon` syntax, schema fields, units, expressions, anchors, CLI commands/flags, or exit codes, contributors MUST review and update all affected sources before finishing:
+    1. `skills/codelustrator/SKILL.md` (and `AGENTS.template.md` if project layout or workflow changed) — rebuild automatically refreshes `codelustrator guide` and `codelustrator init`.
+    2. `cli/app.cpp` `--help` usage strings (if CLI commands or flags changed).
+    3. Long-form reference docs (`docs/language.md`, `cli/docs/cli.md`, and relevant module `docs/`).
