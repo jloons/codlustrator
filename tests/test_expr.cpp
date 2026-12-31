@@ -100,3 +100,46 @@ TEST_CASE("expr evaluates math, color functions, and string interpolation") {
     REQUIRE(interp.ok());
     CHECK(interp.value() == "JAZZ LIVE 2026");
 }
+
+TEST_CASE("Expression evaluator supports trig functions, sqrt, pow, atan2, and pi") {
+    ExprContext ctx;
+    ctx.dpi = 96.0;
+    ctx.ref_w = 400.0;
+    ctx.ref_h = 300.0;
+
+    auto r_pi = eval_expression("pi", {}, ctx);
+    REQUIRE(r_pi.ok());
+    CHECK(r_pi.value().as_number() == doctest::Approx(3.1415926535).epsilon(1e-6));
+
+    auto r_sin = eval_expression("sin(90deg)", {}, ctx);
+    REQUIRE(r_sin.ok());
+    CHECK(r_sin.value().as_number() == doctest::Approx(1.0).epsilon(1e-6));
+
+    auto r_cos = eval_expression("cos(pi)", {}, ctx);
+    REQUIRE(r_cos.ok());
+    CHECK(r_cos.value().as_number() == doctest::Approx(-1.0).epsilon(1e-6));
+
+    auto r_tan = eval_expression("tan(45deg)", {}, ctx);
+    REQUIRE(r_tan.ok());
+    CHECK(r_tan.value().as_number() == doctest::Approx(1.0).epsilon(1e-6));
+
+    auto r_sqrt = eval_expression("sqrt(16)", {}, ctx);
+    REQUIRE(r_sqrt.ok());
+    CHECK(r_sqrt.value().as_number() == doctest::Approx(4.0));
+
+    auto r_pow = eval_expression("pow(2, 5)", {}, ctx);
+    REQUIRE(r_pow.ok());
+    CHECK(r_pow.value().as_number() == doctest::Approx(32.0));
+
+    auto r_atan2 = eval_angle_deg("atan2(10px, 10px)", {}, ctx);
+    REQUIRE(r_atan2.ok());
+    CHECK(r_atan2.value() == doctest::Approx(45.0).epsilon(1e-6));
+
+    auto r_chained = eval_expression("sin(atan2(1, 0))", {}, ctx);
+    REQUIRE(r_chained.ok());
+    CHECK(r_chained.value().as_number() == doctest::Approx(1.0).epsilon(1e-6));
+
+    auto r_neg_sqrt = eval_expression("sqrt(-4)", {}, ctx);
+    CHECK_FALSE(r_neg_sqrt.ok());
+    CHECK(r_neg_sqrt.diagnostics().items()[0].code == "E303");
+}

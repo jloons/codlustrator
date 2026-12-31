@@ -571,6 +571,76 @@ private:
             return std::nullopt;
         }
 
+        if (name == "sin" || name == "cos" || name == "tan") {
+            if (!check_arity(1)) return std::nullopt;
+            double rad = 0.0;
+            if (args[0].is_angle()) {
+                rad = args[0].as_angle().degrees * std::numbers::pi / 180.0;
+            } else if (args[0].is_number()) {
+                rad = args[0].as_number();
+            } else {
+                diags_.add_error("E302", "function '" + name + "' expects angle or number", span_);
+                return std::nullopt;
+            }
+            double res = 0.0;
+            if (name == "sin") res = std::sin(rad);
+            else if (name == "cos") res = std::cos(rad);
+            else res = std::tan(rad);
+            if (!std::isfinite(res)) {
+                diags_.add_error("E303", "function '" + name + "' produced non-finite result",
+                                 span_);
+                return std::nullopt;
+            }
+            return ExprValue::number(res);
+        }
+
+        if (name == "sqrt") {
+            if (!check_arity(1)) return std::nullopt;
+            if (!args[0].is_number()) {
+                diags_.add_error("E302", "sqrt() expects a number", span_);
+                return std::nullopt;
+            }
+            const double x = args[0].as_number();
+            if (x < 0.0 || !std::isfinite(x)) {
+                diags_.add_error("E303", "sqrt() domain error (negative argument)", span_);
+                return std::nullopt;
+            }
+            return ExprValue::number(std::sqrt(x));
+        }
+
+        if (name == "pow") {
+            if (!check_arity(2)) return std::nullopt;
+            if (!args[0].is_number() || !args[1].is_number()) {
+                diags_.add_error("E302", "pow() expects two numbers", span_);
+                return std::nullopt;
+            }
+            const double res = std::pow(args[0].as_number(), args[1].as_number());
+            if (!std::isfinite(res)) {
+                diags_.add_error("E303", "pow() produced non-finite result", span_);
+                return std::nullopt;
+            }
+            return ExprValue::number(res);
+        }
+
+        if (name == "atan2") {
+            if (!check_arity(2)) return std::nullopt;
+            double y = 0.0, x = 0.0;
+            if (args[0].is_number() && args[1].is_number()) {
+                y = args[0].as_number();
+                x = args[1].as_number();
+            } else if (args[0].is_length() && args[1].is_length()) {
+                auto py = to_px_checked(args[0].as_length());
+                auto px = to_px_checked(args[1].as_length());
+                if (!py || !px) return std::nullopt;
+                y = *py;
+                x = *px;
+            } else {
+                diags_.add_error("E302", "atan2() expects two numbers or two lengths", span_);
+                return std::nullopt;
+            }
+            return ExprValue::angle(std::atan2(y, x) * 180.0 / std::numbers::pi);
+        }
+
         if (name == "rgb") {
             if (!check_arity(3)) return std::nullopt;
             if (!args[0].is_number() || !args[1].is_number() || !args[2].is_number()) {
@@ -738,6 +808,7 @@ private:
             }
             if (id == "true") return ExprValue::boolean(true);
             if (id == "false") return ExprValue::boolean(false);
+            if (id == "pi") return ExprValue::number(std::numbers::pi);
             if (id == "transparent" || id == "none") return ExprValue::color(ColorValue{0, 0, 0, 0});
             diags_.add_error("E300", "unexpected identifier '" + id + "'", span_);
             return std::nullopt;

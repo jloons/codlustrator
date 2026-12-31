@@ -25,8 +25,8 @@ Relative `%` resolves according to `ExprContext::axis`:
 
 ## Built-In Variables & Pure Functions
 
-- **Built-in variables:** `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, plus custom `$param` / `$palette.<color>` / `@palettes/<id>.<color>` callbacks.
-- **Math functions:** `min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`.
+- **Built-in constants & variables:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, plus custom `$param` / `$palette.<color>` / `@palettes/<id>.<color>` callbacks.
+- **Math functions:** `min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2` (trig functions accept `deg`/`rad` angles or unitless radians; `atan2(y, x)` accepts two numbers or two lengths and returns an `Angle` in degrees).
 - **Color functions:** `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`.
 - **String interpolation:** `eval_interpolated_string` expands `${title}` or `${expr}` inside strings.
 
@@ -37,6 +37,6 @@ Relative `%` resolves according to `ExprContext::axis`:
 | `E300` | Expression syntax error, unknown unit, or unterminated string / `${...}` |
 | `E301` | Unknown variable (`$...`) or resource reference (`@...`) |
 | `E302` | Type or unit mismatch (e.g., `10px * 20px` or `10px + #ff0000`) |
-| `E303` | Division by zero |
+| `E303` | Division by zero or math domain error (e.g., `sqrt(-1)`, non-finite `pow`) |
 | `E304` | Unknown function or wrong argument count |
 | `E305` | Percentage unit `%` disallowed in context (e.g., root artboard) |
