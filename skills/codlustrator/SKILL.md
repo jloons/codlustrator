@@ -82,6 +82,7 @@ paths:
   palettes: palettes
   styles: styles
   fonts: fonts
+  assets: assets
   renders: renders
 
 defaults:
@@ -129,6 +130,15 @@ Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `tex
   - `conic`: `center: [cx, cy]`, `angle`, `stops[N]{offset,color}:`.
   - `freeform` (arbitrary color nodes): `power`, optional `background`, `points[N]{x,y,color,weight,radius}:`.
   - `mesh` (`rows × cols` deformable grid): `rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{x,y,color}:`.
+- **Images & Shape Frames (`@assets/<path>` or `@<dep>/assets/<path>` for PNG/JPEG/SVG):**
+  - Standalone `type: image`: `src`, optional `width`/`height` (giving only one axis preserves aspect ratio automatically), `fit: contain|cover|stretch`, `align: [ax, ay]`, `filter: bilinear|nearest`.
+  - Image-filled shape frame: `fill: { type: image, src: @assets/photo.jpg, fit: cover, align: [50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }` on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) or `text` — clips to the shape and draws `stroke` (including `dash: [10px, 6px]` and `dash_offset`) on top.
+- **Clipping, Masking, Blend Modes & Effects:**
+  - Group clip: `type: group` with `width`, `height`, optional `rx`/`ry`, `clip: true`.
+  - Vector `clip:`: `{ type: rect|circle|ellipse|polygon|path, ... }` in node-local space (animatable if given an `id:`).
+  - `mask:`: `{ method: alpha|inv-alpha|luma|inv-luma|add|subtract|intersect|difference|lighten|darken, node: { ... } }`.
+  - `blend:`: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`.
+  - `effects:` (ordered list, inheritable via `styles/`): `drop_shadow`, `inner_shadow`, `outer_glow` (`color: self` or color), `inner_glow`, `blur` (`sigma`, `direction: both|horizontal|vertical`).
 - Fonts (`fonts/*.toon`): `source: file` (`path: assets/font.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
 
 ## Composition, Templates & Named Anchors
@@ -156,6 +166,6 @@ timeline:
         2.0s,-20deg,linear
 ```
 
-- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, plus gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`).
+- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.

@@ -7,7 +7,7 @@ This document describes the implemented **codlustrator** project layout and `.to
 ## 1. Project Layout (`project.toon`)
 
 A project is a directory with a root `project.toon` manifest:
-- `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `fonts`, `renders`).
+- `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `fonts`, `assets`, `renders`).
 - `defaults:` sets default `dpi` (default `96`) and active `palette` (e.g., `@palettes/neon-night`).
 - `deps:` maps stable dependency aliases to local project directories (`flyerlib: ../flyer-lib`) or remote Git repositories by tag/commit (`brand: git:github.com/acme/brand-tokens@v1.0.0`, pinned in `codlustrator.lock` via `codlustrator deps sync`).
 - `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`, `poster: @art/poster`), addressable by short name in `check`, `inspect`, and `render` (or compiled together via `render --all` into `<paths.renders>/`).
@@ -55,6 +55,23 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 10
   - `type: freeform` (`power`, optional `background`, `points[N]{x,y,color,weight,radius}:`)
   - `type: mesh` (`rows`, `cols`, `interpolation: smooth | linear`, `points[R*C]{x,y,color}:`)
 - Gradient sub-properties (`fill.angle`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `stroke.color.stops[i].*`) are animatable in `timeline.tracks`.
+
+**Images, Shape Image Frames & Dashed Strokes:**
+- **Asset references:** `@assets/<path>` (or `@<dep>/assets/<path>`) resolves media files (`PNG`, `JPEG`, `SVG`) strictly inside the owning project's `assets/` directory (`E315` if missing, `E321` on path escape).
+- **Standalone `type: image`:** supports `src`, optional `width`/`height` (specifying only one axis automatically preserves the natural aspect ratio; omitting both uses natural pixel size), `fit: contain | cover | stretch`, `align: [ax, ay]`, and `filter: bilinear | nearest`.
+- **Image-filled vector frames (`fill: { type: image, src: @assets/..., fit: cover, align: [50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }`):** works on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) and `text`, automatically clipping to the shape and rendering borders (`stroke`, including `dash: [len, gap, ...]` and `dash_offset`) cleanly on top. `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`, and `stroke.dash_offset` are animatable.
+
+**Clipping, Masking, Blend Modes & Visual Effects:**
+- **Group bounds clipping:** `type: group` accepts `rx`, `ry`, and `clip: true` to clip children to its rounded rectangle bounds.
+- **Structured vector `clip:`:** any node accepts `clip: { type: rect|circle|ellipse|polygon|path, ... }` (positioned in node-local space and animatable if given an `id:`).
+- **Alpha & luminance `mask:`:** any node accepts `mask: { method: alpha | inv-alpha | luma | inv-luma | add | subtract | intersect | difference | lighten | darken, node: { ... } }` (supports shapes, gradients, text, images, and groups).
+- **Blend modes (`blend:`):** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add` (also inheritable via `styles/`).
+- **Visual `effects:` stack** (applied in declaration order; also inheritable via `styles/`; animatable via `effects[i].*`):
+  - `drop_shadow` (`color`, `opacity`, `offset: [dx, dy]` or `angle`/`distance`, `blur`, `quality`)
+  - `inner_shadow` (`color`, `opacity`, `offset: [dx, dy]` or `angle`/`distance`, `blur`, `quality`)
+  - `outer_glow` (`color` or `self`, `opacity`, `blur`, `quality`)
+  - `inner_glow` (`color`, `opacity`, `blur`, `quality`)
+  - `blur` (`sigma`, `direction: both | horizontal | vertical`, `quality`)
 
 ---
 

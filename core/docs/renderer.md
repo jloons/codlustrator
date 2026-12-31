@@ -11,7 +11,7 @@
 
 - `RenderSession` manages `tvg::Initializer::init(0)` / `term()` via RAII and PIMPL (zero ThorVG headers in `session.h`).
 - **Non-locking, collision-free font cache:** `ensure_font_loaded(font_path, out_key)` reads `.ttf`/`.otf` bytes into memory, closes the file handle immediately, registers the font in ThorVG keyed by canonical path (`tvg::Text::load(key, bytes, size, mime, /*copy=*/true)`), and unloads all cached keys cleanly in `~RenderSession()`.
-- **`text_measurer()`:** Exposes a `const eval::ITextMeasurer&` backed by `tvg::Text::bounds()` so `core/eval/` aligns text nodes using real rendered glyph dimensions without coupling to ThorVG.
+- **`text_measurer()` & `image_prober()`:** Expose `const eval::ITextMeasurer&` (backed by `tvg::Text::bounds()`) and `const eval::IImageProber&` (backed by `tvg::Picture::load()` + `size()`) so `core/eval/` aligns text and computes aspect-safe image dimensions using real metrics without coupling to ThorVG.
 
 ---
 
@@ -35,11 +35,16 @@ Result<bool> render_scene_to_png(const RenderSession& session,
 ```
 
 ### Node & Paint Mapping
-- `EvaluatedRect`, `EvaluatedCircle`, `EvaluatedEllipse`, `EvaluatedLine`, `EvaluatedPolygon`, `EvaluatedPath` (`M`/`L`/`C`/`Z`) -> `tvg::Shape` with solid or native ThorVG gradient (`LinearGradient`, `RadialGradient` with focal point/radius, `ConicGradient`) fills and strokes.
+- `EvaluatedRect`, `EvaluatedCircle`, `EvaluatedEllipse`, `EvaluatedLine`, `EvaluatedPolygon`, `EvaluatedPath` (`M`/`L`/`C`/`Z`) -> `tvg::Shape` with solid or native ThorVG gradient (`LinearGradient`, `RadialGradient` with focal point/radius, `ConicGradient`) fills and strokes (including `strokeDash` with `dash_offset`).
 - **CPU 2D Node Gradients (`core/render/gradient_rasterizer.{h,cpp}`):** `EvaluatedFreeformGradient` (Shepard/Gaussian weighted color nodes) and `EvaluatedMeshGradient` (`rows × cols` deformable quad grid with `smooth` Catmull-Rom bicubic or `linear` bilinear interpolation) synthesize premultiplied `ABGR8888` pixel buffers (capped safely at `4096px` per axis, RAII-owned for the canvas lifetime), wrapped in `tvg::Picture` and clipped to the exact vector shape via `Paint::clip(Shape*)` (with strokes rendered cleanly on top) or masked to `EvaluatedText` via `MaskMethod::Alpha`.
-- `EvaluatedText` -> `tvg::Text` (loaded via `RenderSession` memory cache, solid or gradient fill, optional outline).
-- `EvaluatedImage` -> `tvg::Picture` (PNG/JPG/SVG static loaders).
-- `EvaluatedGroup` -> `tvg::Scene` preserving hierarchical transforms and group opacity.
+- **Images & Shape Image Frames:** `EvaluatedImage` and `EvaluatedImageFill` (`fill: { type: image }`) load PNG, JPEG, and SVG assets via `tvg::Picture` with `fit` (`contain`/`cover`/`stretch`), `align`, `offset`, `scale`, `rotate`, and `Picture::filter(Bilinear|Nearest)`. On vector shapes, `EvaluatedImageFill` clips the fitted picture to the shape geometry and renders strokes on top; on `EvaluatedText`, it masks via `MaskMethod::Alpha`.
+- `EvaluatedText` -> `tvg::Text` (loaded via `RenderSession` memory cache, solid/gradient/image fill, optional outline).
+- `EvaluatedGroup` -> `tvg::Scene` preserving hierarchical transforms, group opacity, and optional rounded-rectangle `clip: true` bounds clipping (`rx`/`ry`).
+- **Clipping, Masking, Blend Modes & Visual Effects:** Every node supports `clip_path`, structured animatable `clip:` shapes (`Paint::clip`), `mask:` (`Paint::mask` with all 10 `MaskMethod` modes), `blend:` (`Paint::blend` with 17 blend modes), and ordered `effects:` stacks:
+  - `drop_shadow` -> `tvg::SceneEffect::DropShadow` (converting codlustrator screen-space `offset_x`/`offset_y` to ThorVG's 0°-up angle via `atan2(dx, -dy)`).
+  - `outer_glow` -> centered colored `DropShadow(dist=0)` or blurred duplicate behind-copy when `color: self`.
+  - `blur` -> `tvg::SceneEffect::GaussianBlur` (`both`/`horizontal`/`vertical`).
+  - `inner_shadow` & `inner_glow` -> padded solid rect masked by `InvAlpha` duplicate (shifted by `offset` for `inner_shadow`) -> `GaussianBlur` -> masked back to `Alpha` duplicate wrapped in a `Scene` and composited on top.
 - Output dimensions match `round(artboard_w * scale)` x `round(artboard_h * scale)`.
 
 ### Atomic PNG Export

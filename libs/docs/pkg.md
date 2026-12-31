@@ -9,9 +9,9 @@
 ## 1. Reference & Local Import Resolution (`import_resolver.{h,cpp}`)
 
 - `@project.palette` — Active project default palette.
-- `@palettes/<id>[.<color>]`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>` — Current project resources.
-- `@<dep_alias>/<section>/<path>` — Resources or components imported from a dependency declared in `project.toon` under `deps:`.
-- `./...` and `../...` — Relative imports inside `art/` (directory traversal outside the owning `art/` root is rejected with `E321`).
+- `@palettes/<id>[.<color>]`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@assets/<path>` — Current project resources and media assets (`paths.assets`, default `assets/`).
+- `@<dep_alias>/<section>/<path>` — Resources, components, or `@<dep_alias>/assets/<path>` assets imported from a dependency declared in `project.toon` under `deps:`.
+- `./...` and `../...` — Relative imports inside `art/` or asset paths (directory traversal outside the owning root is rejected with `E321`).
 
 ---
 
@@ -42,7 +42,7 @@ Declared in `project.toon` under `deps:` using `git:<url>@<tag-or-commit>`:
 | Code | Condition |
 | --- | --- |
 | `E320` | Unknown namespace/dependency alias or missing local dependency directory |
-| `E321` | Relative import escapes the owning `art/` root directory |
+| `E321` | Relative import or asset path escapes its owning project root (`art/` or `assets/`) |
 | `E322` | Circular package dependency |
 | `E323` | Malformed `git:` dependency spec, unsafe URL/ref, or invalid lockfile |
 | `E324` | Git fetch/resolve failure or uncached remote dependency under `--offline` |
