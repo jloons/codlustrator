@@ -826,6 +826,10 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             out << ir::format_schema_markdown_reference();
             return 0;
         }
+        if (topic == "markdown-animatable") {
+            out << ir::format_animatable_markdown_reference();
+            return 0;
+        }
         if (topic == "markdown-cli") {
             out << format_cli_markdown_reference();
             return 0;

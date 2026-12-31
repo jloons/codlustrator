@@ -148,6 +148,7 @@ const ObjectSchema* schema_by_topic(std::string_view topic) noexcept;
 std::string format_schema_overview();
 std::optional<std::string> format_schema_topic(std::string_view topic);
 std::string format_schema_markdown_reference();
+std::string format_animatable_markdown_reference();
 
 // Validates that every key in `obj` exists in `schema`. Emits E220 errors with
 // actionable "did you mean ...?" hints for unknown keys.

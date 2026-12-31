@@ -401,19 +401,33 @@ timeline:
     }
 
     SUBCASE("Animatable-property parity: every SchemaRegistry (node_type, prop) pair alters output") {
-        auto make_node_yaml = [](std::string_view ntype) -> std::string {
-            if (ntype == "rect") return "  - id: n\n    type: rect\n    width: 20px\n    height: 20px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "circle") return "  - id: n\n    type: circle\n    r: 10px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "ellipse") return "  - id: n\n    type: ellipse\n    rx: 10px\n    ry: 5px\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "line") return "  - id: n\n    type: line\n    x1: 0px\n    y1: 0px\n    x2: 20px\n    y2: 0px\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "polygon") return "  - id: n\n    type: polygon\n    points: [[0px, 0px], [20px, 0px], [10px, 20px]]\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "path") return "  - id: n\n    type: path\n    d: \"M 0 0 L 20 0 Z\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
-            if (ntype == "text") return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px }\n";
+        auto make_node_yaml = [](std::string_view ntype, std::string_view prop) -> std::string {
+            if (ntype == "rect") return "  - id: n\n    type: rect\n    width: 20px\n    height: 20px\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "circle") return "  - id: n\n    type: circle\n    r: 10px\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "ellipse") return "  - id: n\n    type: ellipse\n    rx: 10px\n    ry: 5px\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "line") return "  - id: n\n    type: line\n    x1: 0px\n    y1: 0px\n    x2: 20px\n    y2: 0px\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "polygon") return "  - id: n\n    type: polygon\n    points: [[0px, 0px], [20px, 0px], [10px, 20px]]\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "path") return "  - id: n\n    type: path\n    d: \"M 0 0 L 20 0 Z\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "text") return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
             if (ntype == "image") return "  - id: n\n    type: image\n    src: dummy.svg\n    width: 20px\n    height: 20px\n";
+            if (ntype == "pattern") {
+                if (prop == "step_x" || prop == "step_y") {
+                    return "  - id: n\n    type: pattern\n    mode: linear\n    count: 3\n    step: [10px, 10px]\n    node: { type: circle, r: 4px, fill: #111111 }\n";
+                }
+                if (prop == "start_offset" || prop == "end_offset") {
+                    return "  - id: n\n    type: pattern\n    mode: path\n    count: 3\n    path: \"M 0 0 L 100 0\"\n    start_offset: 0px\n    end_offset: 100px\n    node: { type: circle, r: 4px, fill: #111111 }\n";
+                }
+                return "  - id: n\n    type: pattern\n    mode: polar\n    count: 3\n    radius: 30px\n    start_angle: 0deg\n    sweep: 180deg\n    node: { type: circle, r: 4px, fill: #111111 }\n";
+            }
+            if (ntype == "polymesh") {
+                return "  - id: n\n    type: polymesh\n    vertices[3]{id,x,y}:\n      a,0px,0px\n      b,20px,0px\n      c,10px,20px\n    faces[1]{vertices,fill}:\n      \"a b c\",#111111\n";
+            }
             return "  - id: n\n    type: group\n    width: 20px\n    height: 20px\n";
         };
         auto kf_values = [](std::string_view prop) -> std::pair<std::string, std::string> {
-            if (prop == "rotate") return {"0deg", "90deg"};
+            if (prop == "rotate" || prop == "start_angle" || prop == "sweep") {
+                return {"0deg", "90deg"};
+            }
             if (prop == "scale" || prop == "scale_x" || prop == "scale_y" ||
                 prop == "line_height" || prop == "letter_spacing") {
                 return {"1.0", "2.0"};
@@ -434,7 +448,7 @@ timeline:
             }
             const auto [v0, v1] = kf_values(prop);
             std::string scene_src = "kind: scene\nartboard:\n  width: 200px\n  height: 200px\nnodes:\n" +
-                                    make_node_yaml(ntype) +
+                                    make_node_yaml(ntype, prop) +
                                     "timeline:\n  duration: 1.0s\n  tracks:\n    - target: n." +
                                     std::string(prop) +
                                     "\n      keyframes[2]{time,value,ease}:\n        0.0s," + v0 +
@@ -468,6 +482,22 @@ timeline:
                            m0.e21 != m1.e21 || m0.e22 != m1.e22 || m0.e23 != m1.e23);
             } else if (prop == "opacity") {
                 changed = (n0->opacity != n1->opacity);
+            } else if (ntype == "pattern" &&
+                       (prop == "radius" || prop == "start_angle" || prop == "sweep" ||
+                        prop == "start_offset" || prop == "end_offset" || prop == "step_x" ||
+                        prop == "step_y")) {
+                const auto* c0 = r0.value().find_by_id("n.1");
+                const auto* c1 = r1.value().find_by_id("n.1");
+                const auto* e0 = r0.value().find_by_id("n.2");
+                const auto* e1 = r1.value().find_by_id("n.2");
+                REQUIRE(c0 != nullptr);
+                REQUIRE(c1 != nullptr);
+                REQUIRE(e0 != nullptr);
+                REQUIRE(e1 != nullptr);
+                changed = (c0->world_bounds.x != c1->world_bounds.x ||
+                           c0->world_bounds.y != c1->world_bounds.y ||
+                           e0->world_bounds.x != e1->world_bounds.x ||
+                           e0->world_bounds.y != e1->world_bounds.y);
             } else if (prop == "start_offset" || prop == "line_height" ||
                        prop == "letter_spacing") {
                 const auto* et0 = std::get_if<eval::EvaluatedText>(&n0->payload);
@@ -491,7 +521,8 @@ timeline:
                     const auto* eg1 = std::get_if<eval::EvaluatedGroup>(&n1->payload);
                     changed = (eg0->rx != eg1->rx || eg0->ry != eg1->ry);
                 }
-            } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
+            } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width" ||
+                       prop == "stroke.dash_offset") {
                 auto extract_paint = [&](const eval::EvaluatedNode& nd)
                     -> std::pair<std::optional<eval::EvaluatedPaint>,
                                  std::optional<eval::EvaluatedStroke>> {
@@ -508,7 +539,8 @@ timeline:
                 const auto [f1, s1] = extract_paint(*n1);
                 if (prop == "fill") changed = (f0 != f1);
                 else if (prop == "stroke.color") changed = (s0 && s1 && !(s0->color == s1->color));
-                else changed = (s0 && s1 && s0->width != s1->width);
+                else if (prop == "stroke.width") changed = (s0 && s1 && s0->width != s1->width);
+                else changed = (s0 && s1 && s0->dash_offset != s1->dash_offset);
             }
             CHECK_MESSAGE(changed, "animatable property had no effect: " << ntype << "." << prop);
         }

@@ -876,8 +876,9 @@ bool is_animatable_on_node(std::string_view node_type, std::string_view prop) no
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs() {
-    static constexpr std::array<std::string_view, 9> kEvaluatedNodeTypes = {{
-        "rect", "circle", "ellipse", "line", "polygon", "path", "text", "image", "group",
+    static constexpr std::array<std::string_view, 11> kEvaluatedNodeTypes = {{
+        "rect",  "circle", "ellipse", "line",    "polygon", "path",
+        "text",  "image",  "group",   "pattern", "polymesh",
     }};
     std::vector<std::pair<std::string_view, std::string_view>> out;
     for (std::string_view ntype : kEvaluatedNodeTypes) {
@@ -895,6 +896,11 @@ std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs(
         if (has_stroke) {
             out.emplace_back(ntype, "stroke.color");
             out.emplace_back(ntype, "stroke.width");
+            out.emplace_back(ntype, "stroke.dash_offset");
+        }
+        if (ntype == "pattern") {
+            out.emplace_back(ntype, "step_x");
+            out.emplace_back(ntype, "step_y");
         }
     }
     return out;
@@ -1038,14 +1044,97 @@ std::string format_schema_overview() {
 }
 
 std::optional<std::string> format_schema_topic(std::string_view topic) {
+    if (topic == "project" || topic == "manifest") {
+        std::string out = format_object_schema_table(manifest_schema()) + "\n";
+        out += format_object_schema_table(manifest_paths_schema()) + "\n";
+        out += format_object_schema_table(manifest_defaults_schema());
+        return out;
+    }
+    if (topic == "palette") {
+        std::string out = format_object_schema_table(palette_schema()) + "\n";
+        out += format_object_schema_table(palette_row_schema());
+        return out;
+    }
+    if (topic == "style") {
+        std::string out = format_object_schema_table(style_schema()) + "\n";
+        out += format_object_schema_table(style_collection_schema()) + "\n";
+        out += format_object_schema_table(style_entry_schema()) + "\n";
+        out += format_object_schema_table(style_row_schema()) + "\n";
+        out += format_object_schema_table(stroke_schema());
+        return out;
+    }
+    if (topic == "font") {
+        std::string out = format_object_schema_table(font_file_schema()) + "\n";
+        out += format_object_schema_table(font_collection_schema()) + "\n";
+        out += format_object_schema_table(font_row_schema());
+        return out;
+    }
+    if (topic == "scene") {
+        std::string out = format_object_schema_table(graphic_schema(GraphicKind::Scene)) + "\n";
+        out += format_object_schema_table(param_decl_schema()) + "\n";
+        out += format_object_schema_table(artboard_schema()) + "\n";
+        out += format_object_schema_table(bounds_schema());
+        return out;
+    }
+    if (topic == "template") {
+        std::string out = format_object_schema_table(graphic_schema(GraphicKind::Template)) + "\n";
+        out += format_object_schema_table(param_decl_schema()) + "\n";
+        out += format_object_schema_table(artboard_schema()) + "\n";
+        out += format_object_schema_table(bounds_schema());
+        return out;
+    }
+    if (topic == "component") {
+        std::string out = format_object_schema_table(graphic_schema(GraphicKind::Component)) + "\n";
+        out += format_object_schema_table(param_decl_schema()) + "\n";
+        out += format_object_schema_table(bounds_schema());
+        return out;
+    }
+    if (topic == "path") {
+        std::string out = format_object_schema_table(*node_schema("path")) + "\n";
+        out += format_object_schema_table(path_command_row_schema());
+        return out;
+    }
+    if (topic == "pattern") {
+        std::string out = format_object_schema_table(*node_schema("pattern")) + "\n";
+        out += format_object_schema_table(pattern_override_schema());
+        return out;
+    }
+    if (topic == "polymesh") {
+        std::string out = format_object_schema_table(*node_schema("polymesh")) + "\n";
+        out += format_object_schema_table(polymesh_vertex_row_schema()) + "\n";
+        out += format_object_schema_table(polymesh_face_row_schema());
+        return out;
+    }
+    if (topic == "timeline") {
+        std::string out = format_object_schema_table(timeline_schema()) + "\n";
+        out += format_object_schema_table(track_schema()) + "\n";
+        out += format_object_schema_table(keyframe_schema());
+        return out;
+    }
     if (topic == "gradients") {
         std::string out = "## Gradient Schemas\n\n";
         out += format_object_schema_table(linear_gradient_schema()) + "\n";
         out += format_object_schema_table(radial_gradient_schema()) + "\n";
         out += format_object_schema_table(conic_gradient_schema()) + "\n";
+        out += format_object_schema_table(gradient_stop_row_schema()) + "\n";
         out += format_object_schema_table(freeform_gradient_schema()) + "\n";
-        out += format_object_schema_table(mesh_gradient_schema());
+        out += format_object_schema_table(freeform_point_row_schema()) + "\n";
+        out += format_object_schema_table(mesh_gradient_schema()) + "\n";
+        out += format_object_schema_table(mesh_point_row_schema());
         return out;
+    }
+    if (topic == "linear" || topic == "radial" || topic == "conic") {
+        const ObjectSchema* s = schema_by_topic(topic);
+        return format_object_schema_table(*s) + "\n" +
+               format_object_schema_table(gradient_stop_row_schema());
+    }
+    if (topic == "freeform") {
+        return format_object_schema_table(freeform_gradient_schema()) + "\n" +
+               format_object_schema_table(freeform_point_row_schema());
+    }
+    if (topic == "mesh") {
+        return format_object_schema_table(mesh_gradient_schema()) + "\n" +
+               format_object_schema_table(mesh_point_row_schema());
     }
     if (topic == "effects") {
         std::string out = "## Visual Effects Schemas\n\n";
@@ -1066,6 +1155,22 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         return format_object_schema_table(*s);
     }
     return std::nullopt;
+}
+
+std::string format_animatable_markdown_reference() {
+    std::string out;
+    out += "| Category | Target Properties | Interpolation |\n";
+    out += "| --- | --- | --- |\n";
+    out += "| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |\n";
+    out += "| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |\n";
+    out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |\n";
+    out += "| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
+    out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
+    out += "| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
+    out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";
+    out += "| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |\n";
+    out += "| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |\n";
+    return out;
 }
 
 std::string format_schema_markdown_reference() {
