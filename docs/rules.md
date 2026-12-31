@@ -93,3 +93,12 @@ This document establishes the engineering standards for **codlustrator**. All co
     1. `skills/codlustrator/SKILL.md` (and `AGENTS.template.md` if project layout or workflow changed) — rebuild automatically refreshes `codlustrator guide` and `codlustrator init`.
     2. `cli/app.cpp` `--help` usage strings (if CLI commands or flags changed).
     3. Long-form reference docs (`docs/language.md`, `cli/docs/cli.md`, and relevant module `docs/`).
+
+---
+
+## 8. Pre-1.0 Clean Evolution Policy (Zero Technical Debt)
+
+- **No backwards compatibility before `v1.0.0`:** While **codlustrator** is in `0.x` development releases, clean, idiomatic architecture takes absolute priority over backwards compatibility.
+- **Zero legacy shims or dead code:** Never keep deprecated flags, compatibility aliases, dual parsers for superseded `.toon` syntax, or dead fallback branches just to preserve older `0.x` behavior.
+- **Atomic clean sweeps:** When a schema field, CLI flag, IR structure, or library API is improved or renamed, update every call site, test, example project, reference doc, and `skills/codlustrator/SKILL.md` cleanly in the same change and delete the old mechanism immediately.
+- Once `v1.0.0` is released, this policy transitions to standard SemVer backwards-compatibility guarantees.

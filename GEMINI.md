@@ -33,6 +33,9 @@ This document defines the mandatory operating instructions for AI agents collabo
 8. **Scope Discipline:**
    - Do not add new third-party dependencies or refactor modules outside the active stage without proposing it first.
    - Every new feature in `core/` or `libs/` must include `doctest` unit tests in `tests/`.
+9. **Pre-1.0 Clean Evolution (No Backwards Compatibility, Zero Technical Debt):**
+   - Until `v1.0.0` is released, always favor clean, idiomatic implementations over backwards compatibility.
+   - Do **not** add shims, deprecated CLI flags, legacy aliases, or compatibility fallbacks for superseded `0.x` designs. Update all code, tests, examples, docs, and `SKILL.md` cleanly in one sweep and delete obsolete code immediately.
 
 ## Architecture Quick Reference
 
