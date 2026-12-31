@@ -68,7 +68,7 @@ codlustrator/
 ├── tests/         # doctest unit & end-to-end integration tests
 ├── examples/      # Reference projects (`examples/flyer/`, `examples/flyer-lib/`, `examples/rig/`)
 ├── skills/        # Canonical cross-agent Skill (`SKILL.md`) embedded into `codlustrator guide` & `init`
-├── scripts/       # Linux Podman/Docker wrapper installer (`scripts/install.sh`)
+├── scripts/       # Linux Podman/Docker wrapper installer & uninstaller (`install.sh`, `uninstall.sh`)
 ├── Containerfile  # Multi-stage Podman/Docker image definition (published to GHCR)
 ├── docs/          # Permanent engineering, architecture, build, container, and language docs
 ├── specs/         # Graduated stage roadmap archive (see `specs/README.md`)

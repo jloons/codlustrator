@@ -189,9 +189,12 @@ case ":${PATH}:" in
         echo "Ready! Verify with: codlustrator --version"
         ;;
     *)
+        DISPLAY_BIN_DIR="${BIN_DIR/#$HOME/\$HOME}"
         echo ""
-        echo "Note: ${BIN_DIR} is not currently in your PATH."
-        echo "Add this line to ~/.bashrc or ~/.zshrc and open a new shell:"
-        echo "  export PATH=\"${BIN_DIR}:\$PATH\""
+        echo "Note: ${DISPLAY_BIN_DIR} is not currently in your PATH."
+        echo "Add it to Bash and reload your shell:"
+        echo "  echo 'export PATH=\"${DISPLAY_BIN_DIR}:\$PATH\"' >> ~/.bashrc && source ~/.bashrc"
+        echo "Or for Zsh:"
+        echo "  echo 'export PATH=\"${DISPLAY_BIN_DIR}:\$PATH\"' >> ~/.zshrc && source ~/.zshrc"
         ;;
 esac

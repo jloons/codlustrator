@@ -28,10 +28,18 @@ codlustrator --version
 codlustrator guide | head -n 15
 ```
 
-> **Note:** Make sure `~/.local/bin` is in your `PATH` (for both interactive shells and non-interactive tools/AI agents). To uninstall, run:
+> **Note:** Make sure `~/.local/bin` is in your `PATH` (the standard XDG user binary directory on Linux):
 > ```bash
-> curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --uninstall
+> echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
 > ```
+
+### Updating an Existing Installation
+
+Re-running `scripts/install.sh` is safe and idempotent: it pulls the latest container image for the selected tag and atomically replaces `~/.local/bin/codlustrator` while keeping your cached remote dependencies intact:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
+```
 
 ### How the Wrapper Works
 
@@ -114,4 +122,38 @@ podman run -it --name codlustrator-dev \
   --entrypoint /bin/bash \
   -v "$PWD:$PWD" -w "$PWD" \
   ghcr.io/jloons/codlustrator:0.1
+```
+
+---
+
+## 4. Uninstalling
+
+### Using `scripts/uninstall.sh`
+
+Remove only the `~/.local/bin/codlustrator` wrapper script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash
+```
+
+Remove the wrapper **plus** the local container image and `~/.cache/codlustrator` package cache (`--purge`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash -s -- --purge
+```
+
+*(You can also pass `--remove-image`, `--remove-cache`, `--tag <tag>`, or `--bin-dir <dir>` individually.)*
+
+### Manual Removal
+
+```bash
+# 1. Remove the CLI wrapper script
+rm -f "$HOME/.local/bin/codlustrator"
+
+# 2. Remove the local OCI image (Podman or Docker)
+podman rmi ghcr.io/jloons/codlustrator:0.1
+# or: docker rmi ghcr.io/jloons/codlustrator:0.1
+
+# 3. Remove cached remote git: dependencies (optional)
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/codlustrator"
 ```
