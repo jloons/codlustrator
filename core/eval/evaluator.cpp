@@ -108,6 +108,7 @@ struct ScopeFrame {
     std::unordered_map<std::string, Vec2> point_vars;
     std::unordered_map<std::string, const ir::SlotBindingIR*> slots;
     std::unordered_map<std::string, const ir::TrackIR*> tracks;
+    std::string track_prefix;
     double sampled_time_sec = 0.0;
 };
 
@@ -320,6 +321,7 @@ public:
         // 6. Two-phase global tree evaluation & cross-subtree anchor solving.
         arena_.clear();
         root_by_id_.clear();
+        polymesh_vertices_.clear();
         std::vector<size_t> root_indices =
             build_arena_list(render_graphic->nodes, root_scope, kInvalidArenaIdx, 0);
         for (size_t idx : root_indices) {
@@ -356,6 +358,14 @@ public:
                 validate_gradient_track(*target_node, *tr, *gprop);
             } else if (auto eprop = ir::parse_effect_track_prop(tr->property_name)) {
                 validate_effect_track(*target_node, *tr, *eprop);
+            } else if (auto pprop = ir::parse_polymesh_track_prop(tr->property_name)) {
+                auto vit = polymesh_vertices_.find(tr->target_node_id);
+                if (vit == polymesh_vertices_.end() || vit->second.count(pprop->vertex_id) == 0) {
+                    diags_.add_error("E218",
+                                     "unknown polymesh vertex '" + pprop->vertex_id +
+                                         "' on node '" + tr->target_node_id + "'",
+                                     tr->span);
+                }
             }
         }
 
@@ -863,6 +873,18 @@ private:
     const ir::TrackIR* find_track(const ScopeFrame& scope, std::string_view node_id,
                                   std::string_view prop_name) const noexcept {
         if (node_id.empty() || scope.tracks.empty()) return nullptr;
+        if (!scope.track_prefix.empty()) {
+            std::string qkey;
+            qkey.reserve(scope.track_prefix.size() + 1 + node_id.size() + 1 + prop_name.size());
+            qkey.append(scope.track_prefix);
+            qkey.push_back('.');
+            qkey.append(node_id);
+            qkey.push_back('.');
+            qkey.append(prop_name);
+            if (auto it = scope.tracks.find(qkey); it != scope.tracks.end()) {
+                return it->second;
+            }
+        }
         std::string key;
         key.reserve(node_id.size() + 1 + prop_name.size());
         key.append(node_id);
@@ -2467,6 +2489,11 @@ private:
                     arena_[my_idx].node.local_bounds = WorldBounds{0.0, 0.0, explicit_w, explicit_h};
                 }
                 arena_[my_idx].node.payload = std::move(eg);
+                if (!ir_node.id.empty()) {
+                    child_scope.track_prefix = scope.track_prefix.empty()
+                                                   ? ir_node.id
+                                                   : (scope.track_prefix + "." + ir_node.id);
+                }
                 std::vector<size_t> ch =
                     build_arena_list(grp->children, child_scope, my_idx, depth + 1);
                 for (size_t cidx : ch) {
@@ -2563,6 +2590,391 @@ private:
                     if (!arena_[cidx].node.id.empty()) {
                         arena_[my_idx].child_by_id[arena_[cidx].node.id] = cidx;
                     }
+                }
+                arena_[my_idx].child_indices = std::move(ch);
+            } else if (const auto* pat = std::get_if<ir::PatternIR>(&ir_node.payload)) {
+                arena_[my_idx].node.type_name = "pattern";
+                arena_[my_idx].has_explicit_bounds = false;
+                arena_[my_idx].node.payload = EvaluatedGroup{};
+
+                constexpr size_t kMaxPatternInstances = 4096;
+                size_t total_count = 0;
+                size_t grid_rows = 0;
+                size_t grid_cols = 0;
+
+                if (pat->mode == ir::PatternMode::Items) {
+                    total_count = pat->items.size();
+                } else if (pat->mode == ir::PatternMode::Grid) {
+                    const double r_val =
+                        pat->rows ? eval_number_prop(*pat->rows, hctx).value_or(0.0) : 0.0;
+                    const double c_val =
+                        pat->cols ? eval_number_prop(*pat->cols, hctx).value_or(0.0) : 0.0;
+                    if (r_val < 0.0 || c_val < 0.0) {
+                        diags_.add_error("E407", "grid pattern rows/cols must be >= 0", pat->span);
+                    } else {
+                        grid_rows = static_cast<size_t>(std::llround(r_val));
+                        grid_cols = static_cast<size_t>(std::llround(c_val));
+                        if (grid_rows > 0 && grid_cols > kMaxPatternInstances / grid_rows) {
+                            diags_.add_error("E407",
+                                             "pattern instance count exceeds maximum limit (4096)",
+                                             pat->span);
+                            grid_rows = 0;
+                            grid_cols = 0;
+                        }
+                        total_count = grid_rows * grid_cols;
+                    }
+                } else {
+                    const double c_val =
+                        pat->count ? eval_number_prop(*pat->count, hctx).value_or(0.0) : 0.0;
+                    if (c_val < 0.0 || c_val > static_cast<double>(kMaxPatternInstances)) {
+                        diags_.add_error("E407",
+                                         "pattern count must be between 0 and 4096", pat->span);
+                    } else {
+                        total_count = static_cast<size_t>(std::llround(c_val));
+                    }
+                }
+
+                // Pre-parse path curve for `mode: path`.
+                std::optional<ArcLengthPath> arc_path;
+                double path_start_off = 0.0;
+                double path_end_off = 0.0;
+                if (pat->mode == ir::PatternMode::Path && pat->path.has_value()) {
+                    const std::string pstr = eval_string_prop(*pat->path, hctx);
+                    arc_path.emplace(parse_svg_path_d(pstr));
+                    ScopeFrame pscope = scope;
+                    pscope.ref_w = arc_path->total_length();
+                    auto pctx = make_expr_ctx(pscope, expr::Axis::Horizontal, true);
+                    if (const auto* tr = find_track(scope, ir_node.id, "start_offset")) {
+                        path_start_off =
+                            eval_track_length(*tr, scope.sampled_time_sec, pctx).value_or(0.0);
+                    } else if (pat->start_offset) {
+                        path_start_off = eval_length_prop(*pat->start_offset, pctx).value_or(0.0);
+                    }
+                    if (const auto* tr = find_track(scope, ir_node.id, "end_offset")) {
+                        path_end_off = eval_track_length(*tr, scope.sampled_time_sec, pctx)
+                                           .value_or(arc_path->total_length());
+                    } else if (pat->end_offset) {
+                        path_end_off = eval_length_prop(*pat->end_offset, pctx)
+                                           .value_or(arc_path->total_length());
+                    } else {
+                        path_end_off = arc_path->total_length();
+                    }
+                }
+
+                // Pre-resolve polar start_angle & sweep (animatable).
+                double polar_start_deg = 0.0;
+                double polar_sweep_deg = 360.0;
+                if (pat->mode == ir::PatternMode::Polar) {
+                    if (const auto* tr = find_track(scope, ir_node.id, "start_angle")) {
+                        polar_start_deg =
+                            eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    } else if (pat->start_angle) {
+                        polar_start_deg = eval_angle_prop(*pat->start_angle, hctx).value_or(0.0);
+                    }
+                    if (const auto* tr = find_track(scope, ir_node.id, "sweep")) {
+                        polar_sweep_deg =
+                            eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(360.0);
+                    } else if (pat->sweep) {
+                        polar_sweep_deg = eval_angle_prop(*pat->sweep, hctx).value_or(360.0);
+                    }
+                }
+
+                std::unordered_set<size_t> skip_set(pat->skip.begin(), pat->skip.end());
+                std::unordered_map<size_t, const ir::PatternOverrideIR*> ov_map;
+                for (const auto& ov : pat->overrides) {
+                    ov_map[ov.index] = &ov;
+                }
+
+                const std::string pat_prefix =
+                    ir_node.id.empty()
+                        ? scope.track_prefix
+                        : (scope.track_prefix.empty() ? ir_node.id
+                                                      : (scope.track_prefix + "." + ir_node.id));
+
+                std::vector<size_t> ch;
+                ch.reserve(total_count);
+                double linear_cum_x = 0.0;
+                double linear_cum_y = 0.0;
+
+                if (pat->template_node) {
+                    for (size_t i = 0; i < total_count; ++i) {
+                        const double t_norm =
+                            (total_count > 1)
+                                ? (static_cast<double>(i) / static_cast<double>(total_count - 1))
+                                : 0.0;
+
+                        ScopeFrame inst_scope = scope;
+                        inst_scope.track_prefix = pat_prefix;
+                        inst_scope.params["i"] = expr::ExprValue::number(static_cast<double>(i));
+                        inst_scope.params["count"] =
+                            expr::ExprValue::number(static_cast<double>(total_count));
+                        inst_scope.params["t"] = expr::ExprValue::number(t_norm);
+
+                        auto ihctx = make_expr_ctx(inst_scope, expr::Axis::Horizontal, true);
+                        auto ivctx = make_expr_ctx(inst_scope, expr::Axis::Vertical, true);
+                        auto idctx = make_expr_ctx(inst_scope, expr::Axis::Diagonal, true);
+
+                        double layout_x = 0.0;
+                        double layout_y = 0.0;
+                        double layout_angle = 0.0;
+                        double extra_rot = 0.0;
+
+                        if (pat->mode == ir::PatternMode::Linear) {
+                            double sx = 0.0, sy = 0.0;
+                            if (const auto* tr = find_track(scope, ir_node.id, "step_x")) {
+                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx)
+                                         .value_or(0.0);
+                            } else if (pat->step_x) {
+                                sx = eval_length_prop(*pat->step_x, ihctx).value_or(0.0);
+                            }
+                            if (const auto* tr = find_track(scope, ir_node.id, "step_y")) {
+                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx)
+                                         .value_or(0.0);
+                            } else if (pat->step_y) {
+                                sy = eval_length_prop(*pat->step_y, ivctx).value_or(0.0);
+                            }
+                            if (i > 0) {
+                                linear_cum_x += sx;
+                                linear_cum_y += sy;
+                            }
+                            layout_x = linear_cum_x;
+                            layout_y = linear_cum_y;
+                        } else if (pat->mode == ir::PatternMode::Polar) {
+                            const double denom =
+                                (std::abs(std::abs(polar_sweep_deg) - 360.0) < 1e-6)
+                                    ? static_cast<double>(std::max<size_t>(1, total_count))
+                                    : static_cast<double>(
+                                          std::max<size_t>(1, total_count > 1 ? total_count - 1 : 1));
+                            const double ang_deg =
+                                polar_start_deg + polar_sweep_deg * (static_cast<double>(i) / denom);
+                            double rad_px = 0.0;
+                            if (const auto* tr = find_track(scope, ir_node.id, "radius")) {
+                                rad_px = eval_track_length(*tr, scope.sampled_time_sec, idctx)
+                                             .value_or(0.0);
+                            } else if (pat->radius) {
+                                rad_px = eval_length_prop(*pat->radius, idctx).value_or(0.0);
+                            }
+                            const double rad_angle = ang_deg * std::numbers::pi / 180.0;
+                            layout_x = rad_px * std::cos(rad_angle);
+                            layout_y = rad_px * std::sin(rad_angle);
+                            layout_angle = ang_deg;
+                            if (pat->align_rotation) {
+                                extra_rot = ang_deg + 90.0;
+                            }
+                        } else if (pat->mode == ir::PatternMode::Grid) {
+                            const size_t r = (grid_cols > 0) ? (i / grid_cols) : 0;
+                            const size_t c = (grid_cols > 0) ? (i % grid_cols) : 0;
+                            inst_scope.params["row"] =
+                                expr::ExprValue::number(static_cast<double>(r));
+                            inst_scope.params["col"] =
+                                expr::ExprValue::number(static_cast<double>(c));
+                            double sx = 0.0, sy = 0.0;
+                            if (const auto* tr = find_track(scope, ir_node.id, "step_x")) {
+                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx)
+                                         .value_or(0.0);
+                            } else if (pat->step_x) {
+                                sx = eval_length_prop(*pat->step_x, ihctx).value_or(0.0);
+                            }
+                            if (const auto* tr = find_track(scope, ir_node.id, "step_y")) {
+                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx)
+                                         .value_or(0.0);
+                            } else if (pat->step_y) {
+                                sy = eval_length_prop(*pat->step_y, ivctx).value_or(0.0);
+                            }
+                            layout_x = static_cast<double>(c) * sx;
+                            layout_y = static_cast<double>(r) * sy;
+                        } else if (pat->mode == ir::PatternMode::Path && arc_path.has_value()) {
+                            const double s = path_start_off + (path_end_off - path_start_off) * t_norm;
+                            bool vis = false;
+                            const PathSample ps =
+                                arc_path->sample(s, ir::TextPathOverflow::Extend, vis);
+                            layout_x = ps.pos.x;
+                            layout_y = ps.pos.y;
+                            layout_angle = ps.angle_deg;
+                            if (pat->align_rotation) {
+                                extra_rot = ps.angle_deg;
+                            }
+                        } else if (pat->mode == ir::PatternMode::Items && i < pat->items.size()) {
+                            for (const auto& col : pat->items[i].columns) {
+                                auto ev = expr::eval_expression(col.value.text, col.value.span, ihctx);
+                                if (ev.ok()) {
+                                    inst_scope.params["item." + col.name] = ev.take_value();
+                                } else {
+                                    inst_scope.params["item." + col.name] =
+                                        expr::ExprValue::string(col.value.text);
+                                }
+                            }
+                        }
+
+                        if (skip_set.count(i) > 0) {
+                            continue;
+                        }
+
+                        inst_scope.params["step_x"] =
+                            expr::ExprValue::length(layout_x, expr::LengthUnit::Px);
+                        inst_scope.params["step_y"] =
+                            expr::ExprValue::length(layout_y, expr::LengthUnit::Px);
+                        inst_scope.params["angle"] = expr::ExprValue::angle(layout_angle);
+
+                        ir::NodeIR inst_ir = *pat->template_node;
+                        inst_ir.id = std::to_string(i);
+
+                        if (auto oit = ov_map.find(i); oit != ov_map.end()) {
+                            const ir::PatternOverrideIR& ov = *oit->second;
+                            if (ov.x) inst_ir.x = ov.x;
+                            if (ov.y) inst_ir.y = ov.y;
+                            if (ov.rotate) inst_ir.rotate = ov.rotate;
+                            if (ov.scale) inst_ir.scale = ov.scale;
+                            if (ov.opacity) inst_ir.opacity = ov.opacity;
+                            if (ov.visible) inst_ir.visible = ov.visible;
+                            if (ov.fill) {
+                                if (auto* p = std::get_if<ir::RectIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::CircleIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::EllipseIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::PolygonIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::PathIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::TextIR>(&inst_ir.payload)) p->fill = ov.fill;
+                            }
+                            if (!ov.with.empty()) {
+                                if (auto* u = std::get_if<ir::UseIR>(&inst_ir.payload)) {
+                                    for (const auto& wb : ov.with) {
+                                        bool replaced = false;
+                                        for (auto& existing : u->with) {
+                                            if (existing.name == wb.name) {
+                                                existing = wb;
+                                                replaced = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!replaced) u->with.push_back(wb);
+                                    }
+                                }
+                            }
+                        }
+
+                        std::vector<ir::NodeIR> single{std::move(inst_ir)};
+                        std::vector<size_t> built =
+                            build_arena_list(single, inst_scope, my_idx, depth + 1);
+                        for (size_t cidx : built) {
+                            if (!arena_[cidx].anchor_link.has_value()) {
+                                arena_[cidx].local_x += layout_x;
+                                arena_[cidx].local_y += layout_y;
+                                arena_[cidx].local_rotate += extra_rot;
+                            }
+                            arena_[my_idx].child_by_id[arena_[cidx].node.id] = cidx;
+                            ch.push_back(cidx);
+                        }
+                    }
+                }
+                arena_[my_idx].child_indices = std::move(ch);
+            } else if (const auto* pm = std::get_if<ir::PolyMeshIR>(&ir_node.payload)) {
+                arena_[my_idx].node.type_name = "polymesh";
+                arena_[my_idx].has_explicit_bounds = false;
+                arena_[my_idx].node.payload = EvaluatedGroup{};
+
+                std::unordered_map<std::string, Vec2> vmap;
+                std::unordered_set<std::string> vid_set;
+                vmap.reserve(pm->vertices.size());
+                for (const auto& v : pm->vertices) {
+                    double vx = 0.0;
+                    double vy = 0.0;
+                    if (const auto* trx = find_track(scope, ir_node.id, "vertices." + v.id + ".x")) {
+                        vx = eval_track_length(*trx, scope.sampled_time_sec, hctx).value_or(0.0);
+                    } else {
+                        vx = eval_length_prop(v.x, hctx).value_or(0.0);
+                    }
+                    if (const auto* try_ =
+                            find_track(scope, ir_node.id, "vertices." + v.id + ".y")) {
+                        vy = eval_track_length(*try_, scope.sampled_time_sec, vctx).value_or(0.0);
+                    } else {
+                        vy = eval_length_prop(v.y, vctx).value_or(0.0);
+                    }
+                    vmap[v.id] = Vec2{vx, vy};
+                    vid_set.insert(v.id);
+                }
+                if (!ir_node.id.empty()) {
+                    const std::string qmesh =
+                        scope.track_prefix.empty() ? ir_node.id
+                                                   : (scope.track_prefix + "." + ir_node.id);
+                    polymesh_vertices_[ir_node.id] = vid_set;
+                    polymesh_vertices_[qmesh] = std::move(vid_set);
+                }
+
+                std::vector<size_t> ch;
+                ch.reserve(pm->faces.size());
+                for (size_t fi = 0; fi < pm->faces.size(); ++fi) {
+                    const auto& face = pm->faces[fi];
+                    const size_t fidx = arena_.size();
+                    arena_.emplace_back();
+                    arena_[fidx].parent_idx = my_idx;
+                    arena_[fidx].node.id =
+                        face.id.empty() ? ("face_" + std::to_string(fi)) : face.id;
+                    arena_[fidx].node.type_name = "polygon";
+                    arena_[fidx].has_explicit_bounds = true;
+                    arena_[fidx].scope_snapshot = scope;
+
+                    const ir::StyleIR* face_style = base_style;
+                    if (face.style_ref.has_value()) {
+                        auto parsed = pkg::parse_at_ref(*face.style_ref, dep_aliases(*scope.project),
+                                                        face.span);
+                        if (!parsed.ok()) {
+                            diags_.append(parsed.take_diagnostics());
+                        } else {
+                            const ir::ProjectIR* p =
+                                parsed.value().package_alias.empty()
+                                    ? scope.project
+                                    : find_project(parsed.value().package_alias);
+                            if (p) {
+                                if (const auto* st = p->find_style(parsed.value().resource_id)) {
+                                    face_style = st;
+                                } else {
+                                    diags_.add_error("E311",
+                                                     "unknown style '" + *face.style_ref + "'",
+                                                     face.span);
+                                }
+                            }
+                        }
+                    }
+
+                    if (face.opacity) {
+                        arena_[fidx].node.opacity = eval_number_prop(*face.opacity, hctx).value_or(1.0);
+                    } else if (face_style && face_style->opacity) {
+                        arena_[fidx].node.opacity =
+                            eval_number_prop(*face_style->opacity, hctx).value_or(1.0);
+                    }
+
+                    EvaluatedPolygon ep;
+                    ep.points.reserve(face.vertex_ids.size());
+                    bool any = false;
+                    double min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+                    for (const auto& vid : face.vertex_ids) {
+                        auto it = vmap.find(vid);
+                        if (it == vmap.end()) continue;
+                        const Vec2 pt = it->second;
+                        ep.points.push_back(pt);
+                        if (!any) {
+                            min_x = max_x = pt.x;
+                            min_y = max_y = pt.y;
+                            any = true;
+                        } else {
+                            min_x = std::min(min_x, pt.x);
+                            max_x = std::max(max_x, pt.x);
+                            min_y = std::min(min_y, pt.y);
+                            max_y = std::max(max_y, pt.y);
+                        }
+                    }
+                    const WorldBounds lb =
+                        any ? WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y}
+                            : WorldBounds{};
+                    arena_[fidx].node.local_bounds = lb;
+                    ep.fill = resolve_fill(face.fill, face_style, lb, scope, arena_[fidx].node.id,
+                                           hctx);
+                    ep.stroke = resolve_stroke(face.stroke, face_style, lb, scope,
+                                               arena_[fidx].node.id, ep.fill);
+                    arena_[fidx].node.payload = std::move(ep);
+
+                    arena_[my_idx].child_by_id[arena_[fidx].node.id] = fidx;
+                    ch.push_back(fidx);
                 }
                 arena_[my_idx].child_indices = std::move(ch);
             }
@@ -2926,6 +3338,7 @@ private:
     std::unordered_set<std::string> active_components_;
     std::vector<ArenaNode> arena_;
     std::unordered_map<std::string, size_t> root_by_id_;
+    std::unordered_map<std::string, std::unordered_set<std::string>> polymesh_vertices_;
 
     const ir::PaletteIR* default_palette_ = nullptr;
     const ir::ProjectIR* slot_owner_project_ = nullptr;

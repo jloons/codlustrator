@@ -790,3 +790,184 @@ nodes:
     CHECK(bad_msg.find("E404") != std::string::npos);
     CHECK(bad_msg.find("E316") != std::string::npos);
 }
+
+TEST_CASE("Evaluator expands Stage 14 pattern (all 5 modes, skip, overrides, E407) and polymesh") {
+    TempProject tmp("eval_stage14");
+    tmp.write_file("project.toon", "name: s14\nentries:\n  default: @art/main\n");
+    tmp.write_file("styles/facet.toon", R"(kind: style
+stroke:
+  color: fill
+  width: 0.6px
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: bars
+    type: pattern
+    mode: linear
+    count: 4
+    step: [30px, 0px]
+    skip: [1]
+    overrides:
+      2:
+        opacity: 0.5
+    node:
+      type: rect
+      width: 10px
+      height: "10px + $i * 10px"
+      fill: #ff0000
+
+  - id: ticks
+    type: pattern
+    mode: polar
+    x: 200px
+    y: 200px
+    count: 4
+    radius: 100px
+    start_angle: 0deg
+    sweep: 360deg
+    align_rotation: true
+    node:
+      type: rect
+      width: 4px
+      height: 10px
+      origin: center
+      fill: #00ff00
+      anchors:
+        tip: [50%, 0%]
+
+  - id: pin_to_tick
+    type: circle
+    r: 5px
+    fill: #ffffff
+    pin:
+      self: center
+      target: ticks.0.center
+
+  - id: grid_dots
+    type: pattern
+    mode: grid
+    rows: 2
+    cols: 3
+    step: [20px, 25px]
+    node:
+      type: circle
+      r: 4px
+      fill: #0088ff
+
+  - id: path_beads
+    type: pattern
+    mode: path
+    count: 3
+    path: "M 0 0 L 100 0"
+    align_rotation: true
+    node:
+      type: circle
+      r: 3px
+      fill: #ffff00
+
+  - id: item_boxes
+    type: pattern
+    mode: items
+    items[2]{w,y}:
+      40px,10px
+      80px,60px
+    node:
+      type: rect
+      y: $item.y
+      width: $item.w
+      height: 15px
+      fill: #ff00ff
+
+  - id: gem
+    type: polymesh
+    style: @styles/facet
+    vertices[4]{id,x,y}:
+      top,200px,40px
+      left,120px,160px
+      right,280px,160px
+      bot,200px,280px
+    faces[2]{vertices,fill}:
+      "top left right",#ff4488
+      "left bot right",#8822ff
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    // 1. Linear pattern: 4 items with index 1 skipped => 3 children (0, 2, 3)
+    const auto* bars = res.value().find_by_id("bars");
+    REQUIRE(bars != nullptr);
+    const auto& bars_g = std::get<eval::EvaluatedGroup>(bars->payload);
+    REQUIRE(bars_g.children.size() == 3);
+    CHECK(bars_g.children[0].id == "0");
+    CHECK(bars_g.children[1].id == "2");
+    CHECK(bars_g.children[1].opacity == doctest::Approx(0.5));
+    CHECK(bars_g.children[2].world_bounds.x == doctest::Approx(90.0));
+    CHECK(bars_g.children[2].world_bounds.h == doctest::Approx(40.0));
+
+    // 2. Polar pattern + global pin targeting ticks.0.center
+    const auto* t0 = res.value().find_by_id("ticks.0");
+    REQUIRE(t0 != nullptr);
+    const auto* pinned = res.value().find_by_id("pin_to_tick");
+    REQUIRE(pinned != nullptr);
+    CHECK(pinned->world_bounds.x + 5.0 == doctest::Approx(t0->world_bounds.x + t0->world_bounds.w * 0.5).epsilon(0.05));
+    CHECK(pinned->world_bounds.y + 5.0 == doctest::Approx(t0->world_bounds.y + t0->world_bounds.h * 0.5).epsilon(0.05));
+
+    // 3. Grid pattern: 2x3 = 6 children, last at (40, 25)
+    const auto* g5 = res.value().find_by_id("grid_dots.5");
+    REQUIRE(g5 != nullptr);
+    CHECK(g5->world_bounds.x == doctest::Approx(40.0));
+    CHECK(g5->world_bounds.y == doctest::Approx(25.0));
+
+    // 4. Path pattern: 3 beads at x = 0, 50, 100
+    const auto* pb1 = res.value().find_by_id("path_beads.1");
+    REQUIRE(pb1 != nullptr);
+    CHECK(pb1->world_bounds.x == doctest::Approx(50.0));
+
+    // 5. Items pattern: item_boxes.1 has width 80, y 60
+    const auto* ib1 = res.value().find_by_id("item_boxes.1");
+    REQUIRE(ib1 != nullptr);
+    CHECK(ib1->world_bounds.w == doctest::Approx(80.0));
+    CHECK(ib1->world_bounds.y == doctest::Approx(60.0));
+
+    // 6. PolyMesh: 2 watertight faces inheriting stroke.color: fill from @styles/facet
+    const auto* f0 = res.value().find_by_id("gem.face_0");
+    REQUIRE(f0 != nullptr);
+    const auto& f0_poly = std::get<eval::EvaluatedPolygon>(f0->payload);
+    REQUIRE(f0_poly.points.size() == 3);
+    REQUIRE(f0_poly.stroke.has_value());
+    REQUIRE(f0_poly.stroke->color.is_solid());
+    CHECK(f0_poly.stroke->color.as_solid()->r == 0xff);
+    CHECK(f0_poly.stroke->color.as_solid()->g == 0x44);
+
+    // 7. Pattern count > 4096 emits E407
+    TempProject cap("eval_stage14_cap");
+    cap.write_file("project.toon", "name: cap\nentries:\n  default: @art/main\n");
+    cap.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: huge
+    type: pattern
+    mode: linear
+    count: 5000
+    step: [1px, 0px]
+    node:
+      type: rect
+      width: 1px
+      height: 1px
+)");
+    auto cap_loaded = loader::load_project(cap.path);
+    REQUIRE(cap_loaded.ok());
+    auto cap_res = eval::evaluate_project(cap_loaded.value());
+    CHECK_FALSE(cap_res.ok());
+    CHECK(cap_res.diagnostics().format_all().find("E407") != std::string::npos);
+}

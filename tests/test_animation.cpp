@@ -712,3 +712,118 @@ timeline:
     REQUIRE(fr->clip_node != nullptr);
     CHECK(fr->clip_node->local_transform.e13 == doctest::Approx(30.0));
 }
+
+TEST_CASE("Timeline animates Stage 14 pattern parameters, per-instance properties, and polymesh vertices") {
+    TempProject tmp("stage14_anim");
+    tmp.write_file("project.toon", "name: s14anim\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: shards
+    type: pattern
+    mode: polar
+    x: 200px
+    y: 200px
+    count: 4
+    radius: 50px
+    start_angle: 0deg
+    sweep: 360deg
+    node:
+      type: circle
+      r: 8px
+      fill: #ff4488
+
+  - id: gem
+    type: polymesh
+    vertices[4]{id,x,y}:
+      top,200px,40px
+      left,120px,160px
+      right,280px,160px
+      bot,200px,280px
+    faces[2]{vertices,fill}:
+      "top left right",#ff4488
+      "left bot right",#8822ff
+
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: shards.radius
+      keyframes[2]{time,value,ease}:
+        0.0s,50px,linear
+        1.0s,150px,linear
+    - target: shards.1.opacity
+      keyframes[2]{time,value,ease}:
+        0.0s,0.2,linear
+        1.0s,1.0,linear
+    - target: gem.vertices.top.y
+      keyframes[2]{time,value,ease}:
+        0.0s,40px,linear
+        1.0s,120px,linear
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0, o1;
+    o0.time_sec = 0.0;
+    o1.time_sec = 1.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    INFO(r0.diagnostics().format_all() << r1.diagnostics().format_all());
+    REQUIRE(r0.ok());
+    REQUIRE(r1.ok());
+
+    // 1. shards.radius explodes outward from 50 -> 150
+    const auto* s0_t0 = r0.value().find_by_id("shards.0");
+    const auto* s0_t1 = r1.value().find_by_id("shards.0");
+    REQUIRE(s0_t0 != nullptr);
+    REQUIRE(s0_t1 != nullptr);
+    CHECK(s0_t1->world_bounds.x > s0_t0->world_bounds.x + 80.0);
+
+    // 2. Per-instance shards.1.opacity animates 0.2 -> 1.0
+    const auto* s1_t0 = r0.value().find_by_id("shards.1");
+    const auto* s1_t1 = r1.value().find_by_id("shards.1");
+    REQUIRE(s1_t0 != nullptr);
+    REQUIRE(s1_t1 != nullptr);
+    CHECK(s1_t0->opacity == doctest::Approx(0.2));
+    CHECK(s1_t1->opacity == doctest::Approx(1.0));
+
+    // 3. gem.vertices.top.y moves 40 -> 120 watertightly
+    const auto& f0_t0 = std::get<eval::EvaluatedPolygon>(r0.value().find_by_id("gem.face_0")->payload);
+    const auto& f0_t1 = std::get<eval::EvaluatedPolygon>(r1.value().find_by_id("gem.face_0")->payload);
+    CHECK(f0_t0.points[0].y == doctest::Approx(40.0));
+    CHECK(f0_t1.points[0].y == doctest::Approx(120.0));
+
+    // 4. Unknown polymesh vertex in timeline emits E218
+    TempProject bad("stage14_anim_bad");
+    bad.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: gem
+    type: polymesh
+    vertices[3]{id,x,y}:
+      a,0px,0px
+      b,50px,0px
+      c,25px,50px
+    faces[1]{vertices,fill}:
+      "a b c",#ff0000
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: gem.vertices.missing.x
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        1.0s,10px,linear
+)");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_res = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_res.ok());
+    CHECK(bad_res.diagnostics().format_all().find("E218") != std::string::npos);
+}
