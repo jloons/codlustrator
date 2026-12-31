@@ -1,0 +1,11 @@
+kind: style_collection
+styles:
+  heading:
+    font: @fonts/typography.display
+    size: 42px
+    fill: $palette.text
+  card:
+    fill: $palette.surface
+    stroke:
+      color: "alpha($palette.accent, 0.35)"
+      width: 2px

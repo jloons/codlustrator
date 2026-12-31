@@ -1,0 +1,4 @@
+kind: font_collection
+fonts[2]{id,source,family,weight}:
+  display,system,DejaVu Sans,700
+  body,system,DejaVu Sans,400

@@ -1,0 +1,8 @@
+// Alternate warm print palette
+kind: palette
+colors[5]{id,value}:
+  bg,#faf5eb
+  surface,#efe6d5
+  primary,#d94e28
+  accent,#1d5c63
+  text,#1c1b19

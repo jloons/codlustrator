@@ -1,0 +1,21 @@
+kind: scene
+use: ./templates/event-flyer.toon
+with:
+  title: "CODELUSTRATOR LIVE"
+  subtitle: "Vector Graphics as Code"
+  date: "2026-12-31"
+slots:
+  corner_badge:
+    - id: featured_badge
+      type: use
+      ref: ./components/badge.toon
+      with:
+        label: "A5 PRINT"
+      rotate: -8deg
+  footer:
+    - id: date_label
+      type: text
+      content: "DEC 31 · OPEN SOURCE"
+      font: @fonts/typography.display
+      size: 18px
+      fill: "$palette.accent"

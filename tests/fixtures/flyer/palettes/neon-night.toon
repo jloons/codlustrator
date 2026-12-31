@@ -1,0 +1,8 @@
+// Color palette using TOON tabular syntax
+kind: palette
+colors[5]{id,value}:
+  bg,#0f1021
+  surface,#1b1e3b
+  primary,#ff2e88
+  accent,#00e5ff
+  text,#f7f8fc

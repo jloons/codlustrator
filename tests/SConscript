@@ -1,9 +1,20 @@
-Import("firstparty_env", "core_lib", "common_lib", "thorvg_lib", "doctest_inc", "build_dir")
+Import(
+    "firstparty_env",
+    "core_lib",
+    "toon_lib",
+    "common_lib",
+    "thorvg_lib",
+    "doctest_inc",
+    "build_dir",
+)
 
 env = firstparty_env.Clone()
 env.Append(
     CXXFLAGS=["-isystem", doctest_inc.abspath],
-    CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"],
+    CPPDEFINES=[
+        "DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS",
+        f'CODELUSTRATOR_FIXTURES_DIR=\\"{Dir("#tests/fixtures").abspath}\\"',
+    ],
 )
 
 test_bin = env.Program(
@@ -11,8 +22,11 @@ test_bin = env.Program(
     source=[
         "test_main.cpp",
         "test_smoke.cpp",
+        "test_diagnostics.cpp",
+        "test_toon.cpp",
+        "test_loader.cpp",
     ],
-    LIBS=[core_lib, common_lib, thorvg_lib] + list(env["LIBS"]),
+    LIBS=[core_lib, toon_lib, common_lib, thorvg_lib] + list(env["LIBS"]),
 )
 
 Return("test_bin")
