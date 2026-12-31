@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY SConstruct ./
+COPY SConstruct VERSION ./
 COPY cli ./cli
 COPY core ./core
 COPY libs ./libs

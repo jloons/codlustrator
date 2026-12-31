@@ -20,6 +20,11 @@ else:
 os.makedirs(build_dir, exist_ok=True)
 SConsignFile(os.path.join(build_dir, ".sconsign"))
 
+with open("VERSION", "r", encoding="utf-8") as _vf:
+    project_version = _vf.read().strip()
+if not project_version:
+    raise RuntimeError("VERSION file is empty")
+
 # Third-party environment: compiled fast with -O2 and without sanitizers.
 thirdparty_env = Environment(
     ENV=os.environ,
@@ -79,7 +84,7 @@ common_lib, toon_lib, expr_lib, fonts_lib, pkg_lib = SConscript(
     "libs/SConscript",
     variant_dir=f"{build_dir}/libs",
     duplicate=0,
-    exports="firstparty_env",
+    exports=["firstparty_env", "project_version"],
 )
 
 core_lib = SConscript(

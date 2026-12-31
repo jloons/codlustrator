@@ -1,11 +1,15 @@
-Import("firstparty_env")
+Import("firstparty_env", "project_version")
 
 env = firstparty_env.Clone()
+
+version_env = env.Clone()
+version_env.Append(CPPDEFINES=[f'CODLUSTRATOR_VERSION=\\"{project_version}\\"'])
+version_obj = version_env.StaticObject("common/version.cpp")
 
 common_lib = env.StaticLibrary(
     target="codlustrator_common",
     source=[
-        "common/version.cpp",
+        version_obj,
         "common/diagnostics.cpp",
     ],
 )

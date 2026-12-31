@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <doctest.h>
 
-TEST_CASE("common version string is non-empty") {
+TEST_CASE("common version string is populated from VERSION") {
     CHECK_FALSE(codlustrator::version_string().empty());
-    CHECK(codlustrator::version_string() == codlustrator::kVersion);
+    CHECK(codlustrator::version_string() != "0.0.0-unknown");
 }
 
 TEST_CASE("RenderSession renders a solid rectangle via ThorVG CPU engine") {
