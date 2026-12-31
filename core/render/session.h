@@ -1,6 +1,11 @@
 #pragma once
 
+#include "eval/text_measurer.h"
+
 #include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace codelustrator::render {
@@ -20,13 +25,21 @@ public:
     RenderSession(const RenderSession&) = delete;
     RenderSession& operator=(const RenderSession&) = delete;
 
-    bool is_ready() const noexcept { return initialized_; }
+    bool is_ready() const noexcept;
 
+    // Pure C++20 interface backed by ThorVG glyph metrics (zero <thorvg.h> exposure).
+    const eval::ITextMeasurer& text_measurer() const noexcept;
+
+    // Loads a TTF/OTF font into ThorVG memory cache keyed by canonical path (non-locking).
+    bool ensure_font_loaded(const std::filesystem::path& font_path, std::string& out_key) const;
+
+    // Stage 01 smoke helper: renders a solid rectangle on a software canvas.
     bool render_solid_rect(uint32_t width, uint32_t height, uint8_t r, uint8_t g, uint8_t b,
                            uint8_t a, RgbaBuffer& out) const;
 
 private:
-    bool initialized_ = false;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace codelustrator::render
