@@ -4,6 +4,7 @@
 #include "ir/anchor.h"
 #include "ir/node.h"
 #include "ir/prop.h"
+#include "ir/timeline.h"
 
 #include <optional>
 #include <string>
@@ -66,6 +67,7 @@ struct GraphicIR {
     std::vector<SlotBindingIR> slots;
 
     std::vector<NodeIR> nodes;
+    std::optional<TimelineIR> timeline;
 };
 
 } // namespace codelustrator::ir

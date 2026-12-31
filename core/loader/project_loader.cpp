@@ -3,6 +3,8 @@
 #include "toon/parser.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -74,6 +76,77 @@ ir::BoolProp parse_bool_prop(const toon::DocNode& node) {
         return ir::BoolProp::literal(node.as_bool(), node.span);
     }
     return ir::BoolProp::expr(node_to_raw_text(node), node.span);
+}
+
+std::optional<double> parse_time_seconds(std::string_view sv) noexcept {
+    if (sv.empty()) return std::nullopt;
+    double scale = 1.0;
+    if (sv.size() > 2 && sv.substr(sv.size() - 2) == "ms") {
+        scale = 0.001;
+        sv.remove_suffix(2);
+    } else if (sv.size() > 1 && sv.back() == 's') {
+        sv.remove_suffix(1);
+    }
+    if (sv.empty()) return std::nullopt;
+    std::string tmp(sv);
+    char* end = nullptr;
+    const double val = std::strtod(tmp.c_str(), &end);
+    if (end != tmp.c_str() + tmp.size() || !std::isfinite(val)) {
+        return std::nullopt;
+    }
+    return val * scale;
+}
+
+bool is_animatable_property(std::string_view prop) noexcept {
+    return prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
+           prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
+           prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" ||
+           prop == "stroke.color" || prop == "stroke.width";
+}
+
+std::optional<ir::EasingIR> parse_easing_spec(std::string_view sv) {
+    while (!sv.empty() && sv.front() == ' ') sv.remove_prefix(1);
+    while (!sv.empty() && sv.back() == ' ') sv.remove_suffix(1);
+    if (sv.empty() || sv == "linear") {
+        return ir::EasingIR{ir::EaseKind::Linear, 0.0, 0.0, 1.0, 1.0};
+    }
+    if (sv == "ease-in") {
+        return ir::EasingIR{ir::EaseKind::EaseIn, 0.42, 0.0, 1.0, 1.0};
+    }
+    if (sv == "ease-out") {
+        return ir::EasingIR{ir::EaseKind::EaseOut, 0.0, 0.0, 0.58, 1.0};
+    }
+    if (sv == "ease-in-out") {
+        return ir::EasingIR{ir::EaseKind::EaseInOut, 0.42, 0.0, 0.58, 1.0};
+    }
+    if (sv == "step") {
+        return ir::EasingIR{ir::EaseKind::Step, 0.0, 0.0, 1.0, 1.0};
+    }
+    if (sv.starts_with("cubic(") && sv.ends_with(")")) {
+        std::string_view inner = sv.substr(6, sv.size() - 7);
+        double vals[4] = {};
+        size_t pos = 0;
+        for (int k = 0; k < 4; ++k) {
+            size_t comma = inner.find(',', pos);
+            if (k < 3 && comma == std::string_view::npos) return std::nullopt;
+            if (k == 3 && comma != std::string_view::npos) return std::nullopt;
+            std::string_view part =
+                (comma == std::string_view::npos) ? inner.substr(pos) : inner.substr(pos, comma - pos);
+            while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
+            while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
+            if (part.empty()) return std::nullopt;
+            std::string tmp(part);
+            char* end = nullptr;
+            vals[k] = std::strtod(tmp.c_str(), &end);
+            if (end != tmp.c_str() + tmp.size() || !std::isfinite(vals[k])) return std::nullopt;
+            if (comma != std::string_view::npos) pos = comma + 1;
+        }
+        if (vals[0] < 0.0 || vals[0] > 1.0 || vals[2] < 0.0 || vals[2] > 1.0) {
+            return std::nullopt;
+        }
+        return ir::EasingIR{ir::EaseKind::CubicBezier, vals[0], vals[1], vals[2], vals[3]};
+    }
+    return std::nullopt;
 }
 
 std::optional<ir::ParamType> parse_param_type(std::string_view sv) noexcept {
@@ -888,6 +961,130 @@ private:
         return node;
     }
 
+    std::optional<ir::TimelineIR> parse_timeline(const toon::DocNode& tl_node) {
+        if (!tl_node.is_object()) {
+            diags_.add_error("E217", "'timeline' must be an object", tl_node.span);
+            return std::nullopt;
+        }
+
+        ir::TimelineIR tl;
+        tl.span = tl_node.span;
+
+        const auto* dur = tl_node.get("duration");
+        if (!dur) {
+            diags_.add_error("E217", "'timeline' requires 'duration' (e.g. 2.5s)", tl_node.span);
+            return std::nullopt;
+        }
+        const auto dur_sec = parse_time_seconds(node_to_raw_text(*dur));
+        if (!dur_sec.has_value() || *dur_sec <= 0.0) {
+            diags_.add_error("E217", "timeline 'duration' must be a positive time value (e.g. 2.0s)",
+                             dur->span);
+            return std::nullopt;
+        }
+        tl.duration_sec = *dur_sec;
+
+        if (const auto* lp = tl_node.get("loop")) {
+            if (lp->is_bool()) {
+                tl.loop = lp->as_bool();
+            } else {
+                diags_.add_error("E217", "timeline 'loop' must be a boolean", lp->span);
+            }
+        }
+
+        if (const auto* tracks = tl_node.get("tracks")) {
+            if (!tracks->is_array()) {
+                diags_.add_error("E217", "timeline 'tracks' must be a list", tracks->span);
+                return tl;
+            }
+            for (const auto& tnode : tracks->as_array()) {
+                if (!tnode.is_object()) {
+                    diags_.add_error("E217", "timeline track entry must be an object", tnode.span);
+                    continue;
+                }
+                const auto* target = tnode.get("target");
+                if (!target || !target->is_string()) {
+                    diags_.add_error("E217", "timeline track requires 'target: <node_id>.<prop>'",
+                                     tnode.span);
+                    continue;
+                }
+                const std::string& tstr = target->as_string();
+                const size_t dot = tstr.find('.');
+                if (dot == std::string::npos || dot == 0 || dot + 1 >= tstr.size()) {
+                    diags_.add_error(
+                        "E217",
+                        "invalid track target '" + tstr + "' (expected '<node_id>.<property>')",
+                        target->span);
+                    continue;
+                }
+                ir::TrackIR track;
+                track.target_node_id = tstr.substr(0, dot);
+                track.property_name = tstr.substr(dot + 1);
+                track.span = tnode.span;
+
+                if (!is_animatable_property(track.property_name)) {
+                    diags_.add_error("E217",
+                                     "unsupported animated property '" + track.property_name + "'",
+                                     target->span);
+                    continue;
+                }
+
+                const auto* kfs = tnode.get("keyframes");
+                if (!kfs || !kfs->is_array() || kfs->as_array().empty()) {
+                    diags_.add_error("E217", "timeline track requires non-empty 'keyframes'",
+                                     tnode.span);
+                    continue;
+                }
+
+                double prev_t = -1.0;
+                for (const auto& row : kfs->as_array()) {
+                    const auto* kt = row.get("time");
+                    const auto* kv = row.get("value");
+                    if (!kt || !kv) {
+                        diags_.add_error("E217", "keyframe row requires 'time' and 'value'",
+                                         row.span);
+                        continue;
+                    }
+                    const auto tsec = parse_time_seconds(node_to_raw_text(*kt));
+                    if (!tsec.has_value() || *tsec < 0.0) {
+                        diags_.add_error("E217", "invalid keyframe time '" + node_to_raw_text(*kt) + "'",
+                                         kt->span);
+                        continue;
+                    }
+                    if (*tsec < prev_t) {
+                        diags_.add_error("E217", "keyframe times must be monotonically non-decreasing",
+                                         kt->span);
+                        continue;
+                    }
+                    prev_t = *tsec;
+
+                    ir::EasingIR ease;
+                    if (const auto* ke = row.get("ease")) {
+                        auto parsed_ease = parse_easing_spec(node_to_raw_text(*ke));
+                        if (!parsed_ease.has_value()) {
+                            diags_.add_error(
+                                "E217", "invalid easing '" + node_to_raw_text(*ke) + "'", ke->span);
+                            continue;
+                        }
+                        ease = *parsed_ease;
+                    }
+
+                    track.keyframes.push_back(ir::KeyframeIR{
+                        *tsec,
+                        ir::RawExpr{node_to_raw_text(*kv), kv->span},
+                        ease,
+                        row.span,
+                    });
+                }
+
+                if (!track.keyframes.empty()) {
+                    tl.tracks.push_back(std::move(track));
+                }
+            }
+        }
+
+        return tl;
+    }
+
     void load_graphics(const fs::path& art_dir, ir::ProjectIR& project) {
         std::unordered_map<std::string, SourceSpan> seen_graphics;
         for (const auto& file : collect_toon_files(art_dir, true)) {
@@ -1016,6 +1213,9 @@ private:
             }
             if (const auto* nodes = root.get("nodes")) {
                 graphic.nodes = parse_node_list(*nodes, seen_node_ids);
+            }
+            if (const auto* tl = root.get("timeline")) {
+                graphic.timeline = parse_timeline(*tl);
             }
 
             project.graphics.push_back(std::move(graphic));
