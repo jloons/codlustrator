@@ -42,7 +42,18 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
 
 ## 4. Primitives, Gradients & Dual `path`
 
-Supported node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
+Supported node `type` values across three tiers:
+- **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
+- **Structural Nodes:** `group`, `use`, `slot`.
+- **Compound / Generative Nodes:** `pattern`, `polymesh`.
+
+**Parametric Patterns (`type: pattern`):**
+- Modes: `linear` (`count`, `step: [dx, dy]`), `polar` (`count`, `radius`, `start_angle`, `sweep`, `align_rotation`), `grid` (`rows`, `cols`, `step: [dx, dy]`), `path` (`count`, `path`, `start_offset`, `end_offset`, `align_rotation`), and data-driven `items` (`items[N]{...}:` binding `$item.<col>`).
+- Per-instance variables: `$i`, `$count`, `$t`, `$step_x`, `$step_y`, `$angle`, `$row`, `$col`, `$item.*`.
+- Generates real child nodes (`<pattern_id>.0`, `<pattern_id>.1`, ...) visible in `inspect --anchors`, targetable by `pin`/`attach` and `timeline.tracks`, supporting `skip: [...]`, `overrides: { ... }`, and capped at `4096` instances (`E407`).
+
+**Indexed Polygon Mesh (`type: polymesh`):**
+- Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` (`>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting `style:` (including `stroke.color: fill`) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
 
 A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50 50 0 0 1 100 0 Z"`, supporting `M/L/H/V/C/S/Q/T/A/Z` absolute & relative) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
 
@@ -117,7 +128,7 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 
 <!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
 - **Entity `kind`s:** `palette`, `style`, `style_collection`, `font`, `font_collection`, `scene`, `template`, `component`
-- **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`
+- **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
@@ -137,4 +148,6 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 | `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
 | `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
 | `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
+| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
+| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->

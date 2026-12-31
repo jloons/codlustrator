@@ -134,7 +134,10 @@ entries:
 
 ## Primitives & Dual `path`
 
-Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
+Node `type` values across three tiers:
+- **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
+- **Structural Nodes:** `group`, `use`, `slot`.
+- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items` with `$i`/`$count`/`$t`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides`, cap `4096` `E407`, real children `<id>.0`, ...) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:`, `E222`, animatable `vertices.<vid>.x/y`).
 
 - `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
 - **Typography & Curved Text (`type: text` & `styles/`):**
@@ -184,7 +187,7 @@ timeline:
         2.0s,-20deg,linear
 ```
 
-- **Animatable properties:** `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `start_offset`, `line_height`, `letter_spacing`, gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
+- **Animatable properties:** `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `start_offset`, `end_offset`, `line_height`, `letter_spacing`, pattern params (`radius`, `start_angle`, `sweep`, `step_x`, `step_y`), qualified pattern instances (`<pattern_id>.<index>.<prop>`), polymesh vertices (`<mesh_id>.vertices.<vid>.x/y`), gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors --details --check-bounds`, `render --time 0.5s -o pose.png`, `render --storyboard 4x2 -o sheet.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
 
@@ -194,7 +197,7 @@ Run `codlustrator schema [topic]` on any installed binary for live field tables.
 
 <!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
 - **Entity `kind`s:** `palette`, `style`, `style_collection`, `font`, `font_collection`, `scene`, `template`, `component`
-- **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`
+- **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
@@ -214,4 +217,6 @@ Run `codlustrator schema [topic]` on any installed binary for live field tables.
 | `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
 | `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
 | `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
+| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
+| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->

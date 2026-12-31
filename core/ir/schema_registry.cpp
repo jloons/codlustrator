@@ -952,8 +952,8 @@ std::vector<std::string_view> all_entity_kinds() {
 }
 
 std::vector<std::string_view> all_node_types() {
-    return {"rect", "circle", "ellipse", "line", "polygon", "path",
-            "text", "image",  "group",   "use",  "slot"};
+    return {"rect", "circle", "ellipse", "line", "polygon", "path",     "text",
+            "image","group",  "use",     "slot", "pattern", "polymesh"};
 }
 
 std::vector<std::string_view> all_gradient_types() {
@@ -986,10 +986,10 @@ std::vector<std::string_view> all_schema_topics() {
             "scene",      "template",   "component",   "timeline",    "pin",
             "rect",       "circle",     "ellipse",     "line",        "polygon",
             "path",       "text",       "image",       "group",       "use",
-            "slot",       "gradients",  "linear",      "radial",      "conic",
-            "freeform",   "mesh",       "image_fill",  "mask",        "effects",
-            "drop_shadow","inner_shadow","outer_glow", "inner_glow",  "blur",
-            "expr",       "cli"};
+            "slot",       "pattern",    "polymesh",    "gradients",   "linear",
+            "radial",     "conic",      "freeform",    "mesh",        "image_fill",
+            "mask",       "effects",    "drop_shadow", "inner_shadow","outer_glow",
+            "inner_glow", "blur",       "expr",        "cli"};
 }
 
 const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
