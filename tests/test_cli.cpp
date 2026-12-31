@@ -1,0 +1,172 @@
+#include "cli/app.h"
+#include "toon/parser.h"
+
+#include <array>
+#include <doctest.h>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace codelustrator;
+
+namespace {
+
+std::filesystem::path examples_dir() {
+    return std::filesystem::path(CODELUSTRATOR_EXAMPLES_DIR);
+}
+
+int invoke_cli(const std::vector<std::string>& args, std::string& out_str, std::string& err_str) {
+    std::vector<const char*> argv;
+    argv.reserve(args.size() + 1);
+    argv.push_back("codelustrator");
+    for (const auto& a : args) {
+        argv.push_back(a.c_str());
+    }
+    std::ostringstream out;
+    std::ostringstream err;
+    const int rc = cli::run(static_cast<int>(argv.size()), argv.data(), out, err);
+    out_str = out.str();
+    err_str = err.str();
+    return rc;
+}
+
+bool has_png_signature(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f.is_open()) return false;
+    std::array<unsigned char, 8> sig{};
+    f.read(reinterpret_cast<char*>(sig.data()), 8);
+    return sig[0] == 0x89 && sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G' && sig[4] == 0x0D &&
+           sig[5] == 0x0A && sig[6] == 0x1A && sig[7] == 0x0A;
+}
+
+struct TempDir {
+    std::filesystem::path path;
+
+    explicit TempDir(const std::string& name) {
+        path = std::filesystem::temp_directory_path() / ("codelustrator_cli_" + name);
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+        std::filesystem::create_directories(path);
+    }
+
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+} // namespace
+
+TEST_CASE("CLI --version, --help, and usage errors return deterministic exit codes") {
+    std::string out, err;
+    CHECK(invoke_cli({"--version"}, out, err) == 0);
+    CHECK(out.find("codelustrator ") != std::string::npos);
+
+    CHECK(invoke_cli({"--help"}, out, err) == 0);
+    CHECK(out.find("Commands:") != std::string::npos);
+
+    CHECK(invoke_cli({"unknown-cmd"}, out, err) == 2);
+    CHECK(err.find("unknown command") != std::string::npos);
+
+    CHECK(invoke_cli({"render", "--project", (examples_dir() / "flyer").string()}, out, err) == 2);
+    CHECK(err.find("requires -o") != std::string::npos);
+}
+
+TEST_CASE("CLI init scaffolds a valid starter project that checks and renders cleanly") {
+    TempDir tmp("init_starter");
+    const std::filesystem::path proj = tmp.path / "my-art";
+    std::string out, err;
+
+    REQUIRE(invoke_cli({"init", proj.string()}, out, err) == 0);
+    CHECK(std::filesystem::exists(proj / "project.toon"));
+    CHECK(std::filesystem::exists(proj / "palettes" / "default.toon"));
+    CHECK(std::filesystem::exists(proj / "art" / "main.toon"));
+
+    // Refuses overwrite without --force
+    CHECK(invoke_cli({"init", proj.string()}, out, err) == 2);
+    CHECK(err.find("already exists") != std::string::npos);
+
+    // Overwrites cleanly with --force
+    CHECK(invoke_cli({"init", proj.string(), "--force"}, out, err) == 0);
+
+    // Starter project validates and renders cleanly under --strict (zero OS fonts used!)
+    CHECK(invoke_cli({"check", "--project", proj.string(), "--strict"}, out, err) == 0);
+    CHECK(out.find("ok: my-art") != std::string::npos);
+
+    const std::filesystem::path out_png = tmp.path / "starter.png";
+    CHECK(invoke_cli({"render", "--project", proj.string(), "-o", out_png.string()}, out, err) ==
+          0);
+    CHECK(has_png_signature(out_png));
+}
+
+TEST_CASE("CLI check, inspect, and render work end-to-end on examples/flyer") {
+    const std::string flyer_dir = (examples_dir() / "flyer").string();
+    std::string out, err;
+
+    // 1. check
+    REQUIRE(invoke_cli({"check", "--project", flyer_dir}, out, err) == 0);
+    CHECK(out.find("ok: event-flyer-mvp") != std::string::npos);
+    // Strict mode promotes system-font W310 to error (exit 1)
+    CHECK(invoke_cli({"check", "--project", flyer_dir, "--strict"}, out, err) == 1);
+    CHECK(err.find("E312") != std::string::npos);
+
+    // 2. inspect --format toon --anchors (round-trip parseable by libs/toon)
+    REQUIRE(invoke_cli({"inspect", "--project", flyer_dir, "--format", "toon", "--anchors"}, out,
+                       err) == 0);
+    auto reparsed = toon::parse_string(out, "<cli-inspect>");
+    INFO(reparsed.diagnostics().format_all());
+    REQUIRE(reparsed.ok());
+    const auto* nodes = reparsed.value().get("nodes");
+    REQUIRE(nodes != nullptr);
+    bool has_hero = false, has_badge = false, has_headline = false, has_star = false;
+    for (const auto& n : nodes->as_array()) {
+        const std::string& id = n.get("id")->as_string();
+        if (id == "hero_card") has_hero = true;
+        if (id == "featured_badge") has_badge = true;
+        if (id == "headline") has_headline = true;
+        if (id == "star_diamond") has_star = true; // imported from @flyerlib!
+    }
+    CHECK(has_hero);
+    CHECK(has_badge);
+    CHECK(has_headline);
+    CHECK(has_star);
+
+    // 3. inspect --format json
+    REQUIRE(invoke_cli({"inspect", "--project", flyer_dir, "--format", "json"}, out, err) == 0);
+    CHECK(out.find("\"palette\": \"neon-night\"") != std::string::npos);
+
+    // 4. render default (96 DPI neon-night) + alternate variant (300 DPI warm-paper + title override)
+    TempDir tmp("flyer_renders");
+    const std::filesystem::path neon_png = tmp.path / "neon.png";
+    const std::filesystem::path warm_png = tmp.path / "warm_300dpi.png";
+
+    REQUIRE(invoke_cli({"render", "--project", flyer_dir, "-o", neon_png.string()}, out, err) == 0);
+    CHECK(has_png_signature(neon_png));
+    CHECK(out.find("559x794px") != std::string::npos);
+
+    REQUIRE(invoke_cli({"render", "--project", flyer_dir, "--palette", "@palettes/warm-paper",
+                        "--param", "title=DESIGN SUMMIT", "--dpi", "300", "-o", warm_png.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(warm_png));
+    CHECK(out.find("1748x2480px") != std::string::npos);
+    CHECK(std::filesystem::file_size(warm_png) > std::filesystem::file_size(neon_png));
+}
+
+TEST_CASE("CLI check reports file:line:col errors and exits 1 on invalid project") {
+    TempDir tmp("broken_proj");
+    {
+        std::ofstream f(tmp.path / "project.toon");
+        f << "name: broken\nentries:\n  default: @art/bad\n";
+    }
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream f(tmp.path / "art" / "bad.toon");
+        f << "kind: scene\nartboard:\n  width: 100%\n  height: 200px\n";
+    }
+
+    std::string out, err;
+    CHECK(invoke_cli({"check", "--project", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E305") != std::string::npos);
+}

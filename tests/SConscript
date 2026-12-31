@@ -1,5 +1,6 @@
 Import(
     "firstparty_env",
+    "cli_lib",
     "core_lib",
     "expr_lib",
     "fonts_lib",
@@ -13,10 +14,12 @@ Import(
 
 env = firstparty_env.Clone()
 env.Append(
+    CPPPATH=[Dir("#")],
     CXXFLAGS=["-isystem", doctest_inc.abspath],
     CPPDEFINES=[
         "DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS",
         f'CODELUSTRATOR_FIXTURES_DIR=\\"{Dir("#tests/fixtures").abspath}\\"',
+        f'CODELUSTRATOR_EXAMPLES_DIR=\\"{Dir("#examples").abspath}\\"',
     ],
 )
 
@@ -34,8 +37,9 @@ test_bin = env.Program(
         "test_eval.cpp",
         "test_render.cpp",
         "test_inspect.cpp",
+        "test_cli.cpp",
     ],
-    LIBS=[core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
+    LIBS=[cli_lib, core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
     list(env["LIBS"]),
 )
 
