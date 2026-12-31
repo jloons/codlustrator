@@ -5,7 +5,7 @@ This document defines the mandatory operating instructions for AI agents collabo
 ## Non-Negotiable Project Rules
 
 1. **English Only:** All code, comments, identifiers, specs, documentation, commit messages, and committed examples MUST be written in English.
-2. **Small, Atomic Commits & Release Tags:** Never bundle unrelated changes into one commit. Each commit should cover a single specification, module slice, or fix explainable in one concise Conventional Commit line (e.g., `libs/toon: parse tabular arrays with line spans`; version bumps use `release: bump version to X.Y.Z`). Releases always use annotated tags `git tag -a vX.Y.Z -m "codlustrator vX.Y.Z"` matching root `VERSION`. Never commit or push unless explicitly requested by the user.
+2. **Small, Atomic Commits & Release Tags:** Never bundle unrelated changes into one commit. Each commit should cover a single specification, module slice, or fix explainable in one concise Conventional Commit line (e.g., `libs/toon: parse tabular arrays with line spans`; version bumps use `release: bump version to X.Y.Z`). During approved implementation work, create small local atomic commits as each module slice is completed and verified rather than bundling an entire stage into one commit. Never run `git push` or create release tags unless explicitly requested by the user. Releases always use annotated tags `git tag -a vX.Y.Z -m "codlustrator vX.Y.Z"` matching root `VERSION`.
 3. **Strict `thirdparty/` Isolation:**
    - Never `#include` headers from `thirdparty/` inside `core/` (except the dedicated renderer bridge module for ThorVG) or `cli/`.
    - Never modify vendored code in `thirdparty/` unless strictly necessary; any patch must be documented in `thirdparty/README.md`.
