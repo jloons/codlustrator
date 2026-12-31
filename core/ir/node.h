@@ -68,8 +68,16 @@ struct LineIR {
 };
 
 struct PointExprIR {
-    LengthProp x;
-    LengthProp y;
+    LengthProp x = LengthProp::literal(0.0);
+    LengthProp y = LengthProp::literal(0.0);
+    SourceSpan span;
+    std::optional<RawExpr> point_ref = std::nullopt; // Optional `$point_var` reference.
+};
+
+struct OriginIR {
+    std::optional<std::string> keyword; // Built-in anchor keyword (e.g., "center").
+    std::optional<PointExprIR> point;   // Explicit `[ox, oy]` coordinates.
+    std::optional<RawExpr> point_ref;   // `$point_var` reference.
     SourceSpan span;
 };
 
@@ -91,6 +99,17 @@ struct TextIR {
     std::optional<LengthProp> size;
     std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
+    std::optional<TextAlign> text_align;
+    std::optional<LengthProp> max_width;
+    std::optional<LengthProp> max_height;
+    std::optional<TextWrapMode> wrap;
+    std::optional<NumberProp> line_height;
+    std::optional<NumberProp> letter_spacing;
+    std::optional<NumberProp> italic;
+    std::optional<StringProp> path;
+    std::optional<LengthProp> start_offset;
+    TextPathSide side = TextPathSide::Left;
+    TextPathOverflow path_overflow = TextPathOverflow::Auto;
 };
 
 struct ImageIR {
@@ -151,7 +170,9 @@ struct NodeIR {
 
     std::optional<LengthProp> x;
     std::optional<LengthProp> y;
+    std::optional<OriginIR> origin;
     std::optional<AngleProp> rotate;
+    std::optional<NumberProp> scale;
     std::optional<NumberProp> scale_x;
     std::optional<NumberProp> scale_y;
     std::optional<NumberProp> opacity;

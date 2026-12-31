@@ -49,6 +49,12 @@ struct BoundsIR {
     SourceSpan span;
 };
 
+struct VarDeclIR {
+    std::string name;
+    std::variant<RawExpr, PointExprIR> value;
+    SourceSpan span;
+};
+
 struct GraphicIR {
     std::string canonical_id;
     std::string source_file;
@@ -56,6 +62,7 @@ struct GraphicIR {
     SourceSpan span;
 
     std::vector<ParamDeclIR> params;
+    std::vector<VarDeclIR> vars;
     std::optional<ArtboardIR> artboard;
     std::optional<BoundsIR> bounds;
     std::vector<AnchorDeclIR> anchors;

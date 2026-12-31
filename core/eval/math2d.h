@@ -63,6 +63,21 @@ struct Matrix3x3 {
         };
     }
 
+    Matrix3x3 inverse() const noexcept {
+        const double det = e11 * e22 - e12 * e21;
+        if (std::abs(det) < 1e-12) {
+            return identity();
+        }
+        const double inv_det = 1.0 / det;
+        const double a11 = e22 * inv_det;
+        const double a12 = -e12 * inv_det;
+        const double a21 = -e21 * inv_det;
+        const double a22 = e11 * inv_det;
+        const double a13 = -(a11 * e13 + a12 * e23);
+        const double a23 = -(a21 * e13 + a22 * e23);
+        return Matrix3x3{a11, a12, a13, a21, a22, a23};
+    }
+
     WorldBounds transform_bounds(const WorldBounds& b) const noexcept {
         const Vec2 c0 = transform_point(Vec2{b.x, b.y});
         const Vec2 c1 = transform_point(Vec2{b.x + b.w, b.y});

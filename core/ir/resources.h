@@ -55,8 +55,35 @@ struct PaletteIR {
     SourceSpan span;
 };
 
+enum class TextAlign {
+    Left,
+    Center,
+    Right,
+};
+
+enum class TextWrapMode {
+    None,
+    Word,
+    Character,
+    Smart,
+    Ellipsis,
+};
+
+enum class TextPathSide {
+    Left,
+    Right,
+};
+
+enum class TextPathOverflow {
+    Auto,
+    Clip,
+    Wrap,
+    Extend,
+};
+
 struct StrokeIR {
     std::optional<PaintIR> color;
+    bool color_from_fill = false;
     std::optional<LengthProp> width;
     std::string cap;
     std::string join;
@@ -72,6 +99,11 @@ struct StyleIR {
     std::optional<NumberProp> opacity;
     std::optional<std::string> font;
     std::optional<LengthProp> font_size;
+    std::optional<TextAlign> text_align;
+    std::optional<TextWrapMode> wrap;
+    std::optional<NumberProp> line_height;
+    std::optional<NumberProp> letter_spacing;
+    std::optional<NumberProp> italic;
     std::vector<EffectIR> effects;
     std::optional<BlendMode> blend;
     SourceSpan span;

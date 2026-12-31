@@ -44,7 +44,7 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 13> kStyleFields = {{
+constexpr std::array<FieldSpec, 18> kStyleFields = {{
     {"kind", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -56,6 +56,11 @@ constexpr std::array<FieldSpec, 13> kStyleFields = {{
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"text_align", "TextAlign", false, false},
+    {"wrap", "TextWrap", false, false},
+    {"line_height", "Number", false, false},
+    {"letter_spacing", "Number", false, false},
+    {"italic", "Bool|Number", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -65,7 +70,7 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 12> kStyleEntryFields = {{
+constexpr std::array<FieldSpec, 17> kStyleEntryFields = {{
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
@@ -76,11 +81,16 @@ constexpr std::array<FieldSpec, 12> kStyleEntryFields = {{
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"text_align", "TextAlign", false, false},
+    {"wrap", "TextWrap", false, false},
+    {"line_height", "Number", false, false},
+    {"letter_spacing", "Number", false, false},
+    {"italic", "Bool|Number", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 13> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 18> kStyleRowFields = {{
     {"id", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -92,6 +102,11 @@ constexpr std::array<FieldSpec, 13> kStyleRowFields = {{
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"text_align", "TextAlign", false, false},
+    {"wrap", "TextWrap", false, false},
+    {"line_height", "Number", false, false},
+    {"letter_spacing", "Number", false, false},
+    {"italic", "Bool|Number", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -128,9 +143,10 @@ constexpr std::array<FieldSpec, 6> kFontRowFields = {{
     {"italic", "Bool", false, false},
 }};
 
-constexpr std::array<FieldSpec, 10> kSceneFields = {{
+constexpr std::array<FieldSpec, 11> kSceneFields = {{
     {"kind", "String", true, false},
     {"params", "Object", false, false},
+    {"vars", "Object", false, false},
     {"artboard", "Object", false, false},
     {"bounds", "Object", false, false},
     {"anchors", "Object", false, false},
@@ -141,9 +157,10 @@ constexpr std::array<FieldSpec, 10> kSceneFields = {{
     {"timeline", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 7> kTemplateFields = {{
+constexpr std::array<FieldSpec, 8> kTemplateFields = {{
     {"kind", "String", true, false},
     {"params", "Object", false, false},
+    {"vars", "Object", false, false},
     {"artboard", "Object", false, false},
     {"bounds", "Object", false, false},
     {"anchors", "Object", false, false},
@@ -151,9 +168,10 @@ constexpr std::array<FieldSpec, 7> kTemplateFields = {{
     {"timeline", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 5> kComponentFields = {{
+constexpr std::array<FieldSpec, 6> kComponentFields = {{
     {"kind", "String", true, false},
     {"params", "Object", false, false},
+    {"vars", "Object", false, false},
     {"bounds", "Object", false, false},
     {"anchors", "Object", false, false},
     {"nodes", "NodeList", false, false},
@@ -334,13 +352,15 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"quality", "Int", false, false},
 }};
 
-// Per-node schemas (18 common fields + payload-specific fields).
+// Per-node schemas (20 common fields + payload-specific fields).
 #define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
     {"id", "String", false, false},                                                                \
     {"type", "String", true, false},                                                               \
     {"x", "Length", false, true},                                                                  \
     {"y", "Length", false, true},                                                                  \
+    {"origin", "Anchor|Vec2", false, false},                                                       \
     {"rotate", "Angle", false, true},                                                              \
+    {"scale", "Number", false, false},                                                             \
     {"scale_x", "Number", false, true},                                                            \
     {"scale_y", "Number", false, true},                                                            \
     {"opacity", "Number", false, true},                                                            \
@@ -355,7 +375,7 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"pin", "AnchorLink", false, false},                                                           \
     {"attach", "AnchorLink", false, false}
 
-constexpr std::array<FieldSpec, 24> kRectNodeFields = {{
+constexpr std::array<FieldSpec, 26> kRectNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", true, true},
     {"height", "Length", true, true},
@@ -365,14 +385,14 @@ constexpr std::array<FieldSpec, 24> kRectNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 21> kCircleNodeFields = {{
+constexpr std::array<FieldSpec, 23> kCircleNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"r", "Length", true, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kEllipseNodeFields = {{
+constexpr std::array<FieldSpec, 24> kEllipseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"rx", "Length", true, true},
     {"ry", "Length", true, true},
@@ -380,7 +400,7 @@ constexpr std::array<FieldSpec, 22> kEllipseNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kLineNodeFields = {{
+constexpr std::array<FieldSpec, 25> kLineNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"x1", "Length", true, false},
     {"y1", "Length", true, false},
@@ -389,14 +409,14 @@ constexpr std::array<FieldSpec, 23> kLineNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 21> kPolygonNodeFields = {{
+constexpr std::array<FieldSpec, 23> kPolygonNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"points", "PointList", true, false},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kPathNodeFields = {{
+constexpr std::array<FieldSpec, 24> kPathNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"d", "String", false, false},
     {"commands", "Table", false, false},
@@ -404,16 +424,27 @@ constexpr std::array<FieldSpec, 22> kPathNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kTextNodeFields = {{
+constexpr std::array<FieldSpec, 36> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"content", "String", true, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"text_align", "TextAlign", false, false},
+    {"max_width", "Length", false, false},
+    {"max_height", "Length", false, false},
+    {"wrap", "TextWrap", false, false},
+    {"line_height", "Number", false, false},
+    {"letter_spacing", "Number", false, false},
+    {"italic", "Bool|Number", false, false},
+    {"path", "String", false, false},
+    {"start_offset", "Length", false, false},
+    {"side", "TextPathSide", false, false},
+    {"path_overflow", "TextPathOverflow", false, false},
 }};
 
-constexpr std::array<FieldSpec, 24> kImageNodeFields = {{
+constexpr std::array<FieldSpec, 26> kImageNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"src", "String", true, false},
     {"width", "Length", false, true},
@@ -423,7 +454,7 @@ constexpr std::array<FieldSpec, 24> kImageNodeFields = {{
     {"filter", "ImageFilter", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kGroupNodeFields = {{
+constexpr std::array<FieldSpec, 25> kGroupNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", false, true},
     {"height", "Length", false, true},
@@ -432,14 +463,14 @@ constexpr std::array<FieldSpec, 23> kGroupNodeFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 21> kUseNodeFields = {{
+constexpr std::array<FieldSpec, 23> kUseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"ref", "GraphicRef", true, false},
     {"with", "Object", false, false},
     {"slots", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 20> kSlotNodeFields = {{
+constexpr std::array<FieldSpec, 22> kSlotNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"name", "String", true, false},
     {"nodes", "NodeList", false, false},
