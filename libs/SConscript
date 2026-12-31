@@ -37,6 +37,10 @@ pkg_lib = env.StaticLibrary(
     target="codelustrator_pkg",
     source=[
         "pkg/import_resolver.cpp",
+        "pkg/git_spec.cpp",
+        "pkg/lockfile.cpp",
+        "pkg/fetcher.cpp",
+        "pkg/package_manager.cpp",
     ],
 )
 
