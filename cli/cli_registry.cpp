@@ -27,7 +27,7 @@ constexpr std::array<FlagSpec, 9> kCheckFlags = {{
     {"", "--all", "", "Validate all entries and every .toon file in the project", false},
     {"", "--check-bounds", "", "Warn (W410, or E410 under --strict) when nodes exceed artboard",
      false},
-    {"--time", "--time", "<sec|ms>", "Evaluate scene at an animation timestamp", false},
+    {"", "--time", "<sec|ms>", "Evaluate scene at an animation timestamp", false},
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
@@ -201,8 +201,8 @@ std::string format_cli_schema() {
 
 std::string format_cli_markdown_reference() {
     std::string out;
-    out += "| Command | Usage | Options |\n";
-    out += "| --- | --- | --- |\n";
+    out += "| Command | Usage | Options | Purpose |\n";
+    out += "| --- | --- | --- | --- |\n";
     for (const auto& c : kCommands) {
         std::string opts;
         for (size_t i = 0; i < c.flags.size(); ++i) {
@@ -210,7 +210,8 @@ std::string format_cli_markdown_reference() {
             opts += "`" + std::string(c.flags[i].long_name) + "`";
         }
         if (opts.empty()) opts = "—";
-        out += "| `" + std::string(c.name) + "` | `" + std::string(c.usage) + "` | " + opts + " |\n";
+        out += "| `" + std::string(c.name) + "` | `" + std::string(c.usage) + "` | " + opts +
+               " | " + std::string(c.summary) + " |\n";
     }
     return out;
 }

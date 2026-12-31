@@ -298,6 +298,18 @@ timeline:
     CHECK(invoke_cli({"render", "--storyboard", "2x2", "--time", "0.5s", "--project",
                       tmp.path.string()},
                      out, err) == 2);
+    CHECK(invoke_cli({"render", "--all", "--fps", "10", "--project", tmp.path.string()}, out,
+                     err) == 2);
+    CHECK(invoke_cli({"render", "--all", "--frames-dir", (tmp.path / "f").string(), "--project",
+                      tmp.path.string()},
+                     out, err) == 2);
+
+    // 3b. init scaffolds assets/ directory matching project.toon
+    const std::filesystem::path init_dir = tmp.path / "fresh_init";
+    REQUIRE(invoke_cli({"init", init_dir.string()}, out, err) == 0);
+    CHECK(std::filesystem::is_directory(init_dir / "assets"));
+    CHECK(std::filesystem::is_directory(init_dir / "fonts"));
+    CHECK(std::filesystem::is_directory(init_dir / "styles"));
 
     // 4. codlustrator schema [topic]
     REQUIRE(invoke_cli({"schema"}, out, err) == 0);

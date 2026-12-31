@@ -142,6 +142,10 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string_view a = args[i];
+        if (a.starts_with("-") && !is_flag_allowed("init", a)) {
+            err << "error: unknown option '" << a << "' for 'init'\n";
+            return 2;
+        }
         if (a == "--force") {
             force = true;
         } else if (a == "--no-agent") {
@@ -149,9 +153,6 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         } else if (a == "-h" || a == "--help") {
             print_subcommand_help("init", out);
             return 0;
-        } else if (a.starts_with("-")) {
-            err << "error: unknown option '" << a << "' for 'init'\n";
-            return 2;
         } else if (!has_dir) {
             target_dir = fs::path(a);
             has_dir = true;
@@ -171,6 +172,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     fs::create_directories(target_dir / "fonts", ec);
     fs::create_directories(target_dir / "styles", ec);
+    fs::create_directories(target_dir / "assets", ec);
 
     const std::string project_name =
         (target_dir == "." || target_dir.filename().empty()) ? "starter-project"
@@ -301,6 +303,11 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
         const size_t eq = a.find('=');
         const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
 
+        if (a.starts_with("-") && !is_flag_allowed(cmd, opt)) {
+            err << "error: unknown option '" << a << "' for '" << cmd << "'\n";
+            return 2;
+        }
+
         if (opt == "-h" || opt == "--help") {
             out_args.show_help = true;
             return 0;
@@ -426,6 +433,10 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
         }
         if (!out_args.entry.empty()) {
             err << "error: '--all' cannot be combined with an explicit [entry]\n";
+            return 2;
+        }
+        if (out_args.fps.has_value() || !out_args.frames_dir.empty()) {
+            err << "error: '--all' cannot be combined with '--fps' or '--frames-dir'\n";
             return 2;
         }
     }
@@ -683,6 +694,11 @@ int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::
         const size_t eq = a.find('=');
         const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
 
+        if (a.starts_with("-") && !is_flag_allowed("deps", opt)) {
+            err << "error: unknown option '" << a << "' for 'deps'\n";
+            return 2;
+        }
+
         if (opt == "-h" || opt == "--help") {
             print_subcommand_help("deps", out);
             return 0;
@@ -696,9 +712,6 @@ int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::
                 err << "error: missing value for option '" << a << "'\n";
                 return 2;
             }
-        } else if (a.starts_with("-")) {
-            err << "error: unknown option '" << a << "' for 'deps'\n";
-            return 2;
         } else if (action.empty()) {
             action = a;
         } else if (action == "update" && alias_filter.empty()) {
@@ -859,69 +872,6 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
     err << "error: unknown command '" << subcmd << "'\n";
     print_usage(err);
     return 2;
-}
-
-int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
-    if (args.empty()) {
-        print_subcommand_help("deps", out);
-        return 0;
-    }
-
-    std::string_view action;
-    fs::path project_dir = ".";
-    std::string alias_filter;
-
-    for (size_t i = 0; i < args.size(); ++i) {
-        const std::string_view a = args[i];
-        const size_t eq = a.find('=');
-        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
-
-        if (opt == "-h" || opt == "--help") {
-            print_subcommand_help("deps", out);
-            return 0;
-        }
-        if (opt == "-p" || opt == "--project") {
-            if (eq != std::string_view::npos) {
-                project_dir = fs::path(a.substr(eq + 1));
-            } else if (i + 1 < args.size()) {
-                project_dir = fs::path(args[++i]);
-            } else {
-                err << "error: missing value for option '" << a << "'\n";
-                return 2;
-            }
-        } else if (a.starts_with("-")) {
-            err << "error: unknown option '" << a << "' for 'deps'\n";
-            return 2;
-        } else if (action.empty()) {
-            action = a;
-        } else if (action == "update" && alias_filter.empty()) {
-            alias_filter = std::string(a);
-        } else {
-            err << "error: unexpected argument '" << a << "' for 'deps'\n";
-            return 2;
-        }
-    }
-
-    if (action != "sync" && action != "update") {
-        err << "error: unknown 'deps' action '" << action << "' (expected 'sync' or 'update')\n";
-        return 2;
-    }
-
-    pkg::PackageOptions opts;
-    auto res = (action == "sync") ? pkg::sync_dependencies(project_dir, opts)
-                                  : pkg::update_dependencies(project_dir, alias_filter, opts);
-    emit_diagnostics(res.diagnostics(), err);
-    if (!res.ok()) {
-        return 1;
-    }
-
-    const auto& lock = res.value();
-    out << (action == "sync" ? "synced " : "updated ") << lock.packages.size()
-        << " remote package(s) -> " << (project_dir / "codlustrator.lock").string() << "\n";
-    for (const auto& p : lock.packages) {
-        out << "  " << p.alias << " @ " << p.ref << " (" << p.commit.substr(0, 12) << ")\n";
-    }
-    return 0;
 }
 
 } // namespace codlustrator::cli
