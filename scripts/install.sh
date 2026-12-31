@@ -1,47 +1,72 @@
 #!/usr/bin/env bash
-# Linux installer for codlustrator (container-backed CLI wrapper via Podman or Docker).
+# Linux user-level installer for codlustrator (~/.local/bin/codlustrator).
 #
-# Quick install:
+# Default (native prebuilt binary from GitHub Releases — no root or container required):
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash
 #
-# Pin a specific image tag:
-#   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --tag 0.1.0
+# Pin a specific release tag:
+#   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --tag v0.1.0
+#
+# Container-backed wrapper mode (requires Podman or Docker):
+#   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/install.sh | bash -s -- --container
 
 set -euo pipefail
 
-IMAGE="${CODLUSTRATOR_IMAGE:-ghcr.io/jloons/codlustrator}"
-TAG="${CODLUSTRATOR_TAG:-0.1}"
-ENGINE="${CODLUSTRATOR_ENGINE:-}"
+REPO="${CODLUSTRATOR_REPO:-jloons/codlustrator}"
+MODE="native"
+TAG="${CODLUSTRATOR_TAG:-}"
 BIN_DIR="${CODLUSTRATOR_BIN_DIR:-$HOME/.local/bin}"
+IMAGE="${CODLUSTRATOR_IMAGE:-ghcr.io/${REPO}}"
+ENGINE="${CODLUSTRATOR_ENGINE:-}"
 DO_PULL=1
 UNINSTALL=0
 
 usage() {
     cat <<'EOF'
-Install the codlustrator CLI wrapper for Linux (requires Podman or Docker).
+Install codlustrator for the current Linux user into ~/.local/bin/codlustrator.
 
 Usage:
   install.sh [options]
 
-Options:
-  --tag <tag>           Container image tag to pull/pin (default: 0.1)
-  --image <repo>        Container image repository (default: ghcr.io/jloons/codlustrator)
-  --engine <name>       Force container engine: podman or docker (default: auto-detect)
-  --bin-dir <dir>       Target directory for wrapper script (default: ~/.local/bin)
-  --no-pull             Skip pulling the container image (useful with a local image)
-  --uninstall           Remove the installed wrapper script
+Modes:
+  --native              Install prebuilt native Linux binary from GitHub Releases (default)
+  --container           Install Podman/Docker container wrapper instead of native binary
+
+Common options:
+  --tag <tag>           Release tag (native default: latest, e.g. v0.1.0; container default: 0.1)
+  --bin-dir <dir>       Target user binary directory (default: ~/.local/bin)
+  --uninstall           Remove the installed binary or wrapper script
   -h, --help            Show this help message
 
+Container-mode options (--container):
+  --image <repo>        Container image repository (default: ghcr.io/jloons/codlustrator)
+  --engine <name>       Force container engine: podman or docker (default: auto-detect)
+  --no-pull             Skip pulling the container image (useful with a local image)
+
 Environment overrides:
-  CODLUSTRATOR_IMAGE, CODLUSTRATOR_TAG, CODLUSTRATOR_ENGINE, CODLUSTRATOR_BIN_DIR
+  CODLUSTRATOR_REPO, CODLUSTRATOR_TAG, CODLUSTRATOR_BIN_DIR,
+  CODLUSTRATOR_IMAGE, CODLUSTRATOR_ENGINE, CODLUSTRATOR_RELEASE_BASE_URL
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --native)
+            MODE="native"
+            shift
+            ;;
+        --container)
+            MODE="container"
+            shift
+            ;;
         --tag)
             [[ $# -ge 2 ]] || { echo "error: --tag requires a value" >&2; exit 2; }
             TAG="$2"
+            shift 2
+            ;;
+        --bin-dir)
+            [[ $# -ge 2 ]] || { echo "error: --bin-dir requires a value" >&2; exit 2; }
+            BIN_DIR="$2"
             shift 2
             ;;
         --image)
@@ -52,11 +77,6 @@ while [[ $# -gt 0 ]]; do
         --engine)
             [[ $# -ge 2 ]] || { echo "error: --engine requires a value" >&2; exit 2; }
             ENGINE="$2"
-            shift 2
-            ;;
-        --bin-dir)
-            [[ $# -ge 2 ]] || { echo "error: --bin-dir requires a value" >&2; exit 2; }
-            BIN_DIR="$2"
             shift 2
             ;;
         --no-pull)
@@ -81,7 +101,7 @@ done
 TARGET_PATH="${BIN_DIR}/codlustrator"
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
-    if [[ -f "$TARGET_PATH" ]]; then
+    if [[ -f "$TARGET_PATH" || -L "$TARGET_PATH" ]]; then
         rm -f "$TARGET_PATH"
         echo "Removed ${TARGET_PATH}"
     else
@@ -91,43 +111,141 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
 fi
 
 if [[ "$(uname -s)" != "Linux" ]]; then
-    echo "warning: this installer targets Linux; proceeding anyway on $(uname -s)." >&2
+    echo "error: this installer targets Linux (detected $(uname -s))." >&2
+    exit 1
 fi
 
-if [[ -n "$ENGINE" ]]; then
-    if [[ "$ENGINE" != "podman" && "$ENGINE" != "docker" ]]; then
-        echo "error: unsupported engine '$ENGINE' (expected 'podman' or 'docker')" >&2
-        exit 2
-    fi
-    if ! command -v "$ENGINE" >/dev/null 2>&1; then
-        echo "error: requested engine '$ENGINE' was not found in PATH" >&2
+print_path_hint() {
+    case ":${PATH}:" in
+        *":${BIN_DIR}:"*)
+            echo "Ready! Verify with: codlustrator --version"
+            ;;
+        *)
+            local display_dir="${BIN_DIR/#$HOME/\$HOME}"
+            echo ""
+            echo "Note: ${display_dir} is not currently in your PATH."
+            echo "Add it to Bash and reload your shell:"
+            echo "  echo 'export PATH=\"${display_dir}:\$PATH\"' >> ~/.bashrc && source ~/.bashrc"
+            echo "Or for Zsh:"
+            echo "  echo 'export PATH=\"${display_dir}:\$PATH\"' >> ~/.zshrc && source ~/.zshrc"
+            ;;
+    esac
+}
+
+install_native() {
+    local arch_raw arch asset base_url
+    arch_raw="$(uname -m)"
+    case "$arch_raw" in
+        x86_64|amd64) arch="x86_64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        *)
+            echo "error: unsupported Linux architecture '${arch_raw}' (supported: x86_64, arm64)" >&2
+            echo "Tip: try '--container' or build from source with scons." >&2
+            exit 1
+            ;;
+    esac
+
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "error: 'curl' is required to download release artifacts." >&2
         exit 1
     fi
-else
-    if command -v podman >/dev/null 2>&1; then
-        ENGINE="podman"
-    elif command -v docker >/dev/null 2>&1; then
-        ENGINE="docker"
+    if ! command -v tar >/dev/null 2>&1; then
+        echo "error: 'tar' is required to extract release archives." >&2
+        exit 1
+    fi
+
+    asset="codlustrator-linux-${arch}.tar.gz"
+    if [[ -n "${CODLUSTRATOR_RELEASE_BASE_URL:-}" ]]; then
+        base_url="${CODLUSTRATOR_RELEASE_BASE_URL%/}"
+    elif [[ -z "$TAG" || "$TAG" == "latest" ]]; then
+        base_url="https://github.com/${REPO}/releases/latest/download"
     else
-        echo "error: neither 'podman' nor 'docker' is installed or in PATH." >&2
-        echo "Install Podman or Docker first, then re-run this script." >&2
+        base_url="https://github.com/${REPO}/releases/download/${TAG}"
+    fi
+
+    TMP_DIR="$(mktemp -d)"
+    trap '[[ -n "${TMP_DIR:-}" ]] && rm -rf "$TMP_DIR"' EXIT
+
+    echo "Downloading ${asset} from ${base_url}..."
+    curl -fsSL "${base_url}/${asset}" -o "${TMP_DIR}/${asset}"
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        if curl -fsSL "${base_url}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS" 2>/dev/null; then
+            echo "Verifying SHA-256 checksum..."
+            (
+                cd "$TMP_DIR"
+                grep "  ${asset}\$" SHA256SUMS | sha256sum -c -
+            )
+        else
+            echo "warning: SHA256SUMS not found for this release; skipping checksum verification." >&2
+        fi
+    fi
+
+    tar -xzf "${TMP_DIR}/${asset}" -C "$TMP_DIR"
+    if [[ ! -f "${TMP_DIR}/codlustrator" ]]; then
+        echo "error: archive ${asset} did not contain expected 'codlustrator' binary." >&2
         exit 1
     fi
-fi
 
-IMAGE_REF="${IMAGE}:${TAG}"
-echo "Using container engine: ${ENGINE}"
-echo "Container image: ${IMAGE_REF}"
+    mkdir -p "$BIN_DIR"
+    local tmp_bin
+    tmp_bin="$(mktemp "${BIN_DIR}/.codlustrator.tmp.XXXXXX")"
+    cp "${TMP_DIR}/codlustrator" "$tmp_bin"
+    chmod 755 "$tmp_bin"
+    mv -f "$tmp_bin" "$TARGET_PATH"
 
-if [[ "$DO_PULL" -eq 1 ]]; then
-    echo "Pulling ${IMAGE_REF}..."
-    "$ENGINE" pull "$IMAGE_REF"
-fi
+    echo "Installed native binary: ${TARGET_PATH}"
 
-mkdir -p "$BIN_DIR"
+    if ! command -v git >/dev/null 2>&1; then
+        echo ""
+        echo "Warning: 'git' was not found in PATH."
+        echo "Remote 'git:' packages (codlustrator deps sync/update) require git."
+        echo "Install it with your system package manager, e.g.:"
+        echo "  sudo apt install git   # Debian/Ubuntu"
+        echo "  sudo dnf install git   # Fedora/RHEL"
+        echo "  sudo pacman -S git     # Arch"
+    fi
 
-TMP_WRAPPER="$(mktemp "${BIN_DIR}/.codlustrator.tmp.XXXXXX")"
-cat >"$TMP_WRAPPER" <<EOF
+    print_path_hint
+}
+
+install_container() {
+    local tag="${TAG:-0.1}"
+
+    if [[ -n "$ENGINE" ]]; then
+        if [[ "$ENGINE" != "podman" && "$ENGINE" != "docker" ]]; then
+            echo "error: unsupported engine '$ENGINE' (expected 'podman' or 'docker')" >&2
+            exit 2
+        fi
+        if ! command -v "$ENGINE" >/dev/null 2>&1; then
+            echo "error: requested engine '$ENGINE' was not found in PATH" >&2
+            exit 1
+        fi
+    else
+        if command -v podman >/dev/null 2>&1; then
+            ENGINE="podman"
+        elif command -v docker >/dev/null 2>&1; then
+            ENGINE="docker"
+        else
+            echo "error: neither 'podman' nor 'docker' is installed or in PATH." >&2
+            echo "Install Podman or Docker first, or run without --container for native install." >&2
+            exit 1
+        fi
+    fi
+
+    local image_ref="${IMAGE}:${tag}"
+    echo "Using container engine: ${ENGINE}"
+    echo "Container image: ${image_ref}"
+
+    if [[ "$DO_PULL" -eq 1 ]]; then
+        echo "Pulling ${image_ref}..."
+        "$ENGINE" pull "$image_ref"
+    fi
+
+    mkdir -p "$BIN_DIR"
+    local tmp_wrapper
+    tmp_wrapper="$(mktemp "${BIN_DIR}/.codlustrator.tmp.XXXXXX")"
+    cat >"$tmp_wrapper" <<EOF
 #!/usr/bin/env bash
 # Auto-generated container wrapper for codlustrator (${ENGINE}).
 # Overrides: CODLUSTRATOR_ENGINE, CODLUSTRATOR_IMAGE, CODLUSTRATOR_TAG,
@@ -136,7 +254,7 @@ set -euo pipefail
 
 ENGINE="\${CODLUSTRATOR_ENGINE:-${ENGINE}}"
 IMAGE="\${CODLUSTRATOR_IMAGE:-${IMAGE}}"
-TAG="\${CODLUSTRATOR_TAG:-${TAG}}"
+TAG="\${CODLUSTRATOR_TAG:-${tag}}"
 IMAGE_REF="\${IMAGE}:\${TAG}"
 
 MOUNT_ROOT="\${CODLUSTRATOR_ROOT:-\$PWD}"
@@ -179,22 +297,15 @@ fi
 exec "\$ENGINE" "\${ARGS[@]}" "\$IMAGE_REF" "\$@"
 EOF
 
-chmod +x "$TMP_WRAPPER"
-mv -f "$TMP_WRAPPER" "$TARGET_PATH"
+    chmod 755 "$tmp_wrapper"
+    mv -f "$tmp_wrapper" "$TARGET_PATH"
 
-echo "Installed wrapper: ${TARGET_PATH}"
+    echo "Installed container wrapper: ${TARGET_PATH}"
+    print_path_hint
+}
 
-case ":${PATH}:" in
-    *":${BIN_DIR}:"*)
-        echo "Ready! Verify with: codlustrator --version"
-        ;;
-    *)
-        DISPLAY_BIN_DIR="${BIN_DIR/#$HOME/\$HOME}"
-        echo ""
-        echo "Note: ${DISPLAY_BIN_DIR} is not currently in your PATH."
-        echo "Add it to Bash and reload your shell:"
-        echo "  echo 'export PATH=\"${DISPLAY_BIN_DIR}:\$PATH\"' >> ~/.bashrc && source ~/.bashrc"
-        echo "Or for Zsh:"
-        echo "  echo 'export PATH=\"${DISPLAY_BIN_DIR}:\$PATH\"' >> ~/.zshrc && source ~/.zshrc"
-        ;;
-esac
+if [[ "$MODE" == "container" ]]; then
+    install_container
+else
+    install_native
+fi

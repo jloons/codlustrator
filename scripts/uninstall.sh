@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux uninstaller for the codlustrator container-backed CLI wrapper.
+# Linux uninstaller for codlustrator (works for both native binary and container wrapper installs).
 #
 # Quick uninstall (removes wrapper script only):
 #   curl -fsSL https://raw.githubusercontent.com/jloons/codlustrator/main/scripts/uninstall.sh | bash
@@ -19,16 +19,16 @@ REMOVE_CACHE=0
 
 usage() {
     cat <<'EOF'
-Uninstall the codlustrator CLI wrapper on Linux.
+Uninstall codlustrator from ~/.local/bin (native binary or container wrapper).
 
 Usage:
   uninstall.sh [options]
 
 Options:
-  --bin-dir <dir>       Directory where the wrapper was installed (default: ~/.local/bin)
-  --remove-image        Also remove the local container image (<image>:<tag>)
+  --bin-dir <dir>       Directory where codlustrator was installed (default: ~/.local/bin)
   --remove-cache        Also remove the local package cache (~/.cache/codlustrator)
-  --purge               Remove wrapper, container image, and local package cache
+  --remove-image        Also remove the local container image (<image>:<tag>) if present
+  --purge               Remove binary/wrapper, local package cache, and container image (if present)
   --tag <tag>           Container image tag to remove with --remove-image/--purge (default: 0.1)
   --image <repo>        Container image repository (default: ghcr.io/jloons/codlustrator)
   --engine <name>       Force container engine: podman or docker (default: auto-detect)
@@ -90,9 +90,9 @@ TARGET_PATH="${BIN_DIR}/codlustrator"
 
 if [[ -f "$TARGET_PATH" || -L "$TARGET_PATH" ]]; then
     rm -f "$TARGET_PATH"
-    echo "Removed wrapper: ${TARGET_PATH}"
+    echo "Removed: ${TARGET_PATH}"
 else
-    echo "No wrapper found at ${TARGET_PATH}"
+    echo "Not found at ${TARGET_PATH}"
 fi
 
 if [[ "$REMOVE_IMAGE" -eq 1 ]]; then
@@ -127,5 +127,5 @@ if [[ "$REMOVE_CACHE" -eq 1 ]]; then
 fi
 
 if [[ "$REMOVE_IMAGE" -eq 0 && "$REMOVE_CACHE" -eq 0 ]]; then
-    echo "Tip: pass --purge to also delete the container image (${IMAGE}:${TAG}) and cache (${CACHE_DIR})."
+    echo "Tip: pass --remove-cache (or --purge) to also remove cached packages (${CACHE_DIR}) and any local OCI image."
 fi
