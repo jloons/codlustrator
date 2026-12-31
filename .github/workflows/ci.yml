@@ -28,8 +28,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Validate installer script syntax
-        run: bash -n scripts/install.sh
+      - name: Validate installer & uninstaller scripts
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/uninstall.sh
 
       - name: Build and test (debug + ASan/UBSan)
         run: |
@@ -43,7 +45,7 @@ jobs:
 
       - name: Verify ThorVG header isolation
         run: |
-          ! grep -rn "thorvg\.h\|tvgGifEncoder\.h" core/ir core/loader core/eval core/inspect libs cli tests
+          ! grep -rnE '^\s*#\s*include\s*[<"].*(thorvg\.h|tvgGifEncoder\.h)[>"]' core/ir core/loader core/eval core/inspect libs cli tests
 
   container-check:
     name: Containerfile Build Check

@@ -33,8 +33,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Validate installer script
-        run: bash -n scripts/install.sh
+      - name: Validate installer & uninstaller scripts
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/uninstall.sh
 
       - name: Build and run debug tests (ASan + UBSan)
         run: |
