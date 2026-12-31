@@ -1744,6 +1744,273 @@ private:
                 s.fallback = parse_node_list(*fb, seen_ids);
             }
             node.payload = std::move(s);
+        } else if (type == "pattern") {
+            ir::PatternIR pat;
+            pat.span = obj.span;
+            const auto* mode_node = obj.get("mode");
+            if (!mode_node || !mode_node->is_string()) {
+                diags_.add_error(
+                    "E222",
+                    "pattern node requires 'mode' ('linear', 'polar', 'grid', 'path', or 'items')",
+                    obj.span);
+                return std::nullopt;
+            }
+            const std::string& m = mode_node->as_string();
+            if (m == "linear") pat.mode = ir::PatternMode::Linear;
+            else if (m == "polar") pat.mode = ir::PatternMode::Polar;
+            else if (m == "grid") pat.mode = ir::PatternMode::Grid;
+            else if (m == "path") pat.mode = ir::PatternMode::Path;
+            else if (m == "items") pat.mode = ir::PatternMode::Items;
+            else {
+                diags_.add_error("E222",
+                                 "unknown pattern mode '" + m +
+                                     "' (expected 'linear', 'polar', 'grid', 'path', or 'items')",
+                                 mode_node->span);
+                return std::nullopt;
+            }
+
+            if (const auto* cnt = obj.get("count")) pat.count = parse_number_prop(*cnt);
+            if (const auto* st = obj.get("step")) {
+                parse_vec2_length(*st, "step", pat.step_x, pat.step_y);
+            }
+            if (const auto* rad = obj.get("radius")) pat.radius = parse_length_prop(*rad);
+            if (const auto* sa = obj.get("start_angle")) pat.start_angle = parse_angle_prop(*sa);
+            if (const auto* sw = obj.get("sweep")) pat.sweep = parse_angle_prop(*sw);
+            if (const auto* rw = obj.get("rows")) pat.rows = parse_number_prop(*rw);
+            if (const auto* cl = obj.get("cols")) pat.cols = parse_number_prop(*cl);
+            if (const auto* pth = obj.get("path")) pat.path = parse_string_prop(*pth);
+            if (const auto* so = obj.get("start_offset")) {
+                pat.start_offset = parse_length_prop(*so);
+            }
+            if (const auto* eo = obj.get("end_offset")) pat.end_offset = parse_length_prop(*eo);
+            if (const auto* ar = obj.get("align_rotation")) {
+                if (ar->is_bool()) {
+                    pat.align_rotation = ar->as_bool();
+                } else {
+                    diags_.add_error("E222", "pattern 'align_rotation' must be a boolean",
+                                     ar->span);
+                }
+            }
+
+            if (const auto* items = obj.get("items")) {
+                if (!items->is_array()) {
+                    diags_.add_error("E222", "pattern 'items' must be a table/array", items->span);
+                } else {
+                    for (const auto& row : items->as_array()) {
+                        if (!row.is_object()) {
+                            diags_.add_error("E222", "pattern item row must be an object",
+                                             row.span);
+                            continue;
+                        }
+                        ir::PatternItemRowIR prow;
+                        prow.span = row.span;
+                        for (const auto& f : row.as_object()) {
+                            prow.columns.push_back(ir::ParamBindingIR{
+                                f.key,
+                                ir::RawExpr{node_to_raw_text(f.value), f.value.span},
+                                f.key_span,
+                            });
+                        }
+                        pat.items.push_back(std::move(prow));
+                    }
+                }
+            }
+
+            if (const auto* skip = obj.get("skip")) {
+                if (!skip->is_array()) {
+                    diags_.add_error("E222", "pattern 'skip' must be an array of indices",
+                                     skip->span);
+                } else {
+                    for (const auto& el : skip->as_array()) {
+                        if (!el.is_int() || el.as_int() < 0) {
+                            diags_.add_error("E222", "pattern 'skip' entries must be integers >= 0",
+                                             el.span);
+                        } else {
+                            pat.skip.push_back(static_cast<size_t>(el.as_int()));
+                        }
+                    }
+                }
+            }
+
+            if (const auto* ovs = obj.get("overrides")) {
+                if (!ovs->is_object()) {
+                    diags_.add_error("E222", "pattern 'overrides' must be an object keyed by index",
+                                     ovs->span);
+                } else {
+                    for (const auto& f : ovs->as_object()) {
+                        size_t idx_val = 0;
+                        bool valid_idx = !f.key.empty();
+                        for (char ch : f.key) {
+                            if (ch < '0' || ch > '9') {
+                                valid_idx = false;
+                                break;
+                            }
+                            idx_val = idx_val * 10u + static_cast<size_t>(ch - '0');
+                        }
+                        if (!valid_idx) {
+                            diags_.add_error("E222",
+                                             "pattern override key '" + f.key +
+                                                 "' must be a non-negative integer index",
+                                             f.key_span);
+                            continue;
+                        }
+                        if (!f.value.is_object()) {
+                            diags_.add_error("E222", "pattern override entry must be an object",
+                                             f.value.span);
+                            continue;
+                        }
+                        ir::validate_object_keys(f.value, ir::pattern_override_schema(), diags_);
+                        ir::PatternOverrideIR ov;
+                        ov.index = idx_val;
+                        ov.span = f.value.span;
+                        if (const auto* v = f.value.get("x")) ov.x = parse_length_prop(*v);
+                        if (const auto* v = f.value.get("y")) ov.y = parse_length_prop(*v);
+                        if (const auto* v = f.value.get("rotate")) ov.rotate = parse_angle_prop(*v);
+                        if (const auto* v = f.value.get("scale")) ov.scale = parse_number_prop(*v);
+                        if (const auto* v = f.value.get("opacity")) {
+                            ov.opacity = parse_number_prop(*v);
+                        }
+                        if (const auto* v = f.value.get("visible")) ov.visible = parse_bool_prop(*v);
+                        if (const auto* v = f.value.get("fill")) {
+                            ov.fill = parse_paint_prop(*v, true);
+                        }
+                        if (const auto* v = f.value.get("with")) ov.with = parse_with_bindings(*v);
+                        pat.overrides.push_back(std::move(ov));
+                    }
+                }
+            }
+
+            // Mode-specific required checks.
+            if (pat.mode == ir::PatternMode::Linear && (!pat.count || !pat.step_x)) {
+                diags_.add_error("E222", "linear pattern requires 'count' and 'step'", obj.span);
+            } else if (pat.mode == ir::PatternMode::Polar && (!pat.count || !pat.radius)) {
+                diags_.add_error("E222", "polar pattern requires 'count' and 'radius'", obj.span);
+            } else if (pat.mode == ir::PatternMode::Grid &&
+                       (!pat.rows || !pat.cols || !pat.step_x)) {
+                diags_.add_error("E222", "grid pattern requires 'rows', 'cols', and 'step'",
+                                 obj.span);
+            } else if (pat.mode == ir::PatternMode::Path && (!pat.count || !pat.path)) {
+                diags_.add_error("E222", "path pattern requires 'count' and 'path'", obj.span);
+            } else if (pat.mode == ir::PatternMode::Items && pat.items.empty()) {
+                diags_.add_error("E222", "items pattern requires a non-empty 'items' table",
+                                 obj.span);
+            }
+
+            const auto* proto = obj.get("node");
+            if (!proto || !proto->is_object()) {
+                diags_.add_error("E211", "pattern node requires prototype object 'node'", obj.span);
+                return std::nullopt;
+            }
+            std::unordered_map<std::string, SourceSpan> proto_seen_ids;
+            if (auto parsed_proto = parse_node(*proto, proto_seen_ids)) {
+                pat.template_node = std::make_shared<ir::NodeIR>(std::move(*parsed_proto));
+            } else {
+                return std::nullopt;
+            }
+            node.payload = std::move(pat);
+        } else if (type == "polymesh") {
+            ir::PolyMeshIR pm;
+            pm.span = obj.span;
+            const auto* verts = obj.get("vertices");
+            const auto* faces = obj.get("faces");
+            if (!verts || !verts->is_array() || verts->as_array().empty()) {
+                diags_.add_error("E222", "polymesh requires a non-empty 'vertices' table",
+                                 verts ? verts->span : obj.span);
+                return std::nullopt;
+            }
+            if (!faces || !faces->is_array() || faces->as_array().empty()) {
+                diags_.add_error("E222", "polymesh requires a non-empty 'faces' table",
+                                 faces ? faces->span : obj.span);
+                return std::nullopt;
+            }
+
+            std::unordered_map<std::string, SourceSpan> seen_verts;
+            for (const auto& vrow : verts->as_array()) {
+                ir::validate_object_keys(vrow, ir::polymesh_vertex_row_schema(), diags_);
+                const auto* vid = vrow.get("id");
+                const auto* vx = vrow.get("x");
+                const auto* vy = vrow.get("y");
+                if (!vid || !vx || !vy) {
+                    diags_.add_error("E222", "polymesh vertex row requires 'id', 'x', and 'y'",
+                                     vrow.span);
+                    continue;
+                }
+                const std::string id_str = node_to_raw_text(*vid);
+                if (auto it = seen_verts.find(id_str); it != seen_verts.end()) {
+                    diags_.add_error("E222", "duplicate polymesh vertex id '" + id_str + "'",
+                                     vid->span, {DiagnosticNote{"first defined here", it->second}});
+                    continue;
+                }
+                seen_verts.emplace(id_str, vid->span);
+                pm.vertices.push_back(ir::PolyMeshVertexIR{
+                    id_str, parse_length_prop(*vx), parse_length_prop(*vy), vrow.span});
+            }
+
+            for (const auto& frow : faces->as_array()) {
+                ir::validate_object_keys(frow, ir::polymesh_face_row_schema(), diags_);
+                const auto* fverts = frow.get("vertices");
+                if (!fverts || !fverts->is_string()) {
+                    diags_.add_error("E222", "polymesh face row requires 'vertices' string",
+                                     frow.span);
+                    continue;
+                }
+                ir::PolyMeshFaceIR face;
+                face.span = frow.span;
+                const std::string& vlist = fverts->as_string();
+                size_t p = 0;
+                while (p < vlist.size()) {
+                    while (p < vlist.size() && (vlist[p] == ' ' || vlist[p] == '\t')) ++p;
+                    size_t start = p;
+                    while (p < vlist.size() && vlist[p] != ' ' && vlist[p] != '\t') ++p;
+                    if (p > start) {
+                        std::string vname = vlist.substr(start, p - start);
+                        if (seen_verts.count(vname) == 0) {
+                            diags_.add_error("E222",
+                                             "unknown vertex '" + vname + "' referenced in face",
+                                             fverts->span);
+                        }
+                        face.vertex_ids.push_back(std::move(vname));
+                    }
+                }
+                if (face.vertex_ids.size() < 3) {
+                    diags_.add_error("E222", "polymesh face requires at least 3 vertices",
+                                     fverts->span);
+                    continue;
+                }
+                if (const auto* fid = frow.get("id"); fid && fid->is_string()) {
+                    face.id = fid->as_string();
+                }
+                if (const auto* fl = frow.get("fill")) face.fill = parse_paint_prop(*fl, true);
+                if (const auto* st = frow.get("style"); st && st->is_string()) {
+                    face.style_ref = st->as_string();
+                }
+                if (const auto* op = frow.get("opacity")) face.opacity = parse_number_prop(*op);
+
+                const auto* nested_st = frow.get("stroke");
+                const auto* fc = frow.get("stroke.color");
+                const auto* fw = frow.get("stroke.width");
+                const auto* fcap = frow.get("stroke.cap");
+                const auto* fjoin = frow.get("stroke.join");
+                if (nested_st) {
+                    face.stroke = parse_stroke(*nested_st);
+                } else if (fc || fw || fcap || fjoin) {
+                    ir::StrokeIR st;
+                    st.span = frow.span;
+                    if (fc) {
+                        if (fc->is_string() && fc->as_string() == "fill") {
+                            st.color_from_fill = true;
+                        } else {
+                            st.color = parse_paint_prop(*fc, false);
+                        }
+                    }
+                    if (fw) st.width = parse_length_prop(*fw);
+                    if (fcap && fcap->is_string()) st.cap = fcap->as_string();
+                    if (fjoin && fjoin->is_string()) st.join = fjoin->as_string();
+                    face.stroke = std::move(st);
+                }
+                pm.faces.push_back(std::move(face));
+            }
+            node.payload = std::move(pm);
         } else {
             diags_.add_error("E210", "unknown node type '" + type + "'", type_node->span);
             return std::nullopt;
@@ -1801,25 +2068,36 @@ private:
                     continue;
                 }
                 const std::string& tstr = target->as_string();
-                const size_t dot = tstr.find('.');
-                if (dot == std::string::npos || dot == 0 || dot + 1 >= tstr.size()) {
-                    diags_.add_error(
-                        "E217",
-                        "invalid track target '" + tstr + "' (expected '<node_id>.<property>')",
-                        target->span);
+                size_t split_dot = std::string::npos;
+                for (size_t pos = tstr.find('.'); pos != std::string::npos;
+                     pos = tstr.find('.', pos + 1)) {
+                    if (pos == 0 || pos + 1 >= tstr.size()) continue;
+                    if (is_animatable_property(std::string_view(tstr).substr(pos + 1))) {
+                        split_dot = pos;
+                        break;
+                    }
+                }
+                if (split_dot == std::string::npos) {
+                    const size_t first_dot = tstr.find('.');
+                    if (first_dot == std::string::npos || first_dot == 0 ||
+                        first_dot + 1 >= tstr.size()) {
+                        diags_.add_error(
+                            "E217",
+                            "invalid track target '" + tstr +
+                                "' (expected '<node_id>.<property>')",
+                            target->span);
+                    } else {
+                        diags_.add_error("E217",
+                                         "unsupported animated property '" +
+                                             tstr.substr(first_dot + 1) + "'",
+                                         target->span);
+                    }
                     continue;
                 }
                 ir::TrackIR track;
-                track.target_node_id = tstr.substr(0, dot);
-                track.property_name = tstr.substr(dot + 1);
+                track.target_node_id = tstr.substr(0, split_dot);
+                track.property_name = tstr.substr(split_dot + 1);
                 track.span = tnode.span;
-
-                if (!is_animatable_property(track.property_name)) {
-                    diags_.add_error("E217",
-                                     "unsupported animated property '" + track.property_name + "'",
-                                     target->span);
-                    continue;
-                }
 
                 const auto* kfs = tnode.get("keyframes");
                 if (!kfs || !kfs->is_array() || kfs->as_array().empty()) {

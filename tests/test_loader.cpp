@@ -637,3 +637,123 @@ nodes:
     CHECK(g->nodes[2].anchor_link->target_anchor == "neck_socket");
     CHECK(g->nodes[2].anchor_link->offset_point_ref.has_value());
 }
+
+TEST_CASE("ProjectLoader parses Stage 14 pattern, polymesh, and qualified timeline tracks, rejecting E222") {
+    TempDir tmp("stage14_loader");
+    tmp.write_file("project.toon", "name: s14\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: ticks
+    type: pattern
+    mode: polar
+    count: 12
+    radius: 140px
+    start_angle: -90deg
+    sweep: 360deg
+    align_rotation: true
+    skip: [3, 9]
+    overrides:
+      0:
+        scale: 1.5
+        fill: #ff0000
+    node:
+      type: rect
+      width: 4px
+      height: 18px
+      origin: center
+      fill: #ffffff
+
+  - id: cards
+    type: pattern
+    mode: items
+    items[2]{label,y}:
+      "One",40px
+      "Two",120px
+    node:
+      type: rect
+      y: $item.y
+      width: 100px
+      height: 40px
+
+  - id: gem
+    type: polymesh
+    vertices[4]{id,x,y}:
+      top,200px,40px
+      left,120px,160px
+      right,280px,160px
+      bot,200px,280px
+    faces[2]{vertices,fill}:
+      "top left right",#ff4488
+      "left bot right",#8822ff
+
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: ticks.radius
+      keyframes[2]{time,value,ease}:
+        0.0s,100px,linear
+        1.0s,160px,linear
+    - target: ticks.2.opacity
+      keyframes[2]{time,value,ease}:
+        0.0s,0.2,linear
+        1.0s,1.0,linear
+    - target: gem.vertices.top.y
+      keyframes[2]{time,value,ease}:
+        0.0s,40px,linear
+        1.0s,80px,linear
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->nodes.size() == 3);
+    const auto& pat = std::get<ir::PatternIR>(g->nodes[0].payload);
+    CHECK(pat.mode == ir::PatternMode::Polar);
+    CHECK(pat.align_rotation);
+    CHECK(pat.skip.size() == 2);
+    CHECK(pat.overrides.size() == 1);
+
+    const auto& pm = std::get<ir::PolyMeshIR>(g->nodes[2].payload);
+    CHECK(pm.vertices.size() == 4);
+    CHECK(pm.faces.size() == 2);
+
+    REQUIRE(g->timeline.has_value());
+    REQUIRE(g->timeline->tracks.size() == 3);
+    CHECK(g->timeline->tracks[0].target_node_id == "ticks");
+    CHECK(g->timeline->tracks[0].property_name == "radius");
+    CHECK(g->timeline->tracks[1].target_node_id == "ticks.2");
+    CHECK(g->timeline->tracks[1].property_name == "opacity");
+    CHECK(g->timeline->tracks[2].target_node_id == "gem");
+    CHECK(g->timeline->tracks[2].property_name == "vertices.top.y");
+
+    // Invalid polymesh: duplicate vertex, unknown vertex in face, <3 vertices -> E222
+    TempDir bad("stage14_loader_bad");
+    bad.write_file("project.toon", "name: bad14\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: bad_mesh
+    type: polymesh
+    vertices[3]{id,x,y}:
+      a,0px,0px
+      a,10px,0px
+      b,0px,10px
+    faces[2]{vertices,fill}:
+      "a b ghost",#ff0000
+      "a b",#00ff00
+)");
+    auto bad_res = loader::load_project(bad.path);
+    CHECK_FALSE(bad_res.ok());
+    const std::string msg = bad_res.diagnostics().format_all();
+    CHECK(msg.find("E222") != std::string::npos);
+    CHECK(msg.find("duplicate polymesh vertex id") != std::string::npos);
+    CHECK(msg.find("unknown vertex 'ghost'") != std::string::npos);
+    CHECK(msg.find("at least 3 vertices") != std::string::npos);
+}
