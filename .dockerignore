@@ -1,0 +1,11 @@
+.git
+.github
+build
+docs
+examples
+specs
+scripts
+*.png
+*.gif
+*.swp
+.DS_Store
