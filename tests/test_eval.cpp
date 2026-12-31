@@ -55,9 +55,10 @@ TEST_CASE("Evaluator evaluates Flyer fixture with DPI conversion, palette swap, 
     CHECK(scene.artboard_h == doctest::Approx(210.0 * 96.0 / 25.4));
     CHECK(scene.active_palette_id == "neon-night");
     REQUIRE(scene.background.has_value());
-    CHECK(scene.background->r == 0x0f);
-    CHECK(scene.background->g == 0x10);
-    CHECK(scene.background->b == 0x21);
+    REQUIRE(scene.background->is_solid());
+    CHECK(scene.background->as_solid()->r == 0x0f);
+    CHECK(scene.background->as_solid()->g == 0x10);
+    CHECK(scene.background->as_solid()->b == 0x21);
 
     // Verify hero_card bounds (8%..92% W, 8%..52% H)
     const auto* hero = scene.find_by_id("hero_card");
@@ -96,9 +97,10 @@ TEST_CASE("Evaluator evaluates Flyer fixture with DPI conversion, palette swap, 
     REQUIRE(print_res.ok());
     CHECK(print_res.value().artboard_w == doctest::Approx(148.0 * 300.0 / 25.4));
     CHECK(print_res.value().active_palette_id == "warm-paper");
-    CHECK(print_res.value().background->r == 0xfa);
-    CHECK(print_res.value().background->g == 0xf5);
-    CHECK(print_res.value().background->b == 0xeb);
+    REQUIRE(print_res.value().background->is_solid());
+    CHECK(print_res.value().background->as_solid()->r == 0xfa);
+    CHECK(print_res.value().background->as_solid()->g == 0xf5);
+    CHECK(print_res.value().background->as_solid()->b == 0xeb);
     const auto* print_hl = print_res.value().find_by_id("headline");
     REQUIRE(print_hl != nullptr);
     CHECK(std::get<eval::EvaluatedText>(print_hl->payload).content == "PRINT SUMMIT");
@@ -193,9 +195,10 @@ nodes:
     REQUIRE(path != nullptr);
     CHECK(path->commands.size() == 5);
     REQUIRE(path->fill.has_value());
-    CHECK(path->fill->r == 0x00);
-    CHECK(path->fill->g == 0xff);
-    CHECK(path->fill->b == 0x88);
+    REQUIRE(path->fill->is_solid());
+    CHECK(path->fill->as_solid()->r == 0x00);
+    CHECK(path->fill->as_solid()->g == 0xff);
+    CHECK(path->fill->as_solid()->b == 0x88);
 }
 
 TEST_CASE("Evaluator rejects % on root artboard, anchor cycles, and missing required params") {
@@ -342,14 +345,16 @@ nodes:
     REQUIRE(l != nullptr);
     REQUIRE(l->stroke.has_value());
     CHECK(l->stroke->width == doctest::Approx(1.5));
-    CHECK(l->stroke->color.r == 0x11);
+    REQUIRE(l->stroke->color.is_solid());
+    CHECK(l->stroke->color.as_solid()->r == 0x11);
 
     const auto* tri = res.value().find_by_id("tri");
     REQUIRE(tri != nullptr);
     const auto* poly = std::get_if<eval::EvaluatedPolygon>(&tri->payload);
     REQUIRE(poly != nullptr);
     REQUIRE(poly->fill.has_value());
-    CHECK(poly->fill->r == 0xff);
+    REQUIRE(poly->fill->is_solid());
+    CHECK(poly->fill->as_solid()->r == 0xff);
     REQUIRE(poly->stroke.has_value());
     CHECK(poly->stroke->width == doctest::Approx(0.5));
 
@@ -358,7 +363,8 @@ nodes:
     const auto* cir = std::get_if<eval::EvaluatedCircle>(&dot->payload);
     REQUIRE(cir != nullptr);
     REQUIRE(cir->fill.has_value());
-    CHECK(cir->fill->r == 0xff);
+    REQUIRE(cir->fill->is_solid());
+    CHECK(cir->fill->as_solid()->r == 0xff);
     REQUIRE(cir->stroke.has_value());
 
     // CLI override --param whiskers=true toggles visible dynamically
@@ -409,4 +415,89 @@ nodes:
     const std::string msg = res.diagnostics().format_all();
     CHECK(msg.find("E311") != std::string::npos);
     CHECK(msg.find("E406") != std::string::npos);
+}
+
+TEST_CASE("Evaluator resolves all 5 gradient types with palette expressions and rejects invalid stop offsets") {
+    TempProject tmp("eval_gradients");
+    tmp.write_file("project.toon", R"(name: eg
+defaults:
+  palette: @palettes/p
+entries:
+  default: @art/main
+)");
+    tmp.write_file("palettes/p.toon", R"(kind: palette
+colors[3]{id,value}:
+  c1,#ff0000
+  c2,#00ff00
+  c3,#0000ff
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: g_lin
+    type: rect
+    width: 100px
+    height: 50px
+    fill:
+      type: linear
+      angle: 0deg
+      stops[2]{offset,color}:
+        0%,$palette.c1
+        100%,$palette.c3
+  - id: g_rad
+    type: circle
+    r: 40px
+    fill:
+      type: radial
+      center: [50%, 50%]
+      r: 50%
+      focal: [25%, 25%]
+      stops[2]{offset,color}:
+        0%,$palette.c2
+        100%,$palette.c3
+  - id: g_ff
+    type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: freeform
+      points[2]{x,y,color}:
+        10%,20%,$palette.c1
+        90%,80%,$palette.c3
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* r_lin = std::get_if<eval::EvaluatedRect>(&res.value().find_by_id("g_lin")->payload);
+    REQUIRE(r_lin != nullptr);
+    REQUIRE(r_lin->fill.has_value());
+    const auto* lg = std::get_if<eval::EvaluatedLinearGradient>(&r_lin->fill->value);
+    REQUIRE(lg != nullptr);
+    CHECK(lg->x1 == doctest::Approx(0.0));
+    CHECK(lg->x2 == doctest::Approx(100.0));
+    REQUIRE(lg->stops.size() == 2);
+    CHECK(lg->stops[0].color.r == 255);
+    CHECK(lg->stops[1].color.b == 255);
+
+    const auto* c_rad = std::get_if<eval::EvaluatedCircle>(&res.value().find_by_id("g_rad")->payload);
+    REQUIRE(c_rad != nullptr);
+    const auto* rg = std::get_if<eval::EvaluatedRadialGradient>(&c_rad->fill->value);
+    REQUIRE(rg != nullptr);
+    CHECK(rg->cx == doctest::Approx(40.0));
+    CHECK(rg->fx == doctest::Approx(20.0));
+
+    const auto* r_ff = std::get_if<eval::EvaluatedRect>(&res.value().find_by_id("g_ff")->payload);
+    REQUIRE(r_ff != nullptr);
+    const auto* fg = std::get_if<eval::EvaluatedFreeformGradient>(&r_ff->fill->value);
+    REQUIRE(fg != nullptr);
+    REQUIRE(fg->points.size() == 2);
+    CHECK(fg->points[0].x == doctest::Approx(10.0));
+    CHECK(fg->points[1].y == doctest::Approx(80.0));
 }

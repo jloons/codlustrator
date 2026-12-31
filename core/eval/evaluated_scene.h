@@ -127,7 +127,7 @@ struct EvaluatedPaint {
 };
 
 struct EvaluatedStroke {
-    EvaluatedColor color{0, 0, 0, 255};
+    EvaluatedPaint color{EvaluatedColor{0, 0, 0, 255}};
     double width = 1.0;
     std::string cap = "butt";
     std::string join = "miter";
@@ -146,20 +146,20 @@ struct EvaluatedRect {
     double height = 0.0;
     double rx = 0.0;
     double ry = 0.0;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
 struct EvaluatedCircle {
     double r = 0.0;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
 struct EvaluatedEllipse {
     double rx = 0.0;
     double ry = 0.0;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
@@ -171,13 +171,13 @@ struct EvaluatedLine {
 
 struct EvaluatedPolygon {
     std::vector<Vec2> points;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
 struct EvaluatedPath {
     std::vector<EvaluatedPathCommand> commands;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
@@ -185,7 +185,7 @@ struct EvaluatedText {
     std::string content;
     std::filesystem::path font_path;
     double size_px = 16.0;
-    std::optional<EvaluatedColor> fill;
+    std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
 
@@ -242,7 +242,7 @@ struct EvaluatedScene {
     double duration_sec = 0.0;
     bool loop = false;
     std::string active_palette_id;
-    std::optional<EvaluatedColor> background;
+    std::optional<EvaluatedPaint> background;
     std::vector<EvaluatedNode> nodes;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {

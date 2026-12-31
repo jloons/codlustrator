@@ -279,7 +279,8 @@ nodes:
     REQUIRE(rbox != nullptr);
     const auto& rect = std::get<eval::EvaluatedRect>(rbox->payload);
     REQUIRE(rect.fill.has_value());
-    CHECK(rect.fill->r == 0x00);
-    CHECK(rect.fill->g == 0xff);
-    CHECK(rect.fill->b == 0x00);
+    REQUIRE(rect.fill->is_solid());
+    CHECK(rect.fill->as_solid()->r == 0x00);
+    CHECK(rect.fill->as_solid()->g == 0xff);
+    CHECK(rect.fill->as_solid()->b == 0x00);
 }

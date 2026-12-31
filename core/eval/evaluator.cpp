@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -430,10 +431,10 @@ public:
             root_scope.ref_w = scene.artboard_w;
             root_scope.ref_h = scene.artboard_h;
 
-            if (ab.background.has_value() && ab.background->is_solid()) {
-                auto bg_ctx = make_expr_ctx(root_scope, expr::Axis::Horizontal, true);
-                if (auto bg = eval_color_prop(*ab.background->as_solid(), bg_ctx)) {
-                    scene.background = *bg;
+            if (ab.background.has_value()) {
+                const WorldBounds ab_bounds{0.0, 0.0, scene.artboard_w, scene.artboard_h};
+                if (auto bg = eval_paint(*ab.background, ab_bounds, root_scope, "", "")) {
+                    scene.background = std::move(*bg);
                 }
             }
         } else if (render_graphic->bounds.has_value()) {
@@ -469,6 +470,10 @@ public:
                                  "property '" + tr->property_name + "' is not animatable on '" +
                                      target_node->type_name + "' node '" + tr->target_node_id + "'",
                                  tr->span);
+                continue;
+            }
+            if (auto gprop = ir::parse_gradient_track_prop(tr->property_name)) {
+                validate_gradient_track(*target_node, *tr, *gprop);
             }
         }
 
@@ -1031,24 +1036,485 @@ private:
         };
     }
 
-    std::optional<EvaluatedColor> resolve_fill(const std::optional<ir::PaintIR>& node_fill,
+    std::optional<double> eval_ratio_01_expr(std::string_view text, const SourceSpan& span,
+                                             const expr::ExprContext& ctx) {
+        auto res = expr::eval_expression(text, span, ctx);
+        if (!res.ok()) {
+            diags_.append(res.take_diagnostics());
+            return std::nullopt;
+        }
+        double val = 0.0;
+        if (res.value().is_number()) {
+            val = res.value().as_number();
+        } else if (res.value().is_length() &&
+                   res.value().as_length().unit == expr::LengthUnit::Percent) {
+            val = res.value().as_length().amount / 100.0;
+        } else {
+            diags_.add_error("E221",
+                             "gradient stop offset expects a number in [0, 1] or percentage [0%, 100%]",
+                             span);
+            return std::nullopt;
+        }
+        if (val < -1e-6 || val > 1.0 + 1e-6) {
+            diags_.add_error("E221", "gradient stop offset must be in [0, 1] (or 0%..100%)", span);
+            return std::nullopt;
+        }
+        return std::clamp(val, 0.0, 1.0);
+    }
+
+    std::optional<double> eval_stop_offset_prop(const ir::NumberProp& prop,
+                                                const expr::ExprContext& ctx) {
+        if (prop.is_literal()) {
+            const double val = *prop.as_literal();
+            if (val < -1e-6 || val > 1.0 + 1e-6) {
+                diags_.add_error("E221", "gradient stop offset must be in [0, 1] (or 0%..100%)",
+                                 prop.span);
+                return std::nullopt;
+            }
+            return std::clamp(val, 0.0, 1.0);
+        }
+        return eval_ratio_01_expr(prop.as_expr()->text, prop.span, ctx);
+    }
+
+    std::optional<double> eval_track_ratio_01(const ir::TrackIR& track, double sampled_time,
+                                              const expr::ExprContext& ctx) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        auto ra = eval_ratio_01_expr(s.a->value.text, s.a->span, ctx);
+        if (!ra) return std::nullopt;
+        if (s.a == s.b || s.eased_t == 0.0) return *ra;
+        auto rb = eval_ratio_01_expr(s.b->value.text, s.b->span, ctx);
+        if (!rb) return std::nullopt;
+        return std::clamp(*ra + (*rb - *ra) * s.eased_t, 0.0, 1.0);
+    }
+
+    std::vector<EvaluatedColorStop> eval_gradient_stops(
+        const std::vector<ir::GradientStopIR>& stops, const ScopeFrame& scope,
+        std::string_view node_id, std::string_view track_prefix, const expr::ExprContext& hctx) {
+        std::vector<EvaluatedColorStop> out;
+        out.reserve(stops.size());
+        double prev_off = -1.0;
+        for (size_t i = 0; i < stops.size(); ++i) {
+            const auto& st = stops[i];
+            double off = 0.0;
+            const std::string off_prop =
+                track_prefix.empty() ? std::string{}
+                                     : (std::string(track_prefix) + ".stops[" + std::to_string(i) +
+                                        "].offset");
+            if (const auto* tr = off_prop.empty() ? nullptr : find_track(scope, node_id, off_prop)) {
+                off = eval_track_ratio_01(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else {
+                off = eval_stop_offset_prop(st.offset, hctx).value_or(0.0);
+            }
+            if (off + 1e-9 < prev_off) {
+                diags_.add_error("E221",
+                                 "gradient stop offsets must be monotonically non-decreasing",
+                                 st.span);
+            }
+            prev_off = off;
+
+            EvaluatedColor col{};
+            const std::string col_prop =
+                track_prefix.empty() ? std::string{}
+                                     : (std::string(track_prefix) + ".stops[" + std::to_string(i) +
+                                        "].color");
+            if (const auto* tr = col_prop.empty() ? nullptr : find_track(scope, node_id, col_prop)) {
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+            } else {
+                if (auto c = eval_color_prop(st.color, hctx)) col = *c;
+            }
+            out.push_back(EvaluatedColorStop{off, col});
+        }
+        return out;
+    }
+
+    std::optional<EvaluatedPaint> eval_paint(const ir::PaintIR& paint,
+                                             const WorldBounds& local_bounds,
+                                             const ScopeFrame& scope, std::string_view node_id,
+                                             std::string_view track_prefix) {
+        ScopeFrame pscope = scope;
+        pscope.ref_w = local_bounds.w;
+        pscope.ref_h = local_bounds.h;
+        auto hctx = make_expr_ctx(pscope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(pscope, expr::Axis::Vertical, true);
+        auto dctx = make_expr_ctx(pscope, expr::Axis::Diagonal, true);
+
+        auto track_for = [&](std::string_view suffix) -> const ir::TrackIR* {
+            if (node_id.empty() || track_prefix.empty()) return nullptr;
+            std::string full(track_prefix);
+            full.push_back('.');
+            full.append(suffix);
+            return find_track(scope, node_id, full);
+        };
+
+        if (const auto* solid = std::get_if<ir::ColorProp>(&paint.value)) {
+            if (auto c = eval_color_prop(*solid, hctx)) {
+                return EvaluatedPaint{*c};
+            }
+            return std::nullopt;
+        }
+
+        if (const auto* lg = std::get_if<ir::LinearGradientIR>(&paint.value)) {
+            EvaluatedLinearGradient out;
+            out.spread = lg->spread;
+            out.stops = eval_gradient_stops(lg->stops, scope, node_id, track_prefix, hctx);
+
+            const auto* tr_fx = track_for("from.x");
+            const auto* tr_fy = track_for("from.y");
+            const auto* tr_tx = track_for("to.x");
+            const auto* tr_ty = track_for("to.y");
+            const bool use_from_to =
+                (lg->from_x && lg->from_y && lg->to_x && lg->to_y) || tr_fx || tr_fy || tr_tx ||
+                tr_ty;
+
+            if (use_from_to) {
+                const double x1 =
+                    tr_fx ? eval_track_length(*tr_fx, scope.sampled_time_sec, hctx).value_or(0.0)
+                          : (lg->from_x ? eval_length_prop(*lg->from_x, hctx).value_or(0.0) : 0.0);
+                const double y1 =
+                    tr_fy ? eval_track_length(*tr_fy, scope.sampled_time_sec, vctx).value_or(0.0)
+                          : (lg->from_y ? eval_length_prop(*lg->from_y, vctx).value_or(0.0) : 0.0);
+                const double x2 =
+                    tr_tx ? eval_track_length(*tr_tx, scope.sampled_time_sec, hctx).value_or(local_bounds.w)
+                          : (lg->to_x ? eval_length_prop(*lg->to_x, hctx).value_or(local_bounds.w)
+                                      : local_bounds.w);
+                const double y2 =
+                    tr_ty ? eval_track_length(*tr_ty, scope.sampled_time_sec, vctx).value_or(0.0)
+                          : (lg->to_y ? eval_length_prop(*lg->to_y, vctx).value_or(0.0) : 0.0);
+                out.x1 = local_bounds.x + x1;
+                out.y1 = local_bounds.y + y1;
+                out.x2 = local_bounds.x + x2;
+                out.y2 = local_bounds.y + y2;
+            } else {
+                double angle_deg = 0.0;
+                if (const auto* tr_a = track_for("angle")) {
+                    angle_deg = eval_track_angle(*tr_a, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else if (lg->angle) {
+                    angle_deg = eval_angle_prop(*lg->angle, hctx).value_or(0.0);
+                }
+                const double rad = angle_deg * std::numbers::pi / 180.0;
+                const double dx = std::cos(rad);
+                const double dy = std::sin(rad);
+                const double cx = local_bounds.x + local_bounds.w * 0.5;
+                const double cy = local_bounds.y + local_bounds.h * 0.5;
+                const double half_len =
+                    0.5 * (std::fabs(dx) * local_bounds.w + std::fabs(dy) * local_bounds.h);
+                out.x1 = cx - dx * half_len;
+                out.y1 = cy - dy * half_len;
+                out.x2 = cx + dx * half_len;
+                out.y2 = cy + dy * half_len;
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        if (const auto* rg = std::get_if<ir::RadialGradientIR>(&paint.value)) {
+            EvaluatedRadialGradient out;
+            out.spread = rg->spread;
+            out.stops = eval_gradient_stops(rg->stops, scope, node_id, track_prefix, hctx);
+
+            const double def_cx = local_bounds.w * 0.5;
+            const double def_cy = local_bounds.h * 0.5;
+            const double def_r = 0.5 * std::hypot(local_bounds.w, local_bounds.h) / std::sqrt(2.0);
+
+            double cx = def_cx;
+            if (const auto* tr = track_for("center.x")) {
+                cx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(def_cx);
+            } else if (rg->cx) {
+                cx = eval_length_prop(*rg->cx, hctx).value_or(def_cx);
+            }
+
+            double cy = def_cy;
+            if (const auto* tr = track_for("center.y")) {
+                cy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(def_cy);
+            } else if (rg->cy) {
+                cy = eval_length_prop(*rg->cy, vctx).value_or(def_cy);
+            }
+
+            double r = def_r;
+            if (const auto* tr = track_for("r")) {
+                r = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(def_r);
+            } else if (rg->r) {
+                r = eval_length_prop(*rg->r, dctx).value_or(def_r);
+            }
+
+            double fx = cx;
+            if (const auto* tr = track_for("focal.x")) {
+                fx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(cx);
+            } else if (rg->fx) {
+                fx = eval_length_prop(*rg->fx, hctx).value_or(cx);
+            }
+
+            double fy = cy;
+            if (const auto* tr = track_for("focal.y")) {
+                fy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(cy);
+            } else if (rg->fy) {
+                fy = eval_length_prop(*rg->fy, vctx).value_or(cy);
+            }
+
+            double fr = 0.0;
+            if (const auto* tr = track_for("fr")) {
+                fr = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0);
+            } else if (rg->fr) {
+                fr = eval_length_prop(*rg->fr, dctx).value_or(0.0);
+            }
+
+            out.cx = local_bounds.x + cx;
+            out.cy = local_bounds.y + cy;
+            out.r = std::max(0.0, r);
+            out.fx = local_bounds.x + fx;
+            out.fy = local_bounds.y + fy;
+            out.fr = std::max(0.0, fr);
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        if (const auto* cg = std::get_if<ir::ConicGradientIR>(&paint.value)) {
+            EvaluatedConicGradient out;
+            out.stops = eval_gradient_stops(cg->stops, scope, node_id, track_prefix, hctx);
+            const double def_cx = local_bounds.w * 0.5;
+            const double def_cy = local_bounds.h * 0.5;
+
+            double cx = def_cx;
+            if (const auto* tr = track_for("center.x")) {
+                cx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(def_cx);
+            } else if (cg->cx) {
+                cx = eval_length_prop(*cg->cx, hctx).value_or(def_cx);
+            }
+
+            double cy = def_cy;
+            if (const auto* tr = track_for("center.y")) {
+                cy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(def_cy);
+            } else if (cg->cy) {
+                cy = eval_length_prop(*cg->cy, vctx).value_or(def_cy);
+            }
+
+            double angle = 0.0;
+            if (const auto* tr = track_for("angle")) {
+                angle = eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else if (cg->angle) {
+                angle = eval_angle_prop(*cg->angle, hctx).value_or(0.0);
+            }
+
+            out.cx = local_bounds.x + cx;
+            out.cy = local_bounds.y + cy;
+            out.angle_deg = angle;
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        if (const auto* fg = std::get_if<ir::FreeformGradientIR>(&paint.value)) {
+            EvaluatedFreeformGradient out;
+            if (fg->power) {
+                out.power = eval_number_prop(*fg->power, hctx).value_or(2.0);
+                if (out.power <= 0.0) {
+                    diags_.add_error("E221", "freeform gradient 'power' must be positive",
+                                     fg->power->span);
+                    out.power = 2.0;
+                }
+            }
+            if (fg->background) {
+                out.background = eval_color_prop(*fg->background, hctx);
+            }
+            out.points.reserve(fg->points.size());
+            for (size_t i = 0; i < fg->points.size(); ++i) {
+                const auto& pt = fg->points[i];
+                const std::string pbase = "points[" + std::to_string(i) + "].";
+                double px = 0.0;
+                if (const auto* tr = track_for(pbase + "x")) {
+                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else {
+                    px = eval_length_prop(pt.x, hctx).value_or(0.0);
+                }
+                double py = 0.0;
+                if (const auto* tr = track_for(pbase + "y")) {
+                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                } else {
+                    py = eval_length_prop(pt.y, vctx).value_or(0.0);
+                }
+                EvaluatedColor col{};
+                if (const auto* tr = track_for(pbase + "color")) {
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+                } else {
+                    if (auto c = eval_color_prop(pt.color, hctx)) col = *c;
+                }
+                double w = 1.0;
+                if (const auto* tr = track_for(pbase + "weight")) {
+                    w = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+                } else if (pt.weight) {
+                    w = eval_number_prop(*pt.weight, hctx).value_or(1.0);
+                }
+                double rad = 0.0;
+                if (pt.radius) {
+                    rad = std::max(0.0, eval_length_prop(*pt.radius, dctx).value_or(0.0));
+                }
+                out.points.push_back(
+                    EvaluatedFreeformPoint{local_bounds.x + px, local_bounds.y + py, col, w, rad});
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        if (const auto* mg = std::get_if<ir::MeshGradientIR>(&paint.value)) {
+            EvaluatedMeshGradient out;
+            out.rows = mg->rows;
+            out.cols = mg->cols;
+            out.interpolation = mg->interpolation;
+            out.points.reserve(mg->points.size());
+            for (size_t i = 0; i < mg->points.size(); ++i) {
+                const auto& pt = mg->points[i];
+                const std::string pbase = "points[" + std::to_string(i) + "].";
+                double px = 0.0;
+                if (const auto* tr = track_for(pbase + "x")) {
+                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else {
+                    px = eval_length_prop(pt.x, hctx).value_or(0.0);
+                }
+                double py = 0.0;
+                if (const auto* tr = track_for(pbase + "y")) {
+                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                } else {
+                    py = eval_length_prop(pt.y, vctx).value_or(0.0);
+                }
+                EvaluatedColor col{};
+                if (const auto* tr = track_for(pbase + "color")) {
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+                } else {
+                    if (auto c = eval_color_prop(pt.color, hctx)) col = *c;
+                }
+                out.points.push_back(
+                    EvaluatedMeshPoint{local_bounds.x + px, local_bounds.y + py, col});
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        return std::nullopt;
+    }
+
+    void validate_gradient_track(const EvaluatedNode& node, const ir::TrackIR& track,
+                                 const ir::ParsedGradientTrackProp& gprop) {
+        const EvaluatedPaint* paint = nullptr;
+        auto pick_paint = [&](const std::optional<EvaluatedPaint>& f,
+                              const std::optional<EvaluatedStroke>& s) {
+            if (gprop.target == ir::GradientTrackTarget::Fill) {
+                paint = f ? &(*f) : nullptr;
+            } else {
+                paint = s ? &s->color : nullptr;
+            }
+        };
+        if (const auto* p = std::get_if<EvaluatedRect>(&node.payload)) pick_paint(p->fill, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedCircle>(&node.payload)) pick_paint(p->fill, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedEllipse>(&node.payload)) pick_paint(p->fill, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedLine>(&node.payload)) pick_paint(std::nullopt, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedPolygon>(&node.payload)) pick_paint(p->fill, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedPath>(&node.payload)) pick_paint(p->fill, p->stroke);
+        else if (const auto* p = std::get_if<EvaluatedText>(&node.payload)) pick_paint(p->fill, p->stroke);
+
+        if (!paint || paint->is_solid()) {
+            diags_.add_error("E218",
+                             "gradient track '" + track.property_name + "' on node '" + node.id +
+                                 "' requires a gradient paint",
+                             track.span);
+            return;
+        }
+
+        const auto f = gprop.field;
+        if (const auto* lg = std::get_if<EvaluatedLinearGradient>(&paint->value)) {
+            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+                if (gprop.index >= lg->stops.size()) {
+                    diags_.add_error("E218",
+                                     "gradient stop index " + std::to_string(gprop.index) +
+                                         " out of range on node '" + node.id + "'",
+                                     track.span);
+                }
+            } else if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::FromX &&
+                       f != ir::GradientTrackField::FromY && f != ir::GradientTrackField::ToX &&
+                       f != ir::GradientTrackField::ToY) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for linear gradient on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (const auto* rg = std::get_if<EvaluatedRadialGradient>(&paint->value)) {
+            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+                if (gprop.index >= rg->stops.size()) {
+                    diags_.add_error("E218",
+                                     "gradient stop index " + std::to_string(gprop.index) +
+                                         " out of range on node '" + node.id + "'",
+                                     track.span);
+                }
+            } else if (f != ir::GradientTrackField::CenterX && f != ir::GradientTrackField::CenterY &&
+                       f != ir::GradientTrackField::R && f != ir::GradientTrackField::FocalX &&
+                       f != ir::GradientTrackField::FocalY && f != ir::GradientTrackField::Fr) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for radial gradient on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (const auto* cg = std::get_if<EvaluatedConicGradient>(&paint->value)) {
+            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+                if (gprop.index >= cg->stops.size()) {
+                    diags_.add_error("E218",
+                                     "gradient stop index " + std::to_string(gprop.index) +
+                                         " out of range on node '" + node.id + "'",
+                                     track.span);
+                }
+            } else if (f != ir::GradientTrackField::CenterX && f != ir::GradientTrackField::CenterY &&
+                       f != ir::GradientTrackField::Angle) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for conic gradient on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (const auto* fg = std::get_if<EvaluatedFreeformGradient>(&paint->value)) {
+            if (f != ir::GradientTrackField::PointColor && f != ir::GradientTrackField::PointX &&
+                f != ir::GradientTrackField::PointY && f != ir::GradientTrackField::PointWeight) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for freeform gradient on node '" + node.id +
+                                     "'",
+                                 track.span);
+            } else if (gprop.index >= fg->points.size()) {
+                diags_.add_error("E218",
+                                 "freeform point index " + std::to_string(gprop.index) +
+                                     " out of range on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (const auto* mg = std::get_if<EvaluatedMeshGradient>(&paint->value)) {
+            if (f != ir::GradientTrackField::PointColor && f != ir::GradientTrackField::PointX &&
+                f != ir::GradientTrackField::PointY) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for mesh gradient on node '" + node.id + "'",
+                                 track.span);
+            } else if (gprop.index >= mg->points.size()) {
+                diags_.add_error("E218",
+                                 "mesh point index " + std::to_string(gprop.index) +
+                                     " out of range on node '" + node.id + "'",
+                                 track.span);
+            }
+        }
+    }
+
+    std::optional<EvaluatedPaint> resolve_fill(const std::optional<ir::PaintIR>& node_fill,
                                                const ir::StyleIR* base_style,
+                                               const WorldBounds& local_bounds,
                                                const ScopeFrame& scope, std::string_view node_id,
                                                const expr::ExprContext& hctx) {
         if (const auto* tr = find_track(scope, node_id, "fill")) {
-            return eval_track_color(*tr, scope.sampled_time_sec, hctx);
+            if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) {
+                return EvaluatedPaint{*c};
+            }
+            return std::nullopt;
         }
-        if (node_fill && node_fill->is_solid()) {
-            return eval_color_prop(*node_fill->as_solid(), hctx);
+        if (node_fill) {
+            return eval_paint(*node_fill, local_bounds, scope, node_id, "fill");
         }
-        if (base_style && base_style->fill && base_style->fill->is_solid()) {
-            return eval_color_prop(*base_style->fill->as_solid(), hctx);
+        if (base_style && base_style->fill) {
+            return eval_paint(*base_style->fill, local_bounds, scope, node_id, "fill");
         }
         return std::nullopt;
     }
 
     std::optional<EvaluatedStroke> resolve_stroke(const std::optional<ir::StrokeIR>& node_stroke,
                                                   const ir::StyleIR* base_style,
+                                                  const WorldBounds& local_bounds,
                                                   const ScopeFrame& scope,
                                                   std::string_view node_id) {
         const ir::StrokeIR* style_stroke =
@@ -1064,11 +1530,19 @@ private:
         auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
 
         if (tr_color) {
-            if (auto c = eval_track_color(*tr_color, scope.sampled_time_sec, hctx)) out.color = *c;
-        } else if (node_stroke && node_stroke->color && node_stroke->color->is_solid()) {
-            if (auto c = eval_color_prop(*node_stroke->color->as_solid(), hctx)) out.color = *c;
-        } else if (style_stroke && style_stroke->color && style_stroke->color->is_solid()) {
-            if (auto c = eval_color_prop(*style_stroke->color->as_solid(), hctx)) out.color = *c;
+            if (auto c = eval_track_color(*tr_color, scope.sampled_time_sec, hctx)) {
+                out.color = EvaluatedPaint{*c};
+            }
+        } else if (node_stroke && node_stroke->color) {
+            if (auto p = eval_paint(*node_stroke->color, local_bounds, scope, node_id,
+                                    "stroke.color")) {
+                out.color = std::move(*p);
+            }
+        } else if (style_stroke && style_stroke->color) {
+            if (auto p = eval_paint(*style_stroke->color, local_bounds, scope, node_id,
+                                    "stroke.color")) {
+                out.color = std::move(*p);
+            }
         }
 
         if (tr_width) {
@@ -1258,9 +1732,11 @@ private:
                 } else if (r->ry) {
                     er.ry = eval_length_prop(*r->ry, vctx).value_or(0.0);
                 }
-                er.fill = resolve_fill(r->fill, base_style, scope, ir_node.id, hctx);
-                er.stroke = resolve_stroke(r->stroke, base_style, scope, ir_node.id);
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, er.width, er.height};
+                er.fill = resolve_fill(r->fill, base_style, pn.node.local_bounds, scope, ir_node.id,
+                                       hctx);
+                er.stroke = resolve_stroke(r->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(er);
             } else if (const auto* c = std::get_if<ir::CircleIR>(&ir_node.payload)) {
                 pn.node.type_name = "circle";
@@ -1270,9 +1746,11 @@ private:
                 } else {
                     ec.r = eval_length_prop(c->r, dctx).value_or(0.0);
                 }
-                ec.fill = resolve_fill(c->fill, base_style, scope, ir_node.id, hctx);
-                ec.stroke = resolve_stroke(c->stroke, base_style, scope, ir_node.id);
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, ec.r * 2.0, ec.r * 2.0};
+                ec.fill = resolve_fill(c->fill, base_style, pn.node.local_bounds, scope, ir_node.id,
+                                       hctx);
+                ec.stroke = resolve_stroke(c->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(ec);
             } else if (const auto* e = std::get_if<ir::EllipseIR>(&ir_node.payload)) {
                 pn.node.type_name = "ellipse";
@@ -1287,9 +1765,11 @@ private:
                 } else {
                     ee.ry = eval_length_prop(e->ry, vctx).value_or(0.0);
                 }
-                ee.fill = resolve_fill(e->fill, base_style, scope, ir_node.id, hctx);
-                ee.stroke = resolve_stroke(e->stroke, base_style, scope, ir_node.id);
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, ee.rx * 2.0, ee.ry * 2.0};
+                ee.fill = resolve_fill(e->fill, base_style, pn.node.local_bounds, scope, ir_node.id,
+                                       hctx);
+                ee.stroke = resolve_stroke(e->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(ee);
             } else if (const auto* l = std::get_if<ir::LineIR>(&ir_node.payload)) {
                 pn.node.type_name = "line";
@@ -1298,11 +1778,12 @@ private:
                 el.y1 = eval_length_prop(l->y1, vctx).value_or(0.0);
                 el.x2 = eval_length_prop(l->x2, hctx).value_or(0.0);
                 el.y2 = eval_length_prop(l->y2, vctx).value_or(0.0);
-                el.stroke = resolve_stroke(l->stroke, base_style, scope, ir_node.id);
                 const double min_x = std::min(el.x1, el.x2);
                 const double min_y = std::min(el.y1, el.y2);
                 pn.node.local_bounds =
                     WorldBounds{min_x, min_y, std::fabs(el.x2 - el.x1), std::fabs(el.y2 - el.y1)};
+                el.stroke = resolve_stroke(l->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(el);
             } else if (const auto* poly = std::get_if<ir::PolygonIR>(&ir_node.payload)) {
                 pn.node.type_name = "polygon";
@@ -1324,10 +1805,12 @@ private:
                         max_y = std::max(max_y, py);
                     }
                 }
-                ep.fill = resolve_fill(poly->fill, base_style, scope, ir_node.id, hctx);
-                ep.stroke = resolve_stroke(poly->stroke, base_style, scope, ir_node.id);
                 pn.node.local_bounds =
                     any ? WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y} : WorldBounds{};
+                ep.fill = resolve_fill(poly->fill, base_style, pn.node.local_bounds, scope,
+                                       ir_node.id, hctx);
+                ep.stroke = resolve_stroke(poly->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(ep);
             } else if (const auto* path = std::get_if<ir::PathIR>(&ir_node.payload)) {
                 pn.node.type_name = "path";
@@ -1347,9 +1830,11 @@ private:
                         });
                     }
                 }
-                ep.fill = resolve_fill(path->fill, base_style, scope, ir_node.id, hctx);
-                ep.stroke = resolve_stroke(path->stroke, base_style, scope, ir_node.id);
                 pn.node.local_bounds = compute_path_bounds(ep.commands);
+                ep.fill = resolve_fill(path->fill, base_style, pn.node.local_bounds, scope,
+                                       ir_node.id, hctx);
+                ep.stroke = resolve_stroke(path->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(ep);
             } else if (const auto* txt = std::get_if<ir::TextIR>(&ir_node.payload)) {
                 pn.node.type_name = "text";
@@ -1363,10 +1848,12 @@ private:
                 else if (base_style && base_style->font) {
                     et.font_path = resolve_font_path(scope, *base_style->font, ir_node.span);
                 }
-                et.fill = resolve_fill(txt->fill, base_style, scope, ir_node.id, hctx);
-                et.stroke = resolve_stroke(txt->stroke, base_style, scope, ir_node.id);
                 const TextBounds tb = measurer_->measure(et.font_path, et.size_px, et.content);
                 pn.node.local_bounds = WorldBounds{tb.x, tb.y, tb.w, tb.h};
+                et.fill = resolve_fill(txt->fill, base_style, pn.node.local_bounds, scope,
+                                       ir_node.id, hctx);
+                et.stroke = resolve_stroke(txt->stroke, base_style, pn.node.local_bounds, scope,
+                                           ir_node.id);
                 pn.node.payload = std::move(et);
             } else if (const auto* img = std::get_if<ir::ImageIR>(&ir_node.payload)) {
                 pn.node.type_name = "image";

@@ -46,14 +46,17 @@ tvg::StrokeJoin to_tvg_join(std::string_view join) noexcept {
     return tvg::StrokeJoin::Miter;
 }
 
-void apply_shape_paint(tvg::Shape* shape, const std::optional<eval::EvaluatedColor>& fill,
+void apply_shape_paint(tvg::Shape* shape, const std::optional<eval::EvaluatedPaint>& fill,
                        const std::optional<eval::EvaluatedStroke>& stroke) {
-    if (fill.has_value()) {
-        shape->fill(fill->r, fill->g, fill->b, fill->a);
+    if (fill.has_value() && fill->is_solid()) {
+        const auto* c = fill->as_solid();
+        shape->fill(c->r, c->g, c->b, c->a);
     }
     if (stroke.has_value() && stroke->width > 0.0) {
         shape->strokeWidth(static_cast<float>(stroke->width));
-        shape->strokeFill(stroke->color.r, stroke->color.g, stroke->color.b, stroke->color.a);
+        if (const auto* sc = stroke->color.as_solid()) {
+            shape->strokeFill(sc->r, sc->g, sc->b, sc->a);
+        }
         shape->strokeCap(to_tvg_cap(stroke->cap));
         shape->strokeJoin(to_tvg_join(stroke->join));
     }
@@ -153,15 +156,17 @@ tvg::Paint* build_node_paint(const RenderSession& session, const eval::Evaluated
         t->size(static_cast<float>(txt->size_px));
         t->text(txt->content.c_str());
         double effective_opacity = node.opacity;
-        if (txt->fill.has_value()) {
-            t->fill(txt->fill->r, txt->fill->g, txt->fill->b);
-            effective_opacity *= (static_cast<double>(txt->fill->a) / 255.0);
+        if (txt->fill.has_value() && txt->fill->is_solid()) {
+            const auto* c = txt->fill->as_solid();
+            t->fill(c->r, c->g, c->b);
+            effective_opacity *= (static_cast<double>(c->a) / 255.0);
         } else {
             t->fill(0, 0, 0);
         }
         if (txt->stroke.has_value() && txt->stroke->width > 0.0) {
-            t->outline(static_cast<float>(txt->stroke->width), txt->stroke->color.r,
-                       txt->stroke->color.g, txt->stroke->color.b);
+            if (const auto* sc = txt->stroke->color.as_solid()) {
+                t->outline(static_cast<float>(txt->stroke->width), sc->r, sc->g, sc->b);
+            }
         }
         t->transform(to_tvg_matrix(node.local_transform));
         t->opacity(opacity_to_u8(effective_opacity));
@@ -243,13 +248,13 @@ Result<ImageBuffer> render_scene(const RenderSession& session, const eval::Evalu
         return Result<ImageBuffer>::err("E501", "failed to allocate ThorVG root scene", {});
     }
 
-    if (scene.background.has_value()) {
+    if (scene.background.has_value() && scene.background->is_solid()) {
+        const auto* bg_col = scene.background->as_solid();
         auto* bg = tvg::Shape::gen();
         if (bg) {
             bg->appendRect(0.0f, 0.0f, static_cast<float>(scene.artboard_w),
                            static_cast<float>(scene.artboard_h), 0.0f, 0.0f);
-            bg->fill(scene.background->r, scene.background->g, scene.background->b,
-                     scene.background->a);
+            bg->fill(bg_col->r, bg_col->g, bg_col->b, bg_col->a);
             if (root_scene->add(bg) != tvg::Result::Success) {
                 tvg::Paint::rel(bg);
             }

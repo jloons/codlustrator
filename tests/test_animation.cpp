@@ -256,7 +256,9 @@ TEST_CASE("Articulated rig kinematics and color interpolation on examples/rig") 
     REQUIRE(c1 != nullptr);
     REQUIRE(c0->fill.has_value());
     REQUIRE(c1->fill.has_value());
-    CHECK(c1->fill->r > c0->fill->r);
+    REQUIRE(c0->fill->is_solid());
+    REQUIRE(c1->fill->is_solid());
+    CHECK(c1->fill->as_solid()->r > c0->fill->as_solid()->r);
 }
 
 TEST_CASE("CLI animation flags: inspect --time, render --time, GIF, frames-dir, and conflict checks") {
@@ -472,7 +474,7 @@ timeline:
                 }
             } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
                 auto extract_paint = [&](const eval::EvaluatedNode& nd)
-                    -> std::pair<std::optional<eval::EvaluatedColor>,
+                    -> std::pair<std::optional<eval::EvaluatedPaint>,
                                  std::optional<eval::EvaluatedStroke>> {
                     if (const auto* p = std::get_if<eval::EvaluatedRect>(&nd.payload)) return {p->fill, p->stroke};
                     if (const auto* p = std::get_if<eval::EvaluatedCircle>(&nd.payload)) return {p->fill, p->stroke};
@@ -492,4 +494,118 @@ timeline:
             CHECK_MESSAGE(changed, "animatable property had no effect: " << ntype << "." << prop);
         }
     }
+}
+
+TEST_CASE("Timeline animates gradient stops, angle, and freeform/mesh points, and rejects out-of-range E218") {
+    TempProject tmp("grad_anim");
+    tmp.write_file("project.toon", "name: ga\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: card
+    type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: linear
+      angle: 0deg
+      stops[2]{offset,color}:
+        0%,#000000
+        100%,#0000ff
+  - id: aurora
+    type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: freeform
+      points[2]{x,y,color}:
+        10%,10%,#ff0000
+        90%,90%,#0000ff
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: card.fill.angle
+      keyframes[2]{time,value,ease}:
+        0.0s,0deg,linear
+        1.0s,90deg,linear
+    - target: card.fill.stops[0].color
+      keyframes[2]{time,value,ease}:
+        0.0s,#000000,linear
+        1.0s,#ff0000,linear
+    - target: aurora.fill.points[0].x
+      keyframes[2]{time,value,ease}:
+        0.0s,10%,linear
+        1.0s,90%,linear
+    - target: aurora.fill.points[1].color
+      keyframes[2]{time,value,ease}:
+        0.0s,#0000ff,linear
+        1.0s,#00ff00,linear
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0, o1;
+    o0.time_sec = 0.0;
+    o1.time_sec = 1.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    INFO(r0.diagnostics().format_all() << r1.diagnostics().format_all());
+    REQUIRE(r0.ok());
+    REQUIRE(r1.ok());
+
+    const auto* lg0 = std::get_if<eval::EvaluatedLinearGradient>(
+        &std::get<eval::EvaluatedRect>(r0.value().find_by_id("card")->payload).fill->value);
+    const auto* lg1 = std::get_if<eval::EvaluatedLinearGradient>(
+        &std::get<eval::EvaluatedRect>(r1.value().find_by_id("card")->payload).fill->value);
+    REQUIRE(lg0 != nullptr);
+    REQUIRE(lg1 != nullptr);
+    CHECK(lg0->stops[0].color.r == 0);
+    CHECK(lg1->stops[0].color.r == 255);
+    CHECK(lg0->x2 == doctest::Approx(100.0));
+    CHECK(lg1->y2 == doctest::Approx(100.0));
+
+    const auto* fg0 = std::get_if<eval::EvaluatedFreeformGradient>(
+        &std::get<eval::EvaluatedRect>(r0.value().find_by_id("aurora")->payload).fill->value);
+    const auto* fg1 = std::get_if<eval::EvaluatedFreeformGradient>(
+        &std::get<eval::EvaluatedRect>(r1.value().find_by_id("aurora")->payload).fill->value);
+    REQUIRE(fg0 != nullptr);
+    REQUIRE(fg1 != nullptr);
+    CHECK(fg0->points[0].x == doctest::Approx(10.0));
+    CHECK(fg1->points[0].x == doctest::Approx(90.0));
+    CHECK(fg1->points[1].color.g == 255);
+
+    // Out-of-range stop index must emit E218
+    TempProject bad("grad_anim_bad");
+    bad.write_file("project.toon", "name: gab\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: card
+    type: rect
+    width: 50px
+    height: 50px
+    fill:
+      type: linear
+      stops[2]{offset,color}:
+        0%,#000000
+        100%,#ffffff
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: card.fill.stops[5].color
+      keyframes[2]{time,value,ease}:
+        0.0s,#000000,linear
+        1.0s,#ffffff,linear
+)");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_eval = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_eval.ok());
+    CHECK(bad_eval.diagnostics().format_all().find("E218") != std::string::npos);
 }
