@@ -352,6 +352,36 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"quality", "Int", false, false},
 }};
 
+constexpr std::array<FieldSpec, 8> kPatternOverrideFields = {{
+    {"x", "Length", false, false},
+    {"y", "Length", false, false},
+    {"rotate", "Angle", false, false},
+    {"scale", "Number", false, false},
+    {"opacity", "Number", false, false},
+    {"visible", "Bool", false, false},
+    {"fill", "Paint", false, false},
+    {"with", "Object", false, false},
+}};
+
+constexpr std::array<FieldSpec, 3> kPolyMeshVertexRowFields = {{
+    {"id", "String", true, false},
+    {"x", "Length", true, false},
+    {"y", "Length", true, false},
+}};
+
+constexpr std::array<FieldSpec, 10> kPolyMeshFaceRowFields = {{
+    {"vertices", "String", true, false},
+    {"fill", "Paint", false, false},
+    {"stroke", "Stroke", false, false},
+    {"stroke.color", "Paint", false, false},
+    {"stroke.width", "Length", false, false},
+    {"stroke.cap", "String", false, false},
+    {"stroke.join", "String", false, false},
+    {"opacity", "Number", false, false},
+    {"style", "StyleRef", false, false},
+    {"id", "String", false, false},
+}};
+
 // Per-node schemas (20 common fields + payload-specific fields).
 #define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
     {"id", "String", false, false},                                                                \
@@ -476,6 +506,32 @@ constexpr std::array<FieldSpec, 22> kSlotNodeFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
+constexpr std::array<FieldSpec, 36> kPatternNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"mode", "PatternMode", true, false},
+    {"count", "Int", false, false},
+    {"step", "Vec2", false, false},
+    {"radius", "Length", false, true},
+    {"start_angle", "Angle", false, true},
+    {"sweep", "Angle", false, true},
+    {"rows", "Int", false, false},
+    {"cols", "Int", false, false},
+    {"path", "String", false, false},
+    {"start_offset", "Length", false, true},
+    {"end_offset", "Length", false, true},
+    {"align_rotation", "Bool", false, false},
+    {"items", "Table", false, false},
+    {"skip", "IntList", false, false},
+    {"overrides", "Object", false, false},
+    {"node", "Node", true, false},
+}};
+
+constexpr std::array<FieldSpec, 22> kPolyMeshNodeFields = {{
+    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    {"vertices", "Table", true, false},
+    {"faces", "Table", true, false},
+}};
+
 #undef CODLUSTRATOR_COMMON_NODE_FIELDS
 
 constexpr ObjectSchema kManifestSchema{"project.toon", kManifestFields};
@@ -518,6 +574,9 @@ constexpr ObjectSchema kInnerShadowEffectSchema{"inner_shadow effect", kInnerSha
 constexpr ObjectSchema kOuterGlowEffectSchema{"outer_glow effect", kOuterGlowEffectFields};
 constexpr ObjectSchema kInnerGlowEffectSchema{"inner_glow effect", kInnerGlowEffectFields};
 constexpr ObjectSchema kBlurEffectSchema{"blur effect", kBlurEffectFields};
+constexpr ObjectSchema kPatternOverrideSchema{"pattern override", kPatternOverrideFields};
+constexpr ObjectSchema kPolyMeshVertexRowSchema{"polymesh vertex row", kPolyMeshVertexRowFields};
+constexpr ObjectSchema kPolyMeshFaceRowSchema{"polymesh face row", kPolyMeshFaceRowFields};
 
 constexpr ObjectSchema kRectNodeSchema{"rect node", kRectNodeFields};
 constexpr ObjectSchema kCircleNodeSchema{"circle node", kCircleNodeFields};
@@ -530,6 +589,8 @@ constexpr ObjectSchema kImageNodeSchema{"image node", kImageNodeFields};
 constexpr ObjectSchema kGroupNodeSchema{"group node", kGroupNodeFields};
 constexpr ObjectSchema kUseNodeSchema{"use node", kUseNodeFields};
 constexpr ObjectSchema kSlotNodeSchema{"slot node", kSlotNodeFields};
+constexpr ObjectSchema kPatternNodeSchema{"pattern node", kPatternNodeFields};
+constexpr ObjectSchema kPolyMeshNodeSchema{"polymesh node", kPolyMeshNodeFields};
 
 size_t levenshtein_distance(std::string_view a, std::string_view b) {
     const size_t n = a.size();
@@ -632,6 +693,9 @@ const ObjectSchema& inner_shadow_effect_schema() noexcept { return kInnerShadowE
 const ObjectSchema& outer_glow_effect_schema() noexcept { return kOuterGlowEffectSchema; }
 const ObjectSchema& inner_glow_effect_schema() noexcept { return kInnerGlowEffectSchema; }
 const ObjectSchema& blur_effect_schema() noexcept { return kBlurEffectSchema; }
+const ObjectSchema& pattern_override_schema() noexcept { return kPatternOverrideSchema; }
+const ObjectSchema& polymesh_vertex_row_schema() noexcept { return kPolyMeshVertexRowSchema; }
+const ObjectSchema& polymesh_face_row_schema() noexcept { return kPolyMeshFaceRowSchema; }
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept {
     if (node_type == "rect") return &kRectNodeSchema;
@@ -645,6 +709,8 @@ const ObjectSchema* node_schema(std::string_view node_type) noexcept {
     if (node_type == "group") return &kGroupNodeSchema;
     if (node_type == "use") return &kUseNodeSchema;
     if (node_type == "slot") return &kSlotNodeSchema;
+    if (node_type == "pattern") return &kPatternNodeSchema;
+    if (node_type == "polymesh") return &kPolyMeshNodeSchema;
     return nullptr;
 }
 
@@ -748,22 +814,42 @@ std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view pr
     return std::nullopt;
 }
 
+std::optional<ParsedPolyMeshTrackProp> parse_polymesh_track_prop(std::string_view prop) {
+    if (!prop.starts_with("vertices.")) return std::nullopt;
+    std::string_view rest = prop.substr(9);
+    const size_t dot = rest.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) return std::nullopt;
+    const std::string_view vid = rest.substr(0, dot);
+    const std::string_view axis = rest.substr(dot + 1);
+    if (axis != "x" && axis != "y") return std::nullopt;
+    return ParsedPolyMeshTrackProp{std::string(vid), axis == "y"};
+}
+
 bool is_known_animatable_property(std::string_view prop) noexcept {
     if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" || prop == "scale_x" ||
         prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
         prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" || prop == "stroke.color" ||
         prop == "stroke.width" || prop == "stroke.dash_offset" || prop == "start_offset" ||
-        prop == "line_height" || prop == "letter_spacing") {
+        prop == "end_offset" || prop == "line_height" || prop == "letter_spacing" ||
+        prop == "radius" || prop == "start_angle" || prop == "sweep" || prop == "step_x" ||
+        prop == "step_y") {
         return true;
     }
     return parse_gradient_track_prop(prop).has_value() ||
-           parse_effect_track_prop(prop).has_value();
+           parse_effect_track_prop(prop).has_value() ||
+           parse_polymesh_track_prop(prop).has_value();
 }
 
 bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept {
     const ObjectSchema* schema = node_schema(node_type);
     if (!schema) return false;
     if (parse_effect_track_prop(prop).has_value()) {
+        return true;
+    }
+    if (parse_polymesh_track_prop(prop).has_value()) {
+        return node_type == "polymesh";
+    }
+    if (node_type == "pattern" && (prop == "step_x" || prop == "step_y")) {
         return true;
     }
     if (auto gprop = parse_gradient_track_prop(prop)) {

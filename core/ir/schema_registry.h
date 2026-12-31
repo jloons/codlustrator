@@ -63,6 +63,9 @@ const ObjectSchema& inner_shadow_effect_schema() noexcept;
 const ObjectSchema& outer_glow_effect_schema() noexcept;
 const ObjectSchema& inner_glow_effect_schema() noexcept;
 const ObjectSchema& blur_effect_schema() noexcept;
+const ObjectSchema& pattern_override_schema() noexcept;
+const ObjectSchema& polymesh_vertex_row_schema() noexcept;
+const ObjectSchema& polymesh_face_row_schema() noexcept;
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept;
 
@@ -117,8 +120,14 @@ struct ParsedEffectTrackProp {
     EffectTrackField field = EffectTrackField::Blur;
 };
 
+struct ParsedPolyMeshTrackProp {
+    std::string vertex_id;
+    bool is_y = false;
+};
+
 std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_view prop) noexcept;
 std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view prop) noexcept;
+std::optional<ParsedPolyMeshTrackProp> parse_polymesh_track_prop(std::string_view prop);
 
 // Animatable property registry (single source of truth for loader and evaluator).
 bool is_known_animatable_property(std::string_view prop) noexcept;

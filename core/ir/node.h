@@ -161,9 +161,79 @@ struct SlotIR {
     std::vector<NodeIR> fallback;
 };
 
+enum class PatternMode {
+    Linear,
+    Polar,
+    Grid,
+    Path,
+    Items,
+};
+
+struct PatternOverrideIR {
+    size_t index = 0;
+    std::optional<LengthProp> x;
+    std::optional<LengthProp> y;
+    std::optional<AngleProp> rotate;
+    std::optional<NumberProp> scale;
+    std::optional<NumberProp> opacity;
+    std::optional<BoolProp> visible;
+    std::optional<PaintIR> fill;
+    std::vector<ParamBindingIR> with;
+    SourceSpan span;
+};
+
+struct PatternItemRowIR {
+    std::vector<ParamBindingIR> columns;
+    SourceSpan span;
+};
+
+struct PatternIR {
+    PatternMode mode = PatternMode::Linear;
+    std::optional<NumberProp> count;
+    std::optional<LengthProp> step_x;
+    std::optional<LengthProp> step_y;
+    std::optional<LengthProp> radius;
+    std::optional<AngleProp> start_angle;
+    std::optional<AngleProp> sweep;
+    std::optional<NumberProp> rows;
+    std::optional<NumberProp> cols;
+    std::optional<StringProp> path;
+    std::optional<LengthProp> start_offset;
+    std::optional<LengthProp> end_offset;
+    bool align_rotation = false;
+    std::vector<PatternItemRowIR> items;
+    std::vector<size_t> skip;
+    std::vector<PatternOverrideIR> overrides;
+    std::shared_ptr<NodeIR> template_node;
+    SourceSpan span;
+};
+
+struct PolyMeshVertexIR {
+    std::string id;
+    LengthProp x;
+    LengthProp y;
+    SourceSpan span;
+};
+
+struct PolyMeshFaceIR {
+    std::string id;
+    std::vector<std::string> vertex_ids;
+    std::optional<PaintIR> fill;
+    std::optional<StrokeIR> stroke;
+    std::optional<NumberProp> opacity;
+    std::optional<std::string> style_ref;
+    SourceSpan span;
+};
+
+struct PolyMeshIR {
+    std::vector<PolyMeshVertexIR> vertices;
+    std::vector<PolyMeshFaceIR> faces;
+    SourceSpan span;
+};
+
 struct NodeIR {
     using Payload = std::variant<RectIR, CircleIR, EllipseIR, LineIR, PolygonIR, PathIR, TextIR,
-                                 ImageIR, GroupIR, UseIR, SlotIR>;
+                                 ImageIR, GroupIR, UseIR, SlotIR, PatternIR, PolyMeshIR>;
 
     std::string id;
     SourceSpan span;

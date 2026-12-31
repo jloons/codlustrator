@@ -367,6 +367,31 @@ struct EvaluatedScene {
     std::vector<EvaluatedNode> nodes;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {
+        if (const size_t dot = target_id.find('.'); dot != std::string_view::npos) {
+            const std::string_view head = target_id.substr(0, dot);
+            const std::string_view tail = target_id.substr(dot + 1);
+            const EvaluatedNode* cur = find_by_id(head);
+            if (!cur) return nullptr;
+            while (!tail.empty()) {
+                const auto* g = std::get_if<EvaluatedGroup>(&cur->payload);
+                if (!g) return nullptr;
+                const size_t nd = tail.find('.');
+                const std::string_view seg =
+                    (nd == std::string_view::npos) ? tail : tail.substr(0, nd);
+                const EvaluatedNode* next = nullptr;
+                for (const auto& ch : g->children) {
+                    if (ch.id == seg) {
+                        next = &ch;
+                        break;
+                    }
+                }
+                if (!next) return nullptr;
+                cur = next;
+                if (nd == std::string_view::npos) return cur;
+                return cur->find_by_id(tail.substr(nd + 1));
+            }
+            return cur;
+        }
         for (const auto& n : nodes) {
             if (const auto* found = n.find_by_id(target_id)) {
                 return found;
