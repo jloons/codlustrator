@@ -2,9 +2,9 @@
 
 This directory is a **temporary, numbered specification roadmap** for upcoming work in **codelustrator**.
 
-## Completed Milestone 1 (Graduated & Retired)
+## Completed Stages (00–08 — All Graduated & Retired)
 
-Stages `00`–`06` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++20 TOON Parser & IR, Expression/Font/Import/Anchor Evaluator, Isolated ThorVG Renderer & Inspector, and CLI MVP) have been implemented, verified under ASan + UBSan + LSan, graduated into permanent documentation, and retired from `specs/`:
+All planned stages `00`–`08` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++20 TOON Parser & IR, Expression/Font/Import/Anchor Evaluator, Isolated ThorVG Renderer & Inspector, CLI MVP, Remote Git Packages & Lockfiles, and Animation Foundation) have been implemented, verified under ASan + UBSan + LSan and Release (`-O3`), graduated into permanent documentation, and retired from `specs/`:
 - [docs/architecture.md](../docs/architecture.md) (Stage 00)
 - [docs/build.md](../docs/build.md) & [thirdparty/README.md](../thirdparty/README.md) (Stage 01)
 - [docs/language.md](../docs/language.md) (Stage 02)
@@ -12,13 +12,12 @@ Stages `00`–`06` (Build & Third-Party, Language Schema & Flyer MVP, Custom C++
 - [libs/docs/expr.md](../libs/docs/expr.md), [libs/docs/fonts.md](../libs/docs/fonts.md) & [core/docs/evaluator.md](../core/docs/evaluator.md) (Stage 04)
 - [core/docs/renderer.md](../core/docs/renderer.md) (Stage 05)
 - [cli/docs/cli.md](../cli/docs/cli.md) (Stage 06)
+- [libs/docs/pkg.md](../libs/docs/pkg.md) (Stage 07)
+- [core/docs/animation.md](../core/docs/animation.md) (Stage 08)
 
 ## Upcoming Stages
 
-| Stage | Spec File | Scope | Target `docs/` Graduation | Status |
-| --- | --- | --- | --- | --- |
-| 07 | [07_remote_packages.md](07_remote_packages.md) | Go-style Git tag imports, local cache, and `codelustrator.lock` | `libs/docs/pkg.md` | `done` |
-| 08 | [08_animation_foundation.md](08_animation_foundation.md) | Timelines, keyframes, cubic Bezier easing, articulated rigs, GIF/sequence export | `core/docs/animation.md` | `pending` |
+None currently queued. New numbered spec files can be added here for future milestones (e.g., interactive live preview editor, SVG/Lottie export, or boolean path ops).
 
 ## Completion Checklist per Stage
 

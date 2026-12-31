@@ -7,17 +7,17 @@
 ```text
 +-----------------------------------------------------------------------+
 | cli/            Thin executable & testable app layer (cli/app.cpp)    |
-|                 Exposes: init, check, render, inspect                 |
+|                 Exposes: init, check, render, inspect, deps, guide    |
 +-----------------------------------+-----------------------------------+
                                     |
                                     v
 +-----------------------------------------------------------------------+
 | core/           Non-executable, UI-agnostic, non-locking engine       |
-|   core/ir/      Immutable ProjectIR (EvaluableProp, AnchorLinkIR)     |
+|   core/ir/      Immutable ProjectIR (TimelineIR, AnchorLinkIR)        |
 |   core/loader/  Multi-file .toon snapshot loader & schema validator   |
-|   core/eval/    Evaluator, use/slot expander, pin/attach solver       |
+|   core/eval/    Evaluator, easing/tracks, use/slot, pin/attach solver |
 |   core/inspect/ Renderer-independent TOON / JSON scene inspector      |
-|   core/render/  SOLE <thorvg.h> boundary (SwCanvas, TextMeasurer, PNG)|
+|   core/render/  SOLE ThorVG boundary (SwCanvas, PNG, GIF, sequences)  |
 +-----------------+-------------------------------------+---------------+
                   |                                     |
                   v                                     v
@@ -36,13 +36,13 @@
 1. **Strict `thirdparty/` isolation:** Only `core/render/` compiles with `thirdparty/thorvg/inc` and `-DTVG_STATIC`. `libs/`, `core/ir/`, `core/loader/`, `core/eval/`, `core/inspect/`, `cli/`, and `tests/` never include `<thorvg.h>`.
 2. **Non-locking, VS Code-compatible `core/`:** Every file read (`libs/toon`, `libs/fonts`, `core/render` font cache) loads into memory and closes the file handle immediately. PNG exports write to a sibling temp `.png` and atomically rename. External editors, Git, AI agents, and future visual editors can modify project files concurrently without locks.
 3. **Exception-free diagnostics (`-fno-exceptions`):** All first-party code returns `Result<T>` carrying `Diagnostics` with exact 1-based `file:line:col` spans and multi-error accumulation.
-4. **Unified evaluation pipeline (ready for Stage 08 animation):**
+4. **Unified evaluation & animation pipeline:**
    ```text
-   .toon files -> libs/toon (DocNode AST) -> core/loader (ProjectIR)
+   .toon files -> libs/toon (DocNode AST) -> core/loader (ProjectIR + TimelineIR)
                -> core/eval (EvalOptions{params, palette, dpi, time_sec} -> EvaluatedScene)
-               -> core/inspect (TOON/JSON) | core/render (ImageBuffer / PNG)
+               -> core/inspect (TOON/JSON) | core/render (ImageBuffer / PNG / GIF / PNG sequence)
    ```
-   `EvalOptions::time_sec` and `EvaluableProp<T>` are built into the IR and evaluator from Milestone 1 so Stage 08 timelines plug in without rewriting the scene graph or renderer.
+   Track evaluation runs prior to `pin`/`attach` solving, so animated transforms drive articulated rigs deterministically at any timestamp.
 
 ## Module Documentation Index
 
@@ -56,4 +56,5 @@
 - `core/ir` & `core/loader`: [core/docs/ir.md](../core/docs/ir.md)
 - `core/eval`: [core/docs/evaluator.md](../core/docs/evaluator.md)
 - `core/render` & `core/inspect`: [core/docs/renderer.md](../core/docs/renderer.md)
+- Animation & rigging: [core/docs/animation.md](../core/docs/animation.md)
 - `cli/`: [cli/docs/cli.md](../cli/docs/cli.md)

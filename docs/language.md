@@ -59,7 +59,13 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 10
 
 Every node provides 10 built-in anchors (`origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`) plus custom `anchors: { name: [x, y] }`.
 - **`pin` (position-only):** aligns `self` anchor to `<target>.<anchor>` `+ offset` without inheriting target's rotation or scale (ideal for layout).
-- **`attach` (rigid joint):** inherits target's full world position, rotation, and scale at `<target>.<anchor>` (ideal for components and Stage 08 articulated animation).
+- **`attach` (rigid joint):** inherits target's full world position, rotation, and scale at `<target>.<anchor>` (ideal for components and articulated animation rigs).
 - Circular anchor dependencies are rejected with `E404` reporting the full cycle.
 
-See [examples/flyer/](../examples/flyer/project.toon) for a complete end-to-end project exercising every feature above.
+---
+
+## 7. Timelines & Keyframe Animation
+
+A `kind: scene` file may include a `timeline:` block specifying `duration` (`s`/`ms`), `loop` (`true`/`false`), and `tracks` targeting `<node_id>.<property>` (`x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`) with `keyframes[N]{time,value,ease}:` tables (`linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, or `"cubic(x1, y1, x2, y2)"`). Invalid timeline definitions emit `E217`.
+
+See [core/docs/animation.md](../core/docs/animation.md), [examples/flyer/](../examples/flyer/project.toon), and [examples/rig/](../examples/rig/project.toon) for complete end-to-end projects.

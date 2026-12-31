@@ -33,19 +33,23 @@ Loads and evaluates the project (including real glyph text measurement) without 
 - `--strict`: Promote portability warnings (such as `W310` unbundled system fonts) to errors (`E312`)
 - `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
-### `codelustrator render [entry] [-o <output.png>] [--all]`
-Evaluates the entry scene(s) and writes PNG output(s) atomically (temp `.png` + rename) using ThorVG's CPU engine.
+### `codelustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>]`
+Evaluates the entry scene(s) and writes PNG, animated GIF, or PNG frame-sequence outputs atomically (temp file + rename) using ThorVG's CPU engine.
 - `[entry]`: Optional; short key from `entries:` in `project.toon`, `@art/...`, or canonical ID (default: `entries.default`).
-- `-o, --out <path>`: Optional explicit PNG output path. When omitted, writes to `<project>/<paths.renders>/<entry_stem>.png` (default directory: `renders/`).
-- `--all`: Render every entry declared under `entries:` in `project.toon` into `<project>/<paths.renders>/<entry_key>.png` (cannot be combined with `-o` or `[entry]`).
+- `-o, --out <path>`: Optional explicit `.png` or `.gif` output path. When omitted, writes to `<project>/<paths.renders>/<entry_stem>.png` (or `.gif` when `--fps` is set without `--frames-dir`).
+- `--all`: Render every entry declared under `entries:` in `project.toon` into `<project>/<paths.renders>/<entry_key>.png` (cannot be combined with `-o`, `[entry]`, `--fps`, or `--frames-dir`).
+- `--time <t>`: Evaluate and render a single animation frame at timestamp `t` (e.g., `0.5s`, `500ms`; cannot be combined with `--fps` or `--frames-dir`).
+- `--fps <N>`: Frame rate for GIF or PNG frame-sequence export (default: `30` when exporting `.gif` or `--frames-dir`).
+- `--frames-dir <dir>`: Export animation as numbered PNG frames (`frame_0001.png`, ...).
 - `--scale <factor>`: Output resolution multiplier (default: `1.0`)
-- Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`
+- Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
 ### `codelustrator inspect [entry]`
 Evaluates the scene and writes artboard metadata, world bounding boxes, and optional named anchor coordinates cleanly to `stdout` (warnings/errors go to `stderr`).
 - `--format <toon|json>`: Output format (default: `toon`, compact and parseable by `libs/toon/`)
 - `--anchors`: Include the `anchors` table/array with resolved world positions
-- Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`
+- `--time <t>`: Evaluate scene at animation timestamp `t` (e.g., `0.5s`, `500ms`)
+- Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
 ### `codelustrator deps sync` / `codelustrator deps update [alias]`
 Manages remote `git:` dependencies declared in `project.toon` and pinned in `codelustrator.lock`.
@@ -78,4 +82,9 @@ Prints the canonical, token-optimized `.toon` language, CLI, and AI-agent workfl
 
 # Print the embedded AI/developer guide
 ./build/debug/bin/codelustrator guide
+
+# Inspect an animated articulated rig at t=0.5s and export as GIF or PNG sequence
+./build/debug/bin/codelustrator inspect --project examples/rig --time 0.5s --anchors
+./build/debug/bin/codelustrator render --project examples/rig --fps 15 -o waving-arm.gif
+./build/debug/bin/codelustrator render --project examples/rig --fps 10 --frames-dir frames/
 ```

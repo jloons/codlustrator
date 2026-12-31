@@ -5,7 +5,7 @@ description: Author, validate, inspect, and render declarative multi-file vector
 
 # codelustrator — Vector Graphics as Code Guide
 
-Use **codelustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and render them to PNG via ThorVG.
+Use **codelustrator** to build modular, parameterized, Git-friendly 2D vector illustrations and animations, and render them to PNG, animated GIF, or PNG frame sequences via ThorVG.
 
 ## Recommended AI & Developer Workflow
 
@@ -32,8 +32,8 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | --- | --- |
 | `codelustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
 | `codelustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
-| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--param`, `--palette`, `--dpi`, `--offline`) |
-| `codelustrator render [entry]` | Render entry to `renders/<entry>.png` (`-o <file.png>`, `--all`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codelustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codelustrator render [entry]` | Render PNG, GIF, or PNG sequence (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
 | `codelustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codelustrator.lock` |
 | `codelustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codelustrator.lock` |
 | `codelustrator guide` | Print this guide to `stdout` |
@@ -102,3 +102,23 @@ Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `tex
 - **`pin`** (position-only layout): aligns `self` anchor to `<target>.<anchor>` + optional `offset: [dx, dy]` without inheriting target rotation/scale.
 - **`attach`** (rigid joint): inherits target's full translation, rotation, and scale at `<target>.<anchor>`.
 - Circular anchor dependencies are rejected (`E404`).
+
+## Timelines & Keyframe Animation
+
+Add a `timeline:` block to any `kind: scene` file to animate properties over time (automatically driving `attach` rigs):
+
+```toon
+timeline:
+  duration: 2.0s
+  loop: true
+  tracks:
+    - target: upper_arm.rotate
+      keyframes[3]{time,value,ease}:
+        0.0s,-20deg,"cubic(0.42, 0, 0.58, 1)"
+        1.0s,-65deg,"cubic(0.42, 0, 0.58, 1)"
+        2.0s,-20deg,linear
+```
+
+- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`.
+- **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
+- **Render & inspect:** `codelustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
