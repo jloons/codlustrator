@@ -9,7 +9,7 @@ Each file describes a concrete implementation stage before and during developmen
 | Stage | Spec File | Scope | Target `docs/` Graduation | Status |
 | --- | --- | --- | --- | --- |
 | 00 | [00_vision_and_architecture.md](00_vision_and_architecture.md) | Vision, module boundaries, non-locking core, unified eval model | `docs/architecture.md` | `pending` |
-| 01 | [01_build_and_thirdparty.md](01_build_and_thirdparty.md) | SCons + Clang C++20 build, ASan/UBSan split, vendored ThorVG & doctest | `docs/build.md`, `thirdparty/README.md` | `pending` |
+| 01 | [01_build_and_thirdparty.md](01_build_and_thirdparty.md) | SCons + Clang C++20 build, ASan/UBSan split, vendored ThorVG & doctest | `docs/build.md`, `thirdparty/README.md` | `done` |
 | 02 | [02_toon_schema_and_flyer.md](02_toon_schema_and_flyer.md) | User project schema, units, anchors, theming, and concrete Flyer spec | `docs/language.md` | `pending` |
 | 03 | [03_toon_parser_and_ir.md](03_toon_parser_and_ir.md) | Custom C++20 TOON parser (`libs/toon/`) and `core/` IR + diagnostics | `libs/docs/toon.md`, `core/docs/ir.md` | `pending` |
 | 04 | [04_resolver_and_expressions.md](04_resolver_and_expressions.md) | Expression engine (`libs/expr/`), fonts (`libs/fonts/`), imports, anchors | `libs/docs/expr.md`, `libs/docs/fonts.md`, `core/docs/evaluator.md` | `pending` |

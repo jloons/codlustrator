@@ -73,13 +73,13 @@ Source snapshot: local clone `/root/sw/thorvg` (ThorVG v1.2.0, MIT license).
 - `LICENSE`
 - `inc/thorvg.h`
 - `src/common/`
-- `src/renderer/` (core + `sw_engine/` CPU renderer only)
+- `src/renderer/` (core + `cpu_engine/` CPU rasterizer, excluding `tvgSwRasterSimd.cpp` for portable Stage 01 builds)
+- `src/modules/raw/` (mandatory core picture loader module)
 - `src/modules/png/` (`static/load` and `static/save` — zero external `libpng` dependency)
-- `src/modules/jpg/` (built-in static loader)
+- `src/modules/jpg/static/` (built-in static loader)
 - `src/modules/svg/`
 - `src/modules/sfnt/` (`ttf` and `otf` loaders)
-- `src/modules/gif/` (saver for Stage 08 animation)
-- `src/modules/raw/` (if required by core picture loader)
+- `src/modules/gif/save/` (saver for Stage 08 animation)
 
 ### Prune (exclude from vendored tree)
 - `test/`, `cross/`, `.github/`, `src/bindings/` (C API / WASM / etc. not needed since we use C++ API directly)
@@ -93,6 +93,7 @@ Source snapshot: local clone `/root/sw/thorvg` (ThorVG v1.2.0, MIT license).
 #define THORVG_CPU_ENGINE_SUPPORT 1
 #define THORVG_THREAD_SUPPORT 1
 #define THORVG_PARTIAL_RENDER_SUPPORT 1
+#define THORVG_FILE_IO_SUPPORT 1
 #define THORVG_PNG_LOADER_SUPPORT 1
 #define THORVG_PNG_SAVER_SUPPORT 1
 #define THORVG_JPG_LOADER_SUPPORT 1
@@ -101,6 +102,7 @@ Source snapshot: local clone `/root/sw/thorvg` (ThorVG v1.2.0, MIT license).
 #define THORVG_TTF_LOADER_SUPPORT 1
 #define THORVG_OTF_LOADER_SUPPORT 1
 #define THORVG_GIF_SAVER_SUPPORT 1
+#define WIN32_LEAN_AND_MEAN 1
 ```
 Link system threads (`-pthread`) on Linux.
 
@@ -110,9 +112,9 @@ Ensure `clang`, `clang++`, and `scons` are installed on the development machine 
 
 ## Acceptance Criteria
 
-- [ ] `thirdparty/thorvg/` (pruned) and `thirdparty/doctest/` vendored with `LICENSE` files and documented in `thirdparty/README.md`.
-- [ ] `scons` builds `build/debug/bin/codelustrator` cleanly with zero warnings in first-party code.
-- [ ] `scons mode=release` builds `build/release/bin/codelustrator` cleanly.
-- [ ] `scons test` compiles and runs a smoke test that initializes ThorVG CPU engine, renders a simple shape to an RGBA buffer, verifies non-empty pixels, and exits cleanly under ASan + UBSan with zero leaks.
-- [ ] `git status` confirms zero build artifacts outside `build/`.
-- [ ] Documented in `docs/build.md` and `thirdparty/README.md`.
+- [x] `thirdparty/thorvg/` (pruned) and `thirdparty/doctest/` vendored with `LICENSE` files and documented in `thirdparty/README.md`.
+- [x] `scons` builds `build/debug/bin/codelustrator` cleanly with zero warnings in first-party code.
+- [x] `scons mode=release` builds `build/release/bin/codelustrator` cleanly.
+- [x] `scons test` compiles and runs a smoke test that initializes ThorVG CPU engine, renders a simple shape to an RGBA buffer, verifies non-empty pixels, and exits cleanly under ASan + UBSan with zero leaks.
+- [x] `git status` confirms zero build artifacts outside `build/`.
+- [x] Documented in `docs/build.md` and `thirdparty/README.md`.
