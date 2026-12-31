@@ -10,7 +10,7 @@ This document establishes the engineering standards for **codlustrator**. All co
 
 ---
 
-## 2. Git & Commit Discipline
+## 2. Git, Commits & Release Versioning Conventions
 
 - **Atomic commits:** Keep every commit focused on a single specification, feature slice, or bug fix that can be summarized in one short line.
 - **Commit message style:** Use concise Conventional Commits in English:
@@ -19,7 +19,27 @@ This document establishes the engineering standards for **codlustrator**. All co
   - `libs/toon: implement tabular array parser`
   - `core/eval: resolve named anchor pin constraints`
   - `cli: add inspect subcommand with TOON output`
+  - `release: bump version to 0.1.1` (dedicated commit when bumping `VERSION`)
 - **Clean working tree:** Never commit build artifacts, editor swap files, or temporary rendered images. All build outputs must live under `build/`.
+- **Versioning scheme (SemVer `MAJOR.MINOR.PATCH`):**
+  - The root `VERSION` file stores the exact version **without** a `v` prefix (e.g., `0.1.1`). It is the sole source of truth for the engine version.
+  - While pre-1.0 (`0.x.y`): increment `MINOR` (`0.2.0`) for new features or breaking `.toon`/CLI changes, and `PATCH` (`0.1.1`) for fixes, packaging, or polish releases.
+  - Optional pre-release versions use a hyphenated suffix (e.g., `0.2.0-rc.1`); `release.yml` automatically skips updating the `:latest` container tag when a tag contains `-`.
+- **Git tag convention & message:**
+  - Always create **annotated tags** prefixed with `v` matching `VERSION` verbatim, using the message format `codlustrator vX.Y.Z`:
+    ```bash
+    git tag -a vX.Y.Z -m "codlustrator vX.Y.Z"
+    ```
+  - Never create lightweight tags (missing `-a`) or tags without the `v` prefix. `.github/workflows/release.yml` triggers on `v*` and fails immediately if `v$(cat VERSION)` does not match the tag.
+- **OCI image tags:** Published automatically by `release.yml` without the `v` prefix (`ghcr.io/jloons/codlustrator:X.Y.Z`, `:X.Y`, and `:latest` for non-prerelease tags).
+- **Release workflow:**
+  1. Update `VERSION` to `X.Y.Z` and commit with `release: bump version to X.Y.Z`.
+  2. Push `main` (`git push origin main`) and confirm `CI` is green.
+  3. Create and push the matching annotated tag:
+     ```bash
+     git tag -a vX.Y.Z -m "codlustrator vX.Y.Z"
+     git push origin vX.Y.Z
+     ```
 
 ---
 
