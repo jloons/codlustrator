@@ -91,3 +91,108 @@ TEST_CASE("inspect_scene emits structured JSON output with optional anchors") {
     CHECK(json.find("\"anchor\": \"pin_top\"") != std::string::npos);
     CHECK(json.find("\"x\": 35") != std::string::npos);
 }
+
+TEST_CASE("inspect_scene emits hierarchical qualified IDs, --details, and W410/E410 bounds checks") {
+    eval::EvaluatedScene scene;
+    scene.artboard_w = 100.0;
+    scene.artboard_h = 100.0;
+    scene.dpi = 96.0;
+
+    // 1. Nested group with qualified child + anchor + rotation/scale + fill/stroke details
+    eval::EvaluatedNode child;
+    child.id = "box";
+    child.type_name = "rect";
+    child.local_transform = eval::Matrix3x3::multiply(
+        eval::Matrix3x3::rotate_deg(45.0), eval::Matrix3x3::scale(2.0, 1.5));
+    child.world_bounds = eval::WorldBounds{10.0, 10.0, 30.0, 20.0};
+    child.anchors.push_back(eval::EvaluatedAnchor{"pin", {15.0, 10.0}, {25.0, 20.0}});
+    eval::EvaluatedStroke st;
+    st.color = eval::EvaluatedColor{0x38, 0xe8, 0xff, 255};
+    st.width = 2.0;
+    child.payload = eval::EvaluatedRect{30.0, 20.0, 0.0, 0.0,
+                                        eval::EvaluatedColor{0xff, 0x4d, 0x8d, 255}, st};
+
+    eval::EvaluatedNode grp;
+    grp.id = "card_when";
+    grp.type_name = "group";
+    grp.world_bounds = eval::WorldBounds{10.0, 10.0, 30.0, 20.0};
+    eval::EvaluatedGroup eg;
+    eg.children.push_back(std::move(child));
+    grp.payload = std::move(eg);
+    scene.nodes.push_back(std::move(grp));
+
+    // 2. Overflowing unclipped node -> triggers W410 / E410
+    eval::EvaluatedNode overflow;
+    overflow.id = "out_of_bounds";
+    overflow.type_name = "rect";
+    overflow.world_bounds = eval::WorldBounds{80.0, 80.0, 50.0, 30.0};
+    overflow.payload = eval::EvaluatedRect{50.0, 30.0, 0.0, 0.0, std::nullopt, std::nullopt};
+    scene.nodes.push_back(std::move(overflow));
+
+    // 3. Clipped group whose child overflows -> must NOT trigger W410 for the child
+    eval::EvaluatedNode clipped_child;
+    clipped_child.id = "big_inner";
+    clipped_child.type_name = "rect";
+    clipped_child.world_bounds = eval::WorldBounds{0.0, 0.0, 250.0, 250.0};
+    clipped_child.payload = eval::EvaluatedRect{250.0, 250.0, 0.0, 0.0, std::nullopt, std::nullopt};
+
+    eval::EvaluatedNode clip_grp;
+    clip_grp.id = "viewport";
+    clip_grp.type_name = "group";
+    clip_grp.world_bounds = eval::WorldBounds{0.0, 0.0, 100.0, 100.0};
+    eval::EvaluatedGroup ceg;
+    ceg.clip_to_bounds = true;
+    ceg.clip_w = 100.0;
+    ceg.clip_h = 100.0;
+    ceg.children.push_back(std::move(clipped_child));
+    clip_grp.payload = std::move(ceg);
+    scene.nodes.push_back(std::move(clip_grp));
+
+    // TOON with --details & --anchors round-trip parseable
+    inspect::InspectOptions opts;
+    opts.format = inspect::InspectFormat::Toon;
+    opts.include_anchors = true;
+    opts.include_details = true;
+    const std::string toon_out = inspect::inspect_scene(scene, opts);
+    INFO(toon_out);
+    auto reparsed = toon::parse_string(toon_out, "<inspect-details>");
+    INFO(reparsed.diagnostics().format_all());
+    REQUIRE(reparsed.ok());
+
+    bool found_qualified = false;
+    for (const auto& n : reparsed.value().get("nodes")->as_array()) {
+        if (n.get("id")->as_string() == "card_when.box") {
+            found_qualified = true;
+            CHECK(n.get("rotate")->as_number() == doctest::Approx(45.0));
+            CHECK(n.get("scale_x")->as_number() == doctest::Approx(2.0));
+            CHECK(n.get("scale_y")->as_number() == doctest::Approx(1.5));
+            CHECK(n.get("fill")->as_string() == "#ff4d8d");
+            CHECK(n.get("stroke")->as_string() == "2px #38e8ff");
+        }
+    }
+    CHECK(found_qualified);
+    CHECK(reparsed.value().get("anchors")->as_array()[0].get("node")->as_string() ==
+          "card_when.box");
+
+    // JSON with --details
+    opts.format = inspect::InspectFormat::Json;
+    const std::string json_out = inspect::inspect_scene(scene, opts);
+    CHECK(json_out.find("\"id\": \"card_when.box\"") != std::string::npos);
+    CHECK(json_out.find("\"fill\": \"#ff4d8d\"") != std::string::npos);
+    CHECK(json_out.find("\"stroke\": \"2px #38e8ff\"") != std::string::npos);
+
+    // Bounds check: W410 on out_of_bounds, NOT on viewport.big_inner
+    Diagnostics warn_diags;
+    inspect::check_scene_bounds(scene, warn_diags, /*strict=*/false);
+    CHECK_FALSE(warn_diags.has_errors());
+    const std::string wmsg = warn_diags.format_all();
+    CHECK(wmsg.find("W410") != std::string::npos);
+    CHECK(wmsg.find("out_of_bounds") != std::string::npos);
+    CHECK(wmsg.find("big_inner") == std::string::npos);
+
+    // Strict bounds check -> E410 error
+    Diagnostics err_diags;
+    inspect::check_scene_bounds(scene, err_diags, /*strict=*/true);
+    CHECK(err_diags.has_errors());
+    CHECK(err_diags.format_all().find("E410") != std::string::npos);
+}

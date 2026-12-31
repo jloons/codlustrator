@@ -180,9 +180,9 @@ TEST_CASE("CLI check, inspect, and render work end-to-end on examples/flyer") {
     for (const auto& n : nodes->as_array()) {
         const std::string& id = n.get("id")->as_string();
         if (id == "hero_card") has_hero = true;
-        if (id == "featured_badge") has_badge = true;
+        if (id == "badge_slot.featured_badge") has_badge = true;
         if (id == "headline") has_headline = true;
-        if (id == "star_diamond") has_star = true; // imported from @flyerlib!
+        if (id.ends_with(".star_diamond")) has_star = true; // imported from @flyerlib!
     }
     CHECK(has_hero);
     CHECK(has_badge);
