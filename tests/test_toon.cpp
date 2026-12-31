@@ -164,3 +164,57 @@ TEST_CASE("TOON rejects tabs, duplicate keys, row/column mismatches, and bad esc
         CHECK(res.diagnostics().items()[0].code == "E100");
     }
 }
+
+TEST_CASE("TOON parser supports inline objects { k: v } and rejects malformed ones") {
+    SUBCASE("simple, empty, nested arrays, function calls, and nested objects") {
+        const std::string src = R"(stroke: { color: rgba(255, 0, 0, 0.5), width: 2px, cap: round }
+anchors: { neck: [50%, 10%], tail: [90%, 85%] }
+empty: {}
+nested: { outer: { inner: true, "quoted.key": 42 } }
+)";
+        auto res = parse_string(src, "inline_obj.toon");
+        INFO(res.diagnostics().format_all());
+        REQUIRE(res.ok());
+
+        const auto* stroke = res.value().get("stroke");
+        REQUIRE(stroke != nullptr);
+        REQUIRE(stroke->is_object());
+        REQUIRE(stroke->get("color") != nullptr);
+        CHECK(stroke->get("color")->as_string() == "rgba(255, 0, 0, 0.5)");
+        CHECK(stroke->get("width")->as_string() == "2px");
+        CHECK(stroke->get("cap")->as_string() == "round");
+
+        const auto* anchors = res.value().get("anchors");
+        REQUIRE(anchors != nullptr);
+        REQUIRE(anchors->is_object());
+        REQUIRE(anchors->get("neck") != nullptr);
+        REQUIRE(anchors->get("neck")->is_array());
+        CHECK(anchors->get("neck")->as_array().size() == 2);
+        CHECK(anchors->get("neck")->as_array()[0].as_string() == "50%");
+
+        const auto* empty = res.value().get("empty");
+        REQUIRE(empty != nullptr);
+        REQUIRE(empty->is_object());
+        CHECK(empty->as_object().empty());
+
+        const auto* nested = res.value().get("nested");
+        REQUIRE(nested != nullptr);
+        REQUIRE(nested->get("outer") != nullptr);
+        CHECK(nested->get("outer")->get("inner")->as_bool() == true);
+        CHECK(nested->get("outer")->get("quoted.key")->as_int() == 42);
+    }
+
+    SUBCASE("malformed inline objects report E104") {
+        auto r1 = parse_string("a: { x: 1, y: 2\n", "bad1.toon");
+        CHECK_FALSE(r1.ok());
+        CHECK(r1.diagnostics().items()[0].code == "E104");
+
+        auto r2 = parse_string("a: { x: 1 } trailing\n", "bad2.toon");
+        CHECK_FALSE(r2.ok());
+        CHECK(r2.diagnostics().items()[0].code == "E104");
+
+        auto r3 = parse_string("a: { missing_colon }\n", "bad3.toon");
+        CHECK_FALSE(r3.ok());
+        CHECK(r3.diagnostics().items()[0].code == "E104");
+    }
+}

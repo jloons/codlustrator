@@ -35,7 +35,7 @@ Result<DocNode> codlustrator::toon::parse_file(const std::filesystem::path& path
 - **Scalars:** `null`, `true`/`false`, strict `int64_t`, strict `double`, double-quoted strings (`\"`, `\\`, `\n`, `\r`, `\t`), and unquoted strings (lengths like `148mm`, `%`, hex colors `#0f1021`, `@refs`, `$params`, relative paths, Git URLs).
 - **Comments (`//`):** `//` starts a line comment when placed at the start of a line (after indentation) or preceded by a space outside double quotes. This guarantees zero conflict with `#RRGGBB` hex colors, `/` division, or `https://...` URLs.
 - **Indentation-nested objects:** Space-only indentation (`\t` rejected). Field order is preserved (`std::vector<DocField>`). Empty `key:` blocks (e.g., `deps:` containing only comments) parse as empty objects.
-- **Inline arrays:** `[a, b, c]` (including nested inline arrays and quoted strings).
+- **Inline arrays & inline objects:** `[a, b, c]` and `{ key: value, key2: [10%, 20%] }` (including nested arrays, nested inline objects, and function calls with commas such as `rgba(255, 0, 0, 0.5)`).
 - **Sequence lists (`-`):** Supports `- scalar`, bare `-` with nested blocks, and `- key: value` multi-field object items.
 - **Tabular arrays:**
   - `name[N]{col1,col2,...}:` followed by `N` indented comma-separated rows (supporting quoted cells containing commas). Normalized into an array of object `DocNode`s where each cell keeps its exact `SourceSpan`.
@@ -50,7 +50,7 @@ Result<DocNode> codlustrator::toon::parse_file(const std::filesystem::path& path
 | `E101` | Tab character used in indentation |
 | `E102` | Inconsistent indentation, malformed `key: value`, or unexpected list marker |
 | `E103` | Duplicate key in the same object (includes `note` pointing to original definition) |
-| `E104` | Unterminated `[` or malformed inline array |
+| `E104` | Unterminated `[`/`{` or malformed inline array / inline object |
 | `E105` | Malformed tabular header or row-count mismatch against `[N]` |
 | `E106` | Table row column-count mismatch against `{col1,col2,...}` |
 | `E107` | Invalid or incomplete escape sequence inside double-quoted string |

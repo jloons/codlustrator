@@ -337,6 +337,8 @@ private:
         bool in_quotes = false;
         bool escaped = false;
         int bracket_depth = 0;
+        int brace_depth = 0;
+        int paren_depth = 0;
         size_t start = 0;
 
         for (size_t i = 0; i < sv.size(); ++i) {
@@ -357,7 +359,15 @@ private:
                 ++bracket_depth;
             } else if (respect_brackets && c == ']' && bracket_depth > 0) {
                 --bracket_depth;
-            } else if (c == ',' && bracket_depth == 0) {
+            } else if (respect_brackets && c == '{') {
+                ++brace_depth;
+            } else if (respect_brackets && c == '}' && brace_depth > 0) {
+                --brace_depth;
+            } else if (respect_brackets && c == '(') {
+                ++paren_depth;
+            } else if (respect_brackets && c == ')' && paren_depth > 0) {
+                --paren_depth;
+            } else if (c == ',' && bracket_depth == 0 && brace_depth == 0 && paren_depth == 0) {
                 parts.push_back(
                     trim_slice(sv.substr(start, i - start), base_col + static_cast<uint32_t>(start)));
                 start = i + 1;
@@ -366,6 +376,98 @@ private:
         parts.push_back(
             trim_slice(sv.substr(start), base_col + static_cast<uint32_t>(start)));
         return parts;
+    }
+
+    DocNode parse_inline_object(std::string_view sv, uint32_t line_no, uint32_t col) {
+        DocNode node;
+        node.span = make_span(line_no, col, static_cast<uint32_t>(sv.size()));
+        node.value = DocNode::Object{};
+
+        bool in_quotes = false;
+        bool escaped = false;
+        int depth = 0;
+        size_t close_pos = std::string_view::npos;
+        for (size_t i = 0; i < sv.size(); ++i) {
+            const char c = sv[i];
+            if (in_quotes) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    in_quotes = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                in_quotes = true;
+            } else if (c == '{') {
+                ++depth;
+            } else if (c == '}') {
+                --depth;
+                if (depth == 0) {
+                    close_pos = i;
+                    break;
+                }
+            }
+        }
+
+        if (close_pos == std::string_view::npos) {
+            diags_.add_error("E104", "unterminated inline object '{'", make_span(line_no, col, 1));
+            return node;
+        }
+
+        size_t trailing = close_pos + 1;
+        while (trailing < sv.size() && sv[trailing] == ' ') {
+            ++trailing;
+        }
+        if (trailing < sv.size()) {
+            diags_.add_error("E104", "unexpected trailing characters after inline object",
+                             make_span(line_no, col + static_cast<uint32_t>(trailing),
+                                       static_cast<uint32_t>(sv.size() - trailing)));
+        }
+
+        const Slice inner = trim_slice(sv.substr(1, close_pos - 1), col + 1);
+        if (inner.text.empty()) {
+            return node;
+        }
+
+        auto& fields = std::get<DocNode::Object>(node.value);
+        auto parts = split_comma_slices(inner.text, inner.col, true);
+        fields.reserve(parts.size());
+        for (const auto& part : parts) {
+            if (part.text.empty()) {
+                diags_.add_error("E104", "empty entry in inline object",
+                                 make_span(line_no, part.col, 1));
+                continue;
+            }
+            const auto colon = find_key_colon(part.text);
+            if (!colon.has_value()) {
+                diags_.add_error("E104", "expected 'key: value' entry in inline object",
+                                 make_span(line_no, part.col,
+                                           static_cast<uint32_t>(part.text.size())));
+                continue;
+            }
+            const Slice lhs = trim_slice(part.text.substr(0, *colon), part.col);
+            const Slice rhs = trim_slice(part.text.substr(*colon + 1),
+                                         part.col + static_cast<uint32_t>(*colon + 1));
+            if (lhs.text.empty()) {
+                diags_.add_error("E104", "missing key before ':' in inline object",
+                                 make_span(line_no, part.col + static_cast<uint32_t>(*colon), 1));
+                continue;
+            }
+            std::string key;
+            if (lhs.text.front() == '"') {
+                key = parse_quoted_string(lhs.text, line_no, lhs.col);
+            } else {
+                key = std::string(lhs.text);
+            }
+            SourceSpan key_span =
+                make_span(line_no, lhs.col, static_cast<uint32_t>(lhs.text.size()));
+            DocNode val = parse_inline_value(rhs.text, line_no, rhs.col);
+            fields.push_back(DocField{std::move(key), key_span, std::move(val)});
+        }
+        return node;
     }
 
     DocNode parse_inline_array(std::string_view sv, uint32_t line_no, uint32_t col) {
@@ -447,6 +549,9 @@ private:
         }
         if (s.text.front() == '[') {
             return parse_inline_array(s.text, line_no, s.col);
+        }
+        if (s.text.front() == '{') {
+            return parse_inline_object(s.text, line_no, s.col);
         }
         if (s.text.front() == '"') {
             node.value = parse_quoted_string(s.text, line_no, s.col);
