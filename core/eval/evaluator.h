@@ -1,0 +1,28 @@
+#pragma once
+
+#include "common/result.h"
+#include "eval/evaluated_scene.h"
+#include "eval/text_measurer.h"
+#include "ir/project.h"
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace codelustrator::eval {
+
+struct EvalOptions {
+    std::string entry; // Empty uses manifest.entries["default"]
+    std::optional<double> dpi_override;
+    std::optional<std::string> palette_override;
+    std::vector<std::pair<std::string, std::string>> param_overrides;
+    double time_sec = 0.0;
+    bool strict = false;
+    const ITextMeasurer* text_measurer = nullptr;
+};
+
+Result<EvaluatedScene> evaluate_project(const ir::ProjectIR& root_project,
+                                        const EvalOptions& options = {});
+
+} // namespace codelustrator::eval

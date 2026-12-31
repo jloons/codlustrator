@@ -1,0 +1,1285 @@
+#include "eval/evaluator.h"
+
+#include "expr/evaluator.h"
+#include "fonts/font_resolver.h"
+#include "loader/project_loader.h"
+#include "pkg/import_resolver.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace codelustrator::eval {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr int kMaxRecursionDepth = 32;
+
+std::optional<Vec2> builtin_anchor(const WorldBounds& b, std::string_view name) noexcept {
+    if (name == "origin") return Vec2{0.0, 0.0};
+    if (name == "top-left") return Vec2{b.x, b.y};
+    if (name == "top-center") return Vec2{b.x + b.w * 0.5, b.y};
+    if (name == "top-right") return Vec2{b.x + b.w, b.y};
+    if (name == "center-left") return Vec2{b.x, b.y + b.h * 0.5};
+    if (name == "center") return Vec2{b.x + b.w * 0.5, b.y + b.h * 0.5};
+    if (name == "center-right") return Vec2{b.x + b.w, b.y + b.h * 0.5};
+    if (name == "bottom-left") return Vec2{b.x, b.y + b.h};
+    if (name == "bottom-center") return Vec2{b.x + b.w * 0.5, b.y + b.h};
+    if (name == "bottom-right") return Vec2{b.x + b.w, b.y + b.h};
+    return std::nullopt;
+}
+
+std::optional<Vec2> find_node_local_anchor(const EvaluatedNode& node,
+                                           std::string_view name) noexcept {
+    for (const auto& a : node.anchors) {
+        if (a.name == name) return a.local_pos;
+    }
+    return builtin_anchor(node.local_bounds, name);
+}
+
+// Parses compact SVG path `d` strings into normalized M/L/C/Z commands.
+std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
+    std::vector<EvaluatedPathCommand> out;
+    size_t i = 0;
+
+    auto skip_ws = [&]() {
+        while (i < d.size() && (d[i] == ' ' || d[i] == '\t' || d[i] == '\n' || d[i] == '\r' ||
+                                d[i] == ',')) {
+            ++i;
+        }
+    };
+
+    auto has_number = [&]() -> bool {
+        skip_ws();
+        if (i >= d.size()) return false;
+        const char c = d[i];
+        return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.';
+    };
+
+    auto read_number = [&]() -> double {
+        skip_ws();
+        size_t start = i;
+        if (i < d.size() && (d[i] == '+' || d[i] == '-')) ++i;
+        while (i < d.size() && d[i] >= '0' && d[i] <= '9') ++i;
+        if (i < d.size() && d[i] == '.') {
+            ++i;
+            while (i < d.size() && d[i] >= '0' && d[i] <= '9') ++i;
+        }
+        if (i < d.size() && (d[i] == 'e' || d[i] == 'E')) {
+            ++i;
+            if (i < d.size() && (d[i] == '+' || d[i] == '-')) ++i;
+            while (i < d.size() && d[i] >= '0' && d[i] <= '9') ++i;
+        }
+        std::string tmp(d.substr(start, i - start));
+        return std::strtod(tmp.c_str(), nullptr);
+    };
+
+    double cur_x = 0.0, cur_y = 0.0;
+    double start_x = 0.0, start_y = 0.0;
+    double last_cp_x = 0.0, last_cp_y = 0.0;
+    char last_cmd = 0;
+    char cmd = 0;
+
+    while (i < d.size()) {
+        skip_ws();
+        if (i >= d.size()) break;
+        if ((d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= 'a' && d[i] <= 'z')) {
+            cmd = d[i++];
+        } else if (cmd == 0) {
+            break;
+        }
+
+        if (cmd == 'Z' || cmd == 'z') {
+            out.push_back(EvaluatedPathCommand{'Z', 0, 0, 0, 0, start_x, start_y});
+            cur_x = start_x;
+            cur_y = start_y;
+            last_cmd = cmd;
+            cmd = 0;
+            continue;
+        }
+
+        bool rel = (cmd >= 'a' && cmd <= 'z');
+        char up = rel ? static_cast<char>(cmd - 'a' + 'A') : cmd;
+
+        if (up == 'M') {
+            double x = read_number();
+            double y = read_number();
+            if (rel) {
+                x += cur_x;
+                y += cur_y;
+            }
+            out.push_back(EvaluatedPathCommand{'M', 0, 0, 0, 0, x, y});
+            cur_x = start_x = x;
+            cur_y = start_y = y;
+            last_cmd = cmd;
+            cmd = rel ? 'l' : 'L';
+        } else if (up == 'L') {
+            double x = read_number();
+            double y = read_number();
+            if (rel) {
+                x += cur_x;
+                y += cur_y;
+            }
+            out.push_back(EvaluatedPathCommand{'L', 0, 0, 0, 0, x, y});
+            cur_x = x;
+            cur_y = y;
+            last_cmd = cmd;
+        } else if (up == 'H') {
+            double x = read_number();
+            if (rel) x += cur_x;
+            out.push_back(EvaluatedPathCommand{'L', 0, 0, 0, 0, x, cur_y});
+            cur_x = x;
+            last_cmd = cmd;
+        } else if (up == 'V') {
+            double y = read_number();
+            if (rel) y += cur_y;
+            out.push_back(EvaluatedPathCommand{'L', 0, 0, 0, 0, cur_x, y});
+            cur_y = y;
+            last_cmd = cmd;
+        } else if (up == 'C') {
+            double x1 = read_number(), y1 = read_number();
+            double x2 = read_number(), y2 = read_number();
+            double x = read_number(), y = read_number();
+            if (rel) {
+                x1 += cur_x;
+                y1 += cur_y;
+                x2 += cur_x;
+                y2 += cur_y;
+                x += cur_x;
+                y += cur_y;
+            }
+            out.push_back(EvaluatedPathCommand{'C', x1, y1, x2, y2, x, y});
+            last_cp_x = x2;
+            last_cp_y = y2;
+            cur_x = x;
+            cur_y = y;
+            last_cmd = cmd;
+        } else if (up == 'S') {
+            double x1 = cur_x, y1 = cur_y;
+            if (last_cmd == 'C' || last_cmd == 'c' || last_cmd == 'S' || last_cmd == 's') {
+                x1 = 2.0 * cur_x - last_cp_x;
+                y1 = 2.0 * cur_y - last_cp_y;
+            }
+            double x2 = read_number(), y2 = read_number();
+            double x = read_number(), y = read_number();
+            if (rel) {
+                x2 += cur_x;
+                y2 += cur_y;
+                x += cur_x;
+                y += cur_y;
+            }
+            out.push_back(EvaluatedPathCommand{'C', x1, y1, x2, y2, x, y});
+            last_cp_x = x2;
+            last_cp_y = y2;
+            cur_x = x;
+            cur_y = y;
+            last_cmd = cmd;
+        } else if (up == 'Q') {
+            double qx = read_number(), qy = read_number();
+            double x = read_number(), y = read_number();
+            if (rel) {
+                qx += cur_x;
+                qy += cur_y;
+                x += cur_x;
+                y += cur_y;
+            }
+            const double c1x = cur_x + (2.0 / 3.0) * (qx - cur_x);
+            const double c1y = cur_y + (2.0 / 3.0) * (qy - cur_y);
+            const double c2x = x + (2.0 / 3.0) * (qx - x);
+            const double c2y = y + (2.0 / 3.0) * (qy - y);
+            out.push_back(EvaluatedPathCommand{'C', c1x, c1y, c2x, c2y, x, y});
+            last_cp_x = qx;
+            last_cp_y = qy;
+            cur_x = x;
+            cur_y = y;
+            last_cmd = cmd;
+        } else {
+            // Skip unsupported commands cleanly.
+            while (has_number()) (void)read_number();
+            last_cmd = cmd;
+        }
+    }
+    return out;
+}
+
+WorldBounds compute_path_bounds(const std::vector<EvaluatedPathCommand>& cmds) noexcept {
+    bool any = false;
+    double min_x = 0.0, max_x = 0.0, min_y = 0.0, max_y = 0.0;
+    auto add_pt = [&](double x, double y) {
+        if (!any) {
+            min_x = max_x = x;
+            min_y = max_y = y;
+            any = true;
+        } else {
+            min_x = std::min(min_x, x);
+            max_x = std::max(max_x, x);
+            min_y = std::min(min_y, y);
+            max_y = std::max(max_y, y);
+        }
+    };
+    for (const auto& c : cmds) {
+        if (c.op == 'Z') continue;
+        add_pt(c.x, c.y);
+        if (c.op == 'C') {
+            add_pt(c.x1, c.y1);
+            add_pt(c.x2, c.y2);
+        }
+    }
+    return any ? WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y} : WorldBounds{};
+}
+
+void propagate_world_transforms(EvaluatedNode& node, const Matrix3x3& parent_world) {
+    node.world_transform = Matrix3x3::multiply(parent_world, node.local_transform);
+    node.world_bounds = node.world_transform.transform_bounds(node.local_bounds);
+    for (auto& a : node.anchors) {
+        a.world_pos = node.world_transform.transform_point(a.local_pos);
+    }
+    if (auto* g = std::get_if<EvaluatedGroup>(&node.payload)) {
+        for (auto& child : g->children) {
+            propagate_world_transforms(child, node.world_transform);
+        }
+    }
+}
+
+struct ScopeFrame {
+    const ir::ProjectIR* project = nullptr;
+    std::string graphic_id;
+    double ref_w = 0.0;
+    double ref_h = 0.0;
+    const ir::PaletteIR* active_palette = nullptr;
+    std::unordered_map<std::string, expr::ExprValue> params;
+    std::unordered_map<std::string, const ir::SlotBindingIR*> slots;
+};
+
+struct PendingNode {
+    EvaluatedNode node;
+    double local_x = 0.0;
+    double local_y = 0.0;
+    double local_rotate = 0.0;
+    double local_sx = 1.0;
+    double local_sy = 1.0;
+    std::optional<ir::AnchorLinkIR> anchor_link;
+};
+
+class SceneEvaluator {
+public:
+    SceneEvaluator(const ir::ProjectIR& root_project, const EvalOptions& options)
+        : root_project_(root_project),
+          options_(options),
+          measurer_(options.text_measurer ? options.text_measurer : &fallback_measurer_) {}
+
+    Result<EvaluatedScene> run() {
+        // 1. Register root project and load local dependencies lazily.
+        projects_[""] = &root_project_;
+        load_local_deps(root_project_);
+
+        const double dpi =
+            options_.dpi_override.has_value() ? *options_.dpi_override : root_project_.manifest.defaults.dpi;
+        dpi_ = dpi;
+
+        // 2. Resolve entry graphic.
+        std::string entry_ref = options_.entry;
+        if (entry_ref.empty()) {
+            for (const auto& e : root_project_.manifest.entries) {
+                if (e.key == "default") {
+                    entry_ref = e.value;
+                    break;
+                }
+            }
+        }
+        if (entry_ref.empty()) {
+            diags_.add_error("E400", "no entry scene specified and no 'entries.default' in manifest",
+                             root_project_.manifest.span);
+            return Result<EvaluatedScene>::err(std::move(diags_));
+        }
+
+        auto entry_graphic = resolve_graphic_ref(root_project_, "", entry_ref, root_project_.manifest.span);
+        if (!entry_graphic.has_value()) {
+            return Result<EvaluatedScene>::err(std::move(diags_));
+        }
+
+        // 3. Resolve active default palette.
+        std::string palette_ref_str = options_.palette_override.has_value()
+                                          ? *options_.palette_override
+                                          : root_project_.manifest.defaults.palette;
+        if (!palette_ref_str.empty()) {
+            default_palette_ =
+                resolve_palette_ref(root_project_, palette_ref_str, root_project_.manifest.span);
+        }
+
+        // 4. Evaluate entry graphic (including top-level `use:` template delegation).
+        EvaluatedScene scene;
+        scene.dpi = dpi_;
+        scene.time_sec = options_.time_sec;
+        if (default_palette_) {
+            scene.active_palette_id = default_palette_->id;
+        }
+
+        const ir::ProjectIR* target_proj = entry_graphic->first;
+        const ir::GraphicIR* target_g = entry_graphic->second;
+
+        // Collect CLI param overrides.
+        std::unordered_map<std::string, std::string> cli_params;
+        for (const auto& [k, v] : options_.param_overrides) {
+            cli_params[k] = v;
+        }
+
+        ScopeFrame root_scope;
+        root_scope.project = target_proj;
+        root_scope.graphic_id = target_g->canonical_id;
+        root_scope.active_palette = default_palette_;
+
+        const ir::GraphicIR* render_graphic = target_g;
+        const ir::ProjectIR* render_project = target_proj;
+
+        if (target_g->use_ref.has_value()) {
+            // Scene delegates to a template (`use: ./templates/event-flyer.toon`).
+            auto tpl_res =
+                resolve_graphic_ref(*target_proj, target_g->canonical_id, *target_g->use_ref,
+                                    target_g->use_span);
+            if (!tpl_res.has_value()) {
+                return Result<EvaluatedScene>::err(std::move(diags_));
+            }
+            render_project = tpl_res->first;
+            render_graphic = tpl_res->second;
+
+            root_scope.project = render_project;
+            root_scope.graphic_id = render_graphic->canonical_id;
+
+            // Bind template params from `with:` + CLI overrides + defaults.
+            bind_graphic_params(*render_graphic, target_g->with, cli_params, root_scope,
+                                *target_proj, target_g->use_span);
+            for (const auto& sb : target_g->slots) {
+                root_scope.slots[sb.name] = &sb;
+            }
+            slot_owner_project_ = target_proj;
+            slot_owner_graphic_id_ = target_g->canonical_id;
+        } else {
+            bind_graphic_params(*render_graphic, {}, cli_params, root_scope, *target_proj,
+                                target_g->span);
+        }
+
+        if (root_scope.active_palette) {
+            scene.active_palette_id = root_scope.active_palette->id;
+        }
+
+        // 5. Evaluate root artboard (percent disallowed!).
+        if (render_graphic->artboard.has_value()) {
+            const auto& ab = *render_graphic->artboard;
+            auto ab_ctx = make_expr_ctx(root_scope, expr::Axis::Horizontal, false);
+            auto w_res = eval_length_prop(ab.width, ab_ctx);
+            auto h_ctx = make_expr_ctx(root_scope, expr::Axis::Vertical, false);
+            auto h_res = eval_length_prop(ab.height, h_ctx);
+            if (w_res.has_value()) scene.artboard_w = *w_res;
+            if (h_res.has_value()) scene.artboard_h = *h_res;
+
+            artboard_w_ = scene.artboard_w;
+            artboard_h_ = scene.artboard_h;
+            root_scope.ref_w = scene.artboard_w;
+            root_scope.ref_h = scene.artboard_h;
+
+            if (ab.background.has_value()) {
+                auto bg_ctx = make_expr_ctx(root_scope, expr::Axis::Horizontal, true);
+                if (auto bg = eval_color_prop(*ab.background, bg_ctx)) {
+                    scene.background = *bg;
+                }
+            }
+        } else if (render_graphic->bounds.has_value()) {
+            const auto& b = *render_graphic->bounds;
+            auto w_res = eval_length_prop(b.width, make_expr_ctx(root_scope, expr::Axis::Horizontal, false));
+            auto h_res = eval_length_prop(b.height, make_expr_ctx(root_scope, expr::Axis::Vertical, false));
+            if (w_res.has_value()) scene.artboard_w = *w_res;
+            if (h_res.has_value()) scene.artboard_h = *h_res;
+            artboard_w_ = scene.artboard_w;
+            artboard_h_ = scene.artboard_h;
+            root_scope.ref_w = scene.artboard_w;
+            root_scope.ref_h = scene.artboard_h;
+        }
+
+        // 6. Evaluate root nodes and solve anchors.
+        scene.nodes = evaluate_node_list(render_graphic->nodes, root_scope, 0, true);
+        for (auto& n : scene.nodes) {
+            propagate_world_transforms(n, Matrix3x3::identity());
+        }
+
+        if (diags_.has_errors()) {
+            return Result<EvaluatedScene>::err(std::move(diags_));
+        }
+        return Result<EvaluatedScene>::ok(std::move(scene), std::move(diags_));
+    }
+
+private:
+    std::vector<std::string> dep_aliases(const ir::ProjectIR& proj) const {
+        std::vector<std::string> out;
+        out.reserve(proj.manifest.deps.size());
+        for (const auto& d : proj.manifest.deps) {
+            out.push_back(d.key);
+        }
+        return out;
+    }
+
+    void load_local_deps(const ir::ProjectIR& proj) {
+        std::error_code ec;
+        const std::string owner_key = fs::weakly_canonical(proj.root_dir, ec).string();
+        loading_dirs_.insert(owner_key);
+
+        for (const auto& dep : proj.manifest.deps) {
+            auto dir_res = pkg::resolve_local_dep_dir(proj.root_dir, dep.value, dep.span);
+            if (!dir_res.ok()) {
+                diags_.append(dir_res.take_diagnostics());
+                continue;
+            }
+            const std::string dep_key = dir_res.value().string();
+            if (loading_dirs_.count(dep_key) > 0) {
+                diags_.add_error("E322", "circular package dependency involving '" + dep.key + "'",
+                                 dep.span);
+                continue;
+            }
+            if (owned_deps_.count(dep.key) == 0) {
+                auto loaded = loader::load_project(dir_res.value());
+                diags_.append(loaded.take_diagnostics());
+                if (loaded.has_value()) {
+                    auto ptr = std::make_unique<ir::ProjectIR>(loaded.take_value());
+                    const ir::ProjectIR* raw = ptr.get();
+                    owned_deps_[dep.key] = std::move(ptr);
+                    projects_[dep.key] = raw;
+                    load_local_deps(*raw);
+                }
+            }
+        }
+        loading_dirs_.erase(owner_key);
+    }
+
+    const ir::ProjectIR* find_project(std::string_view alias) const noexcept {
+        auto it = projects_.find(std::string(alias));
+        return it == projects_.end() ? nullptr : it->second;
+    }
+
+    const ir::PaletteIR* resolve_palette_ref(const ir::ProjectIR& current_proj,
+                                             std::string_view ref_text, const SourceSpan& span) {
+        if (ref_text == "@project.palette") {
+            return default_palette_;
+        }
+        if (ref_text.starts_with("@")) {
+            auto parsed = pkg::parse_at_ref(ref_text, dep_aliases(current_proj), span);
+            if (!parsed.ok()) {
+                diags_.append(parsed.take_diagnostics());
+                return nullptr;
+            }
+            if (parsed.value().kind == pkg::RefKind::ProjectDefaultPalette) {
+                return default_palette_;
+            }
+            const ir::ProjectIR* p =
+                parsed.value().package_alias.empty() ? &current_proj
+                                                     : find_project(parsed.value().package_alias);
+            if (!p) {
+                diags_.add_error("E320", "unknown package '" + parsed.value().package_alias + "'",
+                                 span);
+                return nullptr;
+            }
+            if (const auto* pal = p->find_palette(parsed.value().resource_id)) {
+                return pal;
+            }
+            diags_.add_error("E320", "unknown palette '" + std::string(ref_text) + "'", span);
+            return nullptr;
+        }
+        if (const auto* pal = current_proj.find_palette(ref_text)) {
+            return pal;
+        }
+        diags_.add_error("E320", "unknown palette '" + std::string(ref_text) + "'", span);
+        return nullptr;
+    }
+
+    std::optional<std::pair<const ir::ProjectIR*, const ir::GraphicIR*>> resolve_graphic_ref(
+        const ir::ProjectIR& current_proj, std::string_view current_graphic_id,
+        std::string_view ref_text, const SourceSpan& span) {
+        if (ref_text.starts_with("@")) {
+            auto parsed = pkg::parse_at_ref(ref_text, dep_aliases(current_proj), span);
+            if (!parsed.ok()) {
+                diags_.append(parsed.take_diagnostics());
+                return std::nullopt;
+            }
+            const ir::ProjectIR* target_proj =
+                parsed.value().package_alias.empty() ? &current_proj
+                                                     : find_project(parsed.value().package_alias);
+            if (!target_proj) {
+                diags_.add_error("E320", "unknown package '" + parsed.value().package_alias + "'",
+                                 span);
+                return std::nullopt;
+            }
+            if (const auto* g = target_proj->find_graphic(parsed.value().resource_id)) {
+                return std::make_pair(target_proj, g);
+            }
+            diags_.add_error("E400", "unknown graphic '" + std::string(ref_text) + "'", span);
+            return std::nullopt;
+        }
+
+        if (ref_text.starts_with(".")) {
+            auto rel = pkg::resolve_relative_graphic(current_graphic_id, ref_text, span);
+            if (!rel.ok()) {
+                diags_.append(rel.take_diagnostics());
+                return std::nullopt;
+            }
+            if (const auto* g = current_proj.find_graphic(rel.value())) {
+                return std::make_pair(&current_proj, g);
+            }
+            diags_.add_error("E400",
+                             "unknown graphic '" + rel.value() + "' (from '" +
+                                 std::string(ref_text) + "')",
+                             span);
+            return std::nullopt;
+        }
+
+        if (const auto* g = current_proj.find_graphic(ref_text)) {
+            return std::make_pair(&current_proj, g);
+        }
+        diags_.add_error("E400", "unknown graphic '" + std::string(ref_text) + "'", span);
+        return std::nullopt;
+    }
+
+    std::optional<expr::ColorValue> lookup_palette_color(const ir::PaletteIR* pal,
+                                                         std::string_view color_id,
+                                                         const ScopeFrame& scope) {
+        if (!pal) return std::nullopt;
+        for (const auto& c : pal->colors) {
+            if (c.id == color_id) {
+                if (c.value.is_literal()) {
+                    return expr::parse_hex_color(*c.value.as_literal());
+                }
+                auto ctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+                auto res = expr::eval_color(c.value.as_expr()->text, c.span, ctx);
+                if (res.ok()) return res.value();
+                diags_.append(res.take_diagnostics());
+                return std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+
+    expr::ExprContext make_expr_ctx(const ScopeFrame& scope, expr::Axis axis,
+                                    bool allow_percent) {
+        expr::ExprContext ctx;
+        ctx.dpi = dpi_;
+        ctx.ref_w = scope.ref_w;
+        ctx.ref_h = scope.ref_h;
+        ctx.artboard_w = artboard_w_;
+        ctx.artboard_h = artboard_h_;
+        ctx.axis = axis;
+        ctx.allow_percent = allow_percent;
+
+        ctx.lookup_var = [this, &scope](std::string_view name) -> std::optional<expr::ExprValue> {
+            // Check dotted palette access: $palette.primary
+            if (const size_t dot = name.find('.'); dot != std::string_view::npos) {
+                std::string_view base = name.substr(0, dot);
+                std::string_view member = name.substr(dot + 1);
+                if (base == "palette") {
+                    if (auto col = lookup_palette_color(scope.active_palette, member, scope)) {
+                        return expr::ExprValue::color(*col);
+                    }
+                }
+                auto it = scope.params.find(std::string(base));
+                if (it != scope.params.end() && it->second.is_palette_ref()) {
+                    const ir::PaletteIR* pal =
+                        resolve_palette_ref(*scope.project, it->second.as_palette_ref().ref, {});
+                    if (auto col = lookup_palette_color(pal, member, scope)) {
+                        return expr::ExprValue::color(*col);
+                    }
+                }
+            }
+            auto it = scope.params.find(std::string(name));
+            if (it != scope.params.end()) {
+                return it->second;
+            }
+            return std::nullopt;
+        };
+
+        ctx.lookup_ref = [this, &scope](std::string_view ref) -> std::optional<expr::ExprValue> {
+            if (ref == "@project.palette") {
+                return expr::ExprValue::palette_ref("@project.palette");
+            }
+            auto parsed = pkg::parse_at_ref(ref, dep_aliases(*scope.project), {});
+            if (!parsed.ok()) return std::nullopt;
+            if (parsed.value().kind == pkg::RefKind::Palette) {
+                const ir::ProjectIR* p =
+                    parsed.value().package_alias.empty()
+                        ? scope.project
+                        : find_project(parsed.value().package_alias);
+                if (!p) return std::nullopt;
+                const ir::PaletteIR* pal = p->find_palette(parsed.value().resource_id);
+                if (!pal) return std::nullopt;
+                if (!parsed.value().member.empty()) {
+                    if (auto col = lookup_palette_color(pal, parsed.value().member, scope)) {
+                        return expr::ExprValue::color(*col);
+                    }
+                    return std::nullopt;
+                }
+                return expr::ExprValue::palette_ref(std::string(ref));
+            }
+            return std::nullopt;
+        };
+
+        return ctx;
+    }
+
+    void bind_graphic_params(const ir::GraphicIR& graphic,
+                             const std::vector<ir::ParamBindingIR>& with_bindings,
+                             const std::unordered_map<std::string, std::string>& cli_overrides,
+                             ScopeFrame& dst_scope, const ir::ProjectIR& caller_proj,
+                             const SourceSpan& call_span) {
+        std::unordered_map<std::string, const ir::ParamBindingIR*> with_map;
+        for (const auto& b : with_bindings) {
+            with_map[b.name] = &b;
+        }
+
+        auto ctx = make_expr_ctx(dst_scope, expr::Axis::Horizontal, true);
+
+        for (const auto& decl : graphic.params) {
+            std::string raw_text;
+            SourceSpan val_span = decl.span;
+            bool supplied = false;
+
+            if (auto it = cli_overrides.find(decl.name); it != cli_overrides.end()) {
+                raw_text = it->second;
+                val_span = call_span;
+                supplied = true;
+            } else if (auto it = with_map.find(decl.name); it != with_map.end()) {
+                raw_text = it->second->value.text;
+                val_span = it->second->value.span;
+                supplied = true;
+            } else if (decl.default_value.has_value()) {
+                raw_text = decl.default_value->text;
+                val_span = decl.default_value->span;
+                supplied = true;
+            }
+
+            if (!supplied) {
+                diags_.add_error("E401", "missing required parameter '" + decl.name + "'",
+                                 call_span);
+                continue;
+            }
+
+            switch (decl.type) {
+                case ir::ParamType::String:
+                    dst_scope.params[decl.name] = expr::ExprValue::string(raw_text);
+                    break;
+                case ir::ParamType::Palette: {
+                    const ir::PaletteIR* pal = resolve_palette_ref(caller_proj, raw_text, val_span);
+                    if (pal) {
+                        dst_scope.params[decl.name] = expr::ExprValue::palette_ref(raw_text);
+                        if (decl.name == "palette") {
+                            dst_scope.active_palette = pal;
+                        }
+                    }
+                    break;
+                }
+                case ir::ParamType::Length: {
+                    auto res = expr::eval_expression(raw_text, val_span, ctx);
+                    if (res.ok() && (res.value().is_length() || res.value().is_number())) {
+                        dst_scope.params[decl.name] = res.value();
+                    } else {
+                        diags_.add_error("E402",
+                                         "parameter '" + decl.name + "' expects Length value",
+                                         val_span);
+                    }
+                    break;
+                }
+                case ir::ParamType::Number: {
+                    auto res = expr::eval_expression(raw_text, val_span, ctx);
+                    if (res.ok() && res.value().is_number()) {
+                        dst_scope.params[decl.name] = res.value();
+                    } else {
+                        diags_.add_error("E402",
+                                         "parameter '" + decl.name + "' expects Number value",
+                                         val_span);
+                    }
+                    break;
+                }
+                case ir::ParamType::Color: {
+                    auto res = expr::eval_color(raw_text, val_span, ctx);
+                    if (res.ok()) {
+                        dst_scope.params[decl.name] = expr::ExprValue::color(res.value());
+                    } else {
+                        diags_.append(res.take_diagnostics());
+                    }
+                    break;
+                }
+                case ir::ParamType::Bool: {
+                    dst_scope.params[decl.name] = expr::ExprValue::boolean(raw_text == "true");
+                    break;
+                }
+                case ir::ParamType::Font:
+                case ir::ParamType::Style:
+                    dst_scope.params[decl.name] = expr::ExprValue::string(raw_text);
+                    break;
+            }
+        }
+    }
+
+    std::optional<double> eval_length_prop(const ir::LengthProp& prop,
+                                           const expr::ExprContext& ctx) {
+        if (prop.is_literal()) return *prop.as_literal();
+        auto res = expr::eval_length_px(prop.as_expr()->text, prop.span, ctx);
+        if (!res.ok()) {
+            diags_.append(res.take_diagnostics());
+            return std::nullopt;
+        }
+        return res.value();
+    }
+
+    std::optional<double> eval_number_prop(const ir::NumberProp& prop,
+                                           const expr::ExprContext& ctx) {
+        if (prop.is_literal()) return *prop.as_literal();
+        auto res = expr::eval_expression(prop.as_expr()->text, prop.span, ctx);
+        if (!res.ok() || !res.value().is_number()) {
+            if (!res.ok()) diags_.append(res.take_diagnostics());
+            else diags_.add_error("E302", "expected numeric value", prop.span);
+            return std::nullopt;
+        }
+        return res.value().as_number();
+    }
+
+    std::optional<double> eval_angle_prop(const ir::AngleProp& prop, const expr::ExprContext& ctx) {
+        if (prop.is_literal()) return *prop.as_literal();
+        auto res = expr::eval_angle_deg(prop.as_expr()->text, prop.span, ctx);
+        if (!res.ok()) {
+            diags_.append(res.take_diagnostics());
+            return std::nullopt;
+        }
+        return res.value();
+    }
+
+    std::optional<EvaluatedColor> eval_color_prop(const ir::ColorProp& prop,
+                                                  const expr::ExprContext& ctx) {
+        if (prop.is_literal()) {
+            if (auto c = expr::parse_hex_color(*prop.as_literal())) return *c;
+            diags_.add_error("E302", "invalid color literal '" + *prop.as_literal() + "'",
+                             prop.span);
+            return std::nullopt;
+        }
+        auto res = expr::eval_color(prop.as_expr()->text, prop.span, ctx);
+        if (!res.ok()) {
+            diags_.append(res.take_diagnostics());
+            return std::nullopt;
+        }
+        return res.value();
+    }
+
+    std::string eval_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx) {
+        if (prop.is_literal()) return *prop.as_literal();
+        auto res = expr::eval_interpolated_string(prop.as_expr()->text, prop.span, ctx);
+        diags_.append(res.take_diagnostics());
+        return res.has_value() ? res.value() : std::string{};
+    }
+
+    EvaluatedStroke eval_stroke(const ir::StrokeIR& s, const ScopeFrame& scope) {
+        EvaluatedStroke out;
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+        auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
+        if (s.color.has_value()) {
+            if (auto c = eval_color_prop(*s.color, hctx)) out.color = *c;
+        }
+        if (s.width.has_value()) {
+            if (auto w = eval_length_prop(*s.width, dctx)) out.width = *w;
+        }
+        if (!s.cap.empty()) out.cap = s.cap;
+        if (!s.join.empty()) out.join = s.join;
+        return out;
+    }
+
+    fs::path resolve_font_path(const ScopeFrame& scope, std::string_view font_ref,
+                               const SourceSpan& span) {
+        if (font_ref.empty()) return {};
+        if (font_ref.starts_with("@")) {
+            auto parsed = pkg::parse_at_ref(font_ref, dep_aliases(*scope.project), span);
+            if (!parsed.ok()) {
+                diags_.append(parsed.take_diagnostics());
+                return {};
+            }
+            const ir::ProjectIR* p =
+                parsed.value().package_alias.empty()
+                    ? scope.project
+                    : find_project(parsed.value().package_alias);
+            if (!p) return {};
+            const auto* fdecl = p->find_font(parsed.value().resource_id);
+            if (!fdecl) {
+                diags_.add_error("E310", "unknown font '" + std::string(font_ref) + "'", span);
+                return {};
+            }
+            if (fdecl->source == ir::FontSource::File) {
+                auto r = font_resolver_.resolve_file_font(p->root_dir, fdecl->path, span);
+                diags_.append(r.take_diagnostics());
+                return r.has_value() ? r.value().file_path : fs::path{};
+            }
+            auto r = font_resolver_.resolve_system_font(fdecl->family, fdecl->weight, fdecl->italic,
+                                                        span, options_.strict);
+            diags_.append(r.take_diagnostics());
+            return r.has_value() ? r.value().file_path : fs::path{};
+        }
+        auto r = font_resolver_.resolve_file_font(scope.project->root_dir, font_ref, span);
+        diags_.append(r.take_diagnostics());
+        return r.has_value() ? r.value().file_path : fs::path{};
+    }
+
+    void eval_custom_anchors(const std::vector<ir::AnchorDeclIR>& decls,
+                             const WorldBounds& local_bounds, const ScopeFrame& scope,
+                             std::vector<EvaluatedAnchor>& out) {
+        ScopeFrame anchor_scope = scope;
+        anchor_scope.ref_w = local_bounds.w;
+        anchor_scope.ref_h = local_bounds.h;
+        auto hctx = make_expr_ctx(anchor_scope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(anchor_scope, expr::Axis::Vertical, true);
+        for (const auto& a : decls) {
+            double ax = eval_length_prop(a.x, hctx).value_or(0.0);
+            double ay = eval_length_prop(a.y, vctx).value_or(0.0);
+            Vec2 local_pt{local_bounds.x + ax, local_bounds.y + ay};
+            out.push_back(EvaluatedAnchor{a.name, local_pt, local_pt});
+        }
+    }
+
+    std::vector<EvaluatedNode> evaluate_node_list(const std::vector<ir::NodeIR>& ir_nodes,
+                                                  const ScopeFrame& scope, int depth,
+                                                  bool allow_artboard_anchor) {
+        if (depth > kMaxRecursionDepth) {
+            diags_.add_error("E403", "maximum component/group recursion depth exceeded", {});
+            return {};
+        }
+
+        std::vector<PendingNode> pending;
+        pending.reserve(ir_nodes.size());
+
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
+        auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
+
+        for (const auto& ir_node : ir_nodes) {
+            PendingNode pn;
+            pn.node.id = ir_node.id;
+            pn.anchor_link = ir_node.anchor_link;
+
+            // Optional style defaults.
+            const ir::StyleIR* base_style = nullptr;
+            if (ir_node.style_ref.has_value()) {
+                auto parsed = pkg::parse_at_ref(*ir_node.style_ref, dep_aliases(*scope.project),
+                                                ir_node.span);
+                if (parsed.ok()) {
+                    const ir::ProjectIR* p =
+                        parsed.value().package_alias.empty()
+                            ? scope.project
+                            : find_project(parsed.value().package_alias);
+                    if (p) base_style = p->find_style(parsed.value().resource_id);
+                }
+            }
+
+            if (ir_node.x) pn.local_x = eval_length_prop(*ir_node.x, hctx).value_or(0.0);
+            if (ir_node.y) pn.local_y = eval_length_prop(*ir_node.y, vctx).value_or(0.0);
+            if (ir_node.rotate) pn.local_rotate = eval_angle_prop(*ir_node.rotate, hctx).value_or(0.0);
+            if (ir_node.scale_x) pn.local_sx = eval_number_prop(*ir_node.scale_x, hctx).value_or(1.0);
+            if (ir_node.scale_y) pn.local_sy = eval_number_prop(*ir_node.scale_y, hctx).value_or(1.0);
+            if (ir_node.opacity) {
+                pn.node.opacity = eval_number_prop(*ir_node.opacity, hctx).value_or(1.0);
+            } else if (base_style && base_style->opacity) {
+                pn.node.opacity = eval_number_prop(*base_style->opacity, hctx).value_or(1.0);
+            }
+            if (ir_node.visible && ir_node.visible->is_literal()) {
+                pn.node.visible = *ir_node.visible->as_literal();
+            }
+
+            if (const auto* r = std::get_if<ir::RectIR>(&ir_node.payload)) {
+                pn.node.type_name = "rect";
+                EvaluatedRect er;
+                er.width = eval_length_prop(r->width, hctx).value_or(0.0);
+                er.height = eval_length_prop(r->height, vctx).value_or(0.0);
+                if (r->rx) er.rx = eval_length_prop(*r->rx, hctx).value_or(0.0);
+                if (r->ry) er.ry = eval_length_prop(*r->ry, vctx).value_or(0.0);
+                if (r->fill) er.fill = eval_color_prop(*r->fill, hctx);
+                else if (base_style && base_style->fill) er.fill = eval_color_prop(*base_style->fill, hctx);
+                if (r->stroke) er.stroke = eval_stroke(*r->stroke, scope);
+                else if (base_style && base_style->stroke) er.stroke = eval_stroke(*base_style->stroke, scope);
+                pn.node.local_bounds = WorldBounds{0.0, 0.0, er.width, er.height};
+                pn.node.payload = std::move(er);
+            } else if (const auto* c = std::get_if<ir::CircleIR>(&ir_node.payload)) {
+                pn.node.type_name = "circle";
+                EvaluatedCircle ec;
+                ec.r = eval_length_prop(c->r, dctx).value_or(0.0);
+                if (c->fill) ec.fill = eval_color_prop(*c->fill, hctx);
+                if (c->stroke) ec.stroke = eval_stroke(*c->stroke, scope);
+                pn.node.local_bounds = WorldBounds{0.0, 0.0, ec.r * 2.0, ec.r * 2.0};
+                pn.node.payload = std::move(ec);
+            } else if (const auto* e = std::get_if<ir::EllipseIR>(&ir_node.payload)) {
+                pn.node.type_name = "ellipse";
+                EvaluatedEllipse ee;
+                ee.rx = eval_length_prop(e->rx, hctx).value_or(0.0);
+                ee.ry = eval_length_prop(e->ry, vctx).value_or(0.0);
+                if (e->fill) ee.fill = eval_color_prop(*e->fill, hctx);
+                if (e->stroke) ee.stroke = eval_stroke(*e->stroke, scope);
+                pn.node.local_bounds = WorldBounds{0.0, 0.0, ee.rx * 2.0, ee.ry * 2.0};
+                pn.node.payload = std::move(ee);
+            } else if (const auto* l = std::get_if<ir::LineIR>(&ir_node.payload)) {
+                pn.node.type_name = "line";
+                EvaluatedLine el;
+                el.x1 = eval_length_prop(l->x1, hctx).value_or(0.0);
+                el.y1 = eval_length_prop(l->y1, vctx).value_or(0.0);
+                el.x2 = eval_length_prop(l->x2, hctx).value_or(0.0);
+                el.y2 = eval_length_prop(l->y2, vctx).value_or(0.0);
+                if (l->stroke) el.stroke = eval_stroke(*l->stroke, scope);
+                const double min_x = std::min(el.x1, el.x2);
+                const double min_y = std::min(el.y1, el.y2);
+                pn.node.local_bounds =
+                    WorldBounds{min_x, min_y, std::fabs(el.x2 - el.x1), std::fabs(el.y2 - el.y1)};
+                pn.node.payload = std::move(el);
+            } else if (const auto* poly = std::get_if<ir::PolygonIR>(&ir_node.payload)) {
+                pn.node.type_name = "polygon";
+                EvaluatedPolygon ep;
+                bool any = false;
+                double min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+                for (const auto& pt : poly->points) {
+                    double px = eval_length_prop(pt.x, hctx).value_or(0.0);
+                    double py = eval_length_prop(pt.y, vctx).value_or(0.0);
+                    ep.points.push_back(Vec2{px, py});
+                    if (!any) {
+                        min_x = max_x = px;
+                        min_y = max_y = py;
+                        any = true;
+                    } else {
+                        min_x = std::min(min_x, px);
+                        max_x = std::max(max_x, px);
+                        min_y = std::min(min_y, py);
+                        max_y = std::max(max_y, py);
+                    }
+                }
+                if (poly->fill) ep.fill = eval_color_prop(*poly->fill, hctx);
+                if (poly->stroke) ep.stroke = eval_stroke(*poly->stroke, scope);
+                pn.node.local_bounds =
+                    any ? WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y} : WorldBounds{};
+                pn.node.payload = std::move(ep);
+            } else if (const auto* path = std::get_if<ir::PathIR>(&ir_node.payload)) {
+                pn.node.type_name = "path";
+                EvaluatedPath ep;
+                if (path->path.is_svg_d()) {
+                    ep.commands = parse_svg_path_d(std::get<ir::RawExpr>(path->path.data).text);
+                } else {
+                    for (const auto& cmd : std::get<std::vector<ir::PathCommandIR>>(path->path.data)) {
+                        ep.commands.push_back(EvaluatedPathCommand{
+                            cmd.op,
+                            eval_number_prop(cmd.x1, hctx).value_or(0.0),
+                            eval_number_prop(cmd.y1, vctx).value_or(0.0),
+                            eval_number_prop(cmd.x2, hctx).value_or(0.0),
+                            eval_number_prop(cmd.y2, vctx).value_or(0.0),
+                            eval_number_prop(cmd.x, hctx).value_or(0.0),
+                            eval_number_prop(cmd.y, vctx).value_or(0.0),
+                        });
+                    }
+                }
+                if (path->fill) ep.fill = eval_color_prop(*path->fill, hctx);
+                if (path->stroke) ep.stroke = eval_stroke(*path->stroke, scope);
+                pn.node.local_bounds = compute_path_bounds(ep.commands);
+                pn.node.payload = std::move(ep);
+            } else if (const auto* txt = std::get_if<ir::TextIR>(&ir_node.payload)) {
+                pn.node.type_name = "text";
+                EvaluatedText et;
+                et.content = eval_string_prop(txt->content, hctx);
+                if (txt->size) et.size_px = eval_length_prop(*txt->size, vctx).value_or(16.0);
+                else if (base_style && base_style->font_size) {
+                    et.size_px = eval_length_prop(*base_style->font_size, vctx).value_or(16.0);
+                }
+                if (txt->font) et.font_path = resolve_font_path(scope, *txt->font, ir_node.span);
+                else if (base_style && base_style->font) {
+                    et.font_path = resolve_font_path(scope, *base_style->font, ir_node.span);
+                }
+                if (txt->fill) et.fill = eval_color_prop(*txt->fill, hctx);
+                else if (base_style && base_style->fill) et.fill = eval_color_prop(*base_style->fill, hctx);
+                if (txt->stroke) et.stroke = eval_stroke(*txt->stroke, scope);
+                const TextBounds tb = measurer_->measure(et.font_path, et.size_px, et.content);
+                pn.node.local_bounds = WorldBounds{tb.x, tb.y, tb.w, tb.h};
+                pn.node.payload = std::move(et);
+            } else if (const auto* img = std::get_if<ir::ImageIR>(&ir_node.payload)) {
+                pn.node.type_name = "image";
+                EvaluatedImage ei;
+                const std::string src = eval_string_prop(img->src, hctx);
+                ei.src_path = scope.project->root_dir / fs::path(src);
+                if (img->width) ei.width = eval_length_prop(*img->width, hctx).value_or(0.0);
+                if (img->height) ei.height = eval_length_prop(*img->height, vctx).value_or(0.0);
+                pn.node.local_bounds = WorldBounds{0.0, 0.0, ei.width, ei.height};
+                pn.node.payload = std::move(ei);
+            } else if (const auto* grp = std::get_if<ir::GroupIR>(&ir_node.payload)) {
+                pn.node.type_name = "group";
+                ScopeFrame child_scope = scope;
+                double explicit_w = 0.0, explicit_h = 0.0;
+                bool has_explicit = false;
+                if (grp->width && grp->height) {
+                    explicit_w = eval_length_prop(*grp->width, hctx).value_or(0.0);
+                    explicit_h = eval_length_prop(*grp->height, vctx).value_or(0.0);
+                    child_scope.ref_w = explicit_w;
+                    child_scope.ref_h = explicit_h;
+                    has_explicit = true;
+                }
+                EvaluatedGroup eg;
+                eg.children = evaluate_node_list(grp->children, child_scope, depth + 1, false);
+                WorldBounds b{};
+                if (has_explicit) {
+                    b = WorldBounds{0.0, 0.0, explicit_w, explicit_h};
+                } else {
+                    for (const auto& ch : eg.children) {
+                        b = union_bounds(b, ch.local_transform.transform_bounds(ch.local_bounds));
+                    }
+                }
+                pn.node.local_bounds = b;
+                pn.node.payload = std::move(eg);
+            } else if (const auto* use = std::get_if<ir::UseIR>(&ir_node.payload)) {
+                pn.node.type_name = "group";
+                auto comp = resolve_graphic_ref(*scope.project, scope.graphic_id, use->ref,
+                                                use->ref_span);
+                EvaluatedGroup eg;
+                WorldBounds comp_bounds{};
+                if (comp.has_value()) {
+                    const std::string cycle_key =
+                        comp->first->root_dir.string() + "::" + comp->second->canonical_id;
+                    if (active_components_.count(cycle_key) > 0) {
+                        diags_.add_error("E403",
+                                         "circular component instantiation involving '" + use->ref +
+                                             "'",
+                                         use->ref_span);
+                    } else {
+                        active_components_.insert(cycle_key);
+                        ScopeFrame comp_scope;
+                        comp_scope.project = comp->first;
+                        comp_scope.graphic_id = comp->second->canonical_id;
+                        comp_scope.active_palette = scope.active_palette;
+                        comp_scope.ref_w = scope.ref_w;
+                        comp_scope.ref_h = scope.ref_h;
+
+                        bind_graphic_params(*comp->second, use->with, {}, comp_scope,
+                                            *scope.project, use->ref_span);
+                        for (const auto& sb : use->slots) {
+                            comp_scope.slots[sb.name] = &sb;
+                        }
+
+                        if (comp->second->bounds.has_value()) {
+                            auto cw = eval_length_prop(
+                                          comp->second->bounds->width,
+                                          make_expr_ctx(comp_scope, expr::Axis::Horizontal, true))
+                                          .value_or(0.0);
+                            auto ch = eval_length_prop(
+                                          comp->second->bounds->height,
+                                          make_expr_ctx(comp_scope, expr::Axis::Vertical, true))
+                                          .value_or(0.0);
+                            comp_scope.ref_w = cw;
+                            comp_scope.ref_h = ch;
+                            comp_bounds = WorldBounds{0.0, 0.0, cw, ch};
+                        }
+
+                        eg.children =
+                            evaluate_node_list(comp->second->nodes, comp_scope, depth + 1, false);
+                        if (comp_bounds.empty()) {
+                            for (const auto& ch : eg.children) {
+                                comp_bounds = union_bounds(
+                                    comp_bounds,
+                                    ch.local_transform.transform_bounds(ch.local_bounds));
+                            }
+                        }
+                        eval_custom_anchors(comp->second->anchors, comp_bounds, comp_scope,
+                                            pn.node.anchors);
+                        active_components_.erase(cycle_key);
+                    }
+                }
+                pn.node.local_bounds = comp_bounds;
+                pn.node.payload = std::move(eg);
+            } else if (const auto* slot = std::get_if<ir::SlotIR>(&ir_node.payload)) {
+                pn.node.type_name = "group";
+                EvaluatedGroup eg;
+                if (auto it = scope.slots.find(slot->name); it != scope.slots.end()) {
+                    ScopeFrame slot_scope = scope;
+                    if (slot_owner_project_) {
+                        slot_scope.project = slot_owner_project_;
+                        slot_scope.graphic_id = slot_owner_graphic_id_;
+                    }
+                    eg.children =
+                        evaluate_node_list(it->second->nodes, slot_scope, depth + 1, false);
+                } else {
+                    eg.children = evaluate_node_list(slot->fallback, scope, depth + 1, false);
+                }
+                WorldBounds sb{};
+                for (const auto& ch : eg.children) {
+                    sb = union_bounds(sb, ch.local_transform.transform_bounds(ch.local_bounds));
+                }
+                pn.node.local_bounds = sb;
+                pn.node.payload = std::move(eg);
+            }
+
+            eval_custom_anchors(ir_node.anchors, pn.node.local_bounds, scope, pn.node.anchors);
+            pending.push_back(std::move(pn));
+        }
+
+        // Solve named anchors (`pin` & `attach`) topologically within this sibling scope.
+        return solve_scope_anchors(pending, scope, allow_artboard_anchor);
+    }
+
+    std::vector<EvaluatedNode> solve_scope_anchors(std::vector<PendingNode>& pending,
+                                                   const ScopeFrame& scope,
+                                                   bool allow_artboard_anchor) {
+        std::unordered_map<std::string, size_t> id_to_idx;
+        for (size_t i = 0; i < pending.size(); ++i) {
+            if (!pending[i].node.id.empty()) {
+                id_to_idx[pending[i].node.id] = i;
+            }
+        }
+
+        // 0 = unvisited, 1 = visiting (in stack), 2 = resolved
+        std::vector<int> state(pending.size(), 0);
+        std::vector<size_t> stack;
+
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
+
+        auto resolve_one = [&](auto&& self, size_t idx) -> void {
+            if (state[idx] == 2) return;
+            state[idx] = 1;
+            stack.push_back(idx);
+
+            PendingNode& pn = pending[idx];
+            if (!pn.anchor_link.has_value()) {
+                pn.node.local_transform = Matrix3x3::multiply(
+                    Matrix3x3::translate(pn.local_x, pn.local_y),
+                    Matrix3x3::multiply(Matrix3x3::rotate_deg(pn.local_rotate),
+                                        Matrix3x3::scale(pn.local_sx, pn.local_sy)));
+                stack.pop_back();
+                state[idx] = 2;
+                return;
+            }
+
+            const ir::AnchorLinkIR& link = *pn.anchor_link;
+            Matrix3x3 target_transform = Matrix3x3::identity();
+            std::optional<Vec2> target_local_anchor;
+
+            if (link.target_node_id == "artboard" && allow_artboard_anchor) {
+                target_local_anchor =
+                    builtin_anchor(WorldBounds{0.0, 0.0, artboard_w_, artboard_h_},
+                                   link.target_anchor);
+                if (!target_local_anchor.has_value()) {
+                    diags_.add_error("E405",
+                                     "unknown artboard anchor '" + link.target_anchor + "'",
+                                     link.span);
+                }
+            } else {
+                auto it = id_to_idx.find(link.target_node_id);
+                if (it == id_to_idx.end()) {
+                    diags_.add_error("E405",
+                                     "unknown anchor target node '" + link.target_node_id + "'",
+                                     link.span);
+                } else {
+                    const size_t dep = it->second;
+                    if (state[dep] == 1) {
+                        // Cycle detected! Build readable cycle path.
+                        std::string cycle;
+                        bool in_cycle = false;
+                        for (size_t sidx : stack) {
+                            if (sidx == dep) in_cycle = true;
+                            if (in_cycle) {
+                                if (!cycle.empty()) cycle += " -> ";
+                                cycle += pending[sidx].node.id;
+                            }
+                        }
+                        cycle += " -> " + pending[dep].node.id;
+                        diags_.add_error("E404", "circular anchor dependency: " + cycle, link.span);
+                    } else {
+                        self(self, dep);
+                        target_transform = pending[dep].node.local_transform;
+                        target_local_anchor =
+                            find_node_local_anchor(pending[dep].node, link.target_anchor);
+                        if (!target_local_anchor.has_value()) {
+                            diags_.add_error("E405",
+                                             "unknown anchor '" + link.target_node_id + "." +
+                                                 link.target_anchor + "'",
+                                             link.span);
+                        }
+                    }
+                }
+            }
+
+            const Vec2 self_anchor =
+                find_node_local_anchor(pn.node, link.self_anchor).value_or(Vec2{0.0, 0.0});
+            const double off_x =
+                link.offset_x ? eval_length_prop(*link.offset_x, hctx).value_or(0.0) : 0.0;
+            const double off_y =
+                link.offset_y ? eval_length_prop(*link.offset_y, vctx).value_or(0.0) : 0.0;
+
+            if (target_local_anchor.has_value()) {
+                const Matrix3x3 local_rs =
+                    Matrix3x3::multiply(Matrix3x3::rotate_deg(pn.local_rotate),
+                                        Matrix3x3::scale(pn.local_sx, pn.local_sy));
+                const Matrix3x3 pivot_shift = Matrix3x3::translate(-self_anchor.x, -self_anchor.y);
+
+                if (link.mode == ir::AnchorMode::Pin) {
+                    // Position-only: aligns self_anchor to target anchor's transformed position + offset
+                    // without inheriting target's rotation or scale.
+                    const Vec2 target_pos = target_transform.transform_point(*target_local_anchor);
+                    pn.node.local_transform = Matrix3x3::multiply(
+                        Matrix3x3::translate(target_pos.x + off_x, target_pos.y + off_y),
+                        Matrix3x3::multiply(local_rs, pivot_shift));
+                } else {
+                    // Attach (rigid joint): inherits target's full translation, rotation, and scale!
+                    const Matrix3x3 at_socket = Matrix3x3::multiply(
+                        target_transform,
+                        Matrix3x3::translate(target_local_anchor->x + off_x,
+                                             target_local_anchor->y + off_y));
+                    pn.node.local_transform =
+                        Matrix3x3::multiply(at_socket, Matrix3x3::multiply(local_rs, pivot_shift));
+                }
+            } else {
+                pn.node.local_transform = Matrix3x3::translate(pn.local_x, pn.local_y);
+            }
+
+            stack.pop_back();
+            state[idx] = 2;
+        };
+
+        for (size_t i = 0; i < pending.size(); ++i) {
+            resolve_one(resolve_one, i);
+        }
+
+        std::vector<EvaluatedNode> out;
+        out.reserve(pending.size());
+        for (auto& pn : pending) {
+            out.push_back(std::move(pn.node));
+        }
+        return out;
+    }
+
+    const ir::ProjectIR& root_project_;
+    const EvalOptions& options_;
+    FallbackTextMeasurer fallback_measurer_;
+    const ITextMeasurer* measurer_ = nullptr;
+    fonts::FontResolver font_resolver_;
+
+    std::unordered_map<std::string, std::unique_ptr<ir::ProjectIR>> owned_deps_;
+    std::unordered_map<std::string, const ir::ProjectIR*> projects_;
+    std::unordered_set<std::string> loading_dirs_;
+    std::unordered_set<std::string> active_components_;
+
+    const ir::PaletteIR* default_palette_ = nullptr;
+    const ir::ProjectIR* slot_owner_project_ = nullptr;
+    std::string slot_owner_graphic_id_;
+    double dpi_ = 96.0;
+    double artboard_w_ = 0.0;
+    double artboard_h_ = 0.0;
+    Diagnostics diags_;
+};
+
+} // namespace
+
+Result<EvaluatedScene> evaluate_project(const ir::ProjectIR& root_project,
+                                        const EvalOptions& options) {
+    SceneEvaluator evaluator(root_project, options);
+    return evaluator.run();
+}
+
+} // namespace codelustrator::eval

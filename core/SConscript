@@ -1,9 +1,10 @@
 Import("firstparty_env", "thorvg_inc")
 
-# Core IR and loader compile strictly without <thorvg.h> or -DTVG_STATIC.
+# Core IR, loader, and evaluator compile strictly without <thorvg.h> or -DTVG_STATIC.
 core_objs = firstparty_env.StaticObject(
     source=[
         "loader/project_loader.cpp",
+        "eval/evaluator.cpp",
     ]
 )
 
