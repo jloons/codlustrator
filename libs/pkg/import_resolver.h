@@ -14,6 +14,7 @@ enum class RefKind {
     Style,
     Font,
     Graphic,
+    Asset,
     ProjectDefaultPalette,
 };
 
@@ -40,5 +41,12 @@ Result<std::string> resolve_relative_graphic(std::string_view current_canonical_
 Result<std::filesystem::path> resolve_local_dep_dir(const std::filesystem::path& owner_root,
                                                     std::string_view dep_spec,
                                                     const SourceSpan& span);
+
+// Resolves `rel_path` relative to `base_dir` while guaranteeing the result remains inside
+// `jail_root` (rejecting absolute paths or '..' escapes with E321).
+Result<std::filesystem::path> resolve_contained_path(const std::filesystem::path& base_dir,
+                                                     std::string_view rel_path,
+                                                     const std::filesystem::path& jail_root,
+                                                     const SourceSpan& span);
 
 } // namespace codlustrator::pkg

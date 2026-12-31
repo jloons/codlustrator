@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/source_span.h"
+#include "ir/effects.h"
 #include "ir/paint.h"
 #include "ir/prop.h"
 
@@ -17,6 +18,7 @@ struct PathsIR {
     std::string palettes = "palettes";
     std::string styles = "styles";
     std::string fonts = "fonts";
+    std::string assets = "assets";
     std::string renders = "renders";
 };
 
@@ -58,6 +60,8 @@ struct StrokeIR {
     std::optional<LengthProp> width;
     std::string cap;
     std::string join;
+    std::vector<LengthProp> dash;
+    std::optional<LengthProp> dash_offset;
     SourceSpan span;
 };
 
@@ -68,6 +72,8 @@ struct StyleIR {
     std::optional<NumberProp> opacity;
     std::optional<std::string> font;
     std::optional<LengthProp> font_size;
+    std::vector<EffectIR> effects;
+    std::optional<BlendMode> blend;
     SourceSpan span;
 };
 

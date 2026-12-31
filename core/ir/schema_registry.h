@@ -56,6 +56,13 @@ const ObjectSchema& freeform_gradient_schema() noexcept;
 const ObjectSchema& freeform_point_row_schema() noexcept;
 const ObjectSchema& mesh_gradient_schema() noexcept;
 const ObjectSchema& mesh_point_row_schema() noexcept;
+const ObjectSchema& image_fill_schema() noexcept;
+const ObjectSchema& mask_schema() noexcept;
+const ObjectSchema& drop_shadow_effect_schema() noexcept;
+const ObjectSchema& inner_shadow_effect_schema() noexcept;
+const ObjectSchema& outer_glow_effect_schema() noexcept;
+const ObjectSchema& inner_glow_effect_schema() noexcept;
+const ObjectSchema& blur_effect_schema() noexcept;
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept;
 
@@ -82,6 +89,10 @@ enum class GradientTrackField {
     PointX,
     PointY,
     PointWeight,
+    OffsetX,
+    OffsetY,
+    Scale,
+    Rotate,
 };
 
 struct ParsedGradientTrackProp {
@@ -90,7 +101,24 @@ struct ParsedGradientTrackProp {
     size_t index = 0;
 };
 
+enum class EffectTrackField {
+    Blur,
+    Sigma,
+    Opacity,
+    Color,
+    OffsetX,
+    OffsetY,
+    Distance,
+    Angle,
+};
+
+struct ParsedEffectTrackProp {
+    size_t index = 0;
+    EffectTrackField field = EffectTrackField::Blur;
+};
+
 std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_view prop) noexcept;
+std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view prop) noexcept;
 
 // Animatable property registry (single source of truth for loader and evaluator).
 bool is_known_animatable_property(std::string_view prop) noexcept;

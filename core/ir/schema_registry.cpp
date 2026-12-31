@@ -20,11 +20,12 @@ constexpr std::array<FieldSpec, 6> kManifestFields = {{
     {"entries", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 5> kManifestPathsFields = {{
+constexpr std::array<FieldSpec, 6> kManifestPathsFields = {{
     {"art", "String", false, false},
     {"palettes", "String", false, false},
     {"styles", "String", false, false},
     {"fonts", "String", false, false},
+    {"assets", "String", false, false},
     {"renders", "String", false, false},
 }};
 
@@ -43,17 +44,20 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 10> kStyleFields = {{
+constexpr std::array<FieldSpec, 13> kStyleFields = {{
     {"kind", "String", true, false},
-    {"fill", "Color", false, false},
+    {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
-    {"stroke.color", "Color", false, false},
+    {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
+    {"stroke.dash_offset", "Length", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"effects", "EffectList", false, false},
+    {"blend", "BlendMode", false, false},
 }};
 
 constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
@@ -61,36 +65,44 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 9> kStyleEntryFields = {{
-    {"fill", "Color", false, false},
+constexpr std::array<FieldSpec, 12> kStyleEntryFields = {{
+    {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
-    {"stroke.color", "Color", false, false},
+    {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
+    {"stroke.dash_offset", "Length", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"effects", "EffectList", false, false},
+    {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 10> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 13> kStyleRowFields = {{
     {"id", "String", true, false},
-    {"fill", "Color", false, false},
+    {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
-    {"stroke.color", "Color", false, false},
+    {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
+    {"stroke.dash_offset", "Length", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
+    {"effects", "EffectList", false, false},
+    {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 4> kStrokeFields = {{
-    {"color", "Color", false, true},
+constexpr std::array<FieldSpec, 6> kStrokeFields = {{
+    {"color", "Paint", false, true},
     {"width", "Length", false, true},
     {"cap", "String", false, false},
     {"join", "String", false, false},
+    {"dash", "LengthList", false, false},
+    {"dash_offset", "Length", false, true},
 }};
 
 constexpr std::array<FieldSpec, 6> kFontFileFields = {{
@@ -261,7 +273,68 @@ constexpr std::array<FieldSpec, 3> kMeshPointRowFields = {{
     {"color", "Color", true, false},
 }};
 
-// Per-node schemas (14 common fields + payload-specific fields).
+constexpr std::array<FieldSpec, 8> kImageFillFields = {{
+    {"type", "String", true, false},
+    {"src", "String", true, false},
+    {"fit", "ImageFit", false, false},
+    {"align", "Anchor|Vec2", false, false},
+    {"offset", "Vec2", false, false},
+    {"scale", "Number", false, true},
+    {"rotate", "Angle", false, true},
+    {"filter", "ImageFilter", false, false},
+}};
+
+constexpr std::array<FieldSpec, 2> kMaskFields = {{
+    {"method", "MaskMethod", false, false},
+    {"node", "Node", true, false},
+}};
+
+constexpr std::array<FieldSpec, 8> kDropShadowEffectFields = {{
+    {"type", "String", true, false},
+    {"color", "Color", false, true},
+    {"opacity", "Number", false, true},
+    {"offset", "Vec2", false, false},
+    {"angle", "Angle", false, true},
+    {"distance", "Length", false, true},
+    {"blur", "Length", false, true},
+    {"quality", "Int", false, false},
+}};
+
+constexpr std::array<FieldSpec, 8> kInnerShadowEffectFields = {{
+    {"type", "String", true, false},
+    {"color", "Color", false, true},
+    {"opacity", "Number", false, true},
+    {"offset", "Vec2", false, false},
+    {"angle", "Angle", false, true},
+    {"distance", "Length", false, true},
+    {"blur", "Length", false, true},
+    {"quality", "Int", false, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kOuterGlowEffectFields = {{
+    {"type", "String", true, false},
+    {"color", "Color|self", false, true},
+    {"opacity", "Number", false, true},
+    {"blur", "Length", false, true},
+    {"quality", "Int", false, false},
+}};
+
+constexpr std::array<FieldSpec, 5> kInnerGlowEffectFields = {{
+    {"type", "String", true, false},
+    {"color", "Color", false, true},
+    {"opacity", "Number", false, true},
+    {"blur", "Length", false, true},
+    {"quality", "Int", false, false},
+}};
+
+constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
+    {"type", "String", true, false},
+    {"sigma", "Length", true, true},
+    {"direction", "BlurDirection", false, false},
+    {"quality", "Int", false, false},
+}};
+
+// Per-node schemas (18 common fields + payload-specific fields).
 #define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
     {"id", "String", false, false},                                                                \
     {"type", "String", true, false},                                                               \
@@ -274,36 +347,40 @@ constexpr std::array<FieldSpec, 3> kMeshPointRowFields = {{
     {"visible", "Bool", false, false},                                                             \
     {"style", "StyleRef", false, false},                                                           \
     {"clip_path", "String", false, false},                                                         \
+    {"clip", "Bool|Node", false, false},                                                           \
+    {"mask", "Mask", false, false},                                                                \
+    {"effects", "EffectList", false, false},                                                       \
+    {"blend", "BlendMode", false, false},                                                          \
     {"anchors", "Object", false, false},                                                           \
     {"pin", "AnchorLink", false, false},                                                           \
     {"attach", "AnchorLink", false, false}
 
-constexpr std::array<FieldSpec, 20> kRectNodeFields = {{
+constexpr std::array<FieldSpec, 24> kRectNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", true, true},
     {"height", "Length", true, true},
     {"rx", "Length", false, true},
     {"ry", "Length", false, true},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kCircleNodeFields = {{
+constexpr std::array<FieldSpec, 21> kCircleNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"r", "Length", true, true},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 18> kEllipseNodeFields = {{
+constexpr std::array<FieldSpec, 22> kEllipseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"rx", "Length", true, true},
     {"ry", "Length", true, true},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 19> kLineNodeFields = {{
+constexpr std::array<FieldSpec, 23> kLineNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"x1", "Length", true, false},
     {"y1", "Length", true, false},
@@ -312,52 +389,57 @@ constexpr std::array<FieldSpec, 19> kLineNodeFields = {{
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kPolygonNodeFields = {{
+constexpr std::array<FieldSpec, 21> kPolygonNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"points", "PointList", true, false},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 18> kPathNodeFields = {{
+constexpr std::array<FieldSpec, 22> kPathNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"d", "String", false, false},
     {"commands", "Table", false, false},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 19> kTextNodeFields = {{
+constexpr std::array<FieldSpec, 23> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"content", "String", true, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
-    {"fill", "Color", false, true},
+    {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kImageNodeFields = {{
+constexpr std::array<FieldSpec, 24> kImageNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"src", "String", true, false},
     {"width", "Length", false, true},
     {"height", "Length", false, true},
+    {"fit", "ImageFit", false, false},
+    {"align", "Anchor|Vec2", false, false},
+    {"filter", "ImageFilter", false, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kGroupNodeFields = {{
+constexpr std::array<FieldSpec, 23> kGroupNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", false, true},
     {"height", "Length", false, true},
+    {"rx", "Length", false, false},
+    {"ry", "Length", false, false},
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kUseNodeFields = {{
+constexpr std::array<FieldSpec, 21> kUseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"ref", "GraphicRef", true, false},
     {"with", "Object", false, false},
     {"slots", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 16> kSlotNodeFields = {{
+constexpr std::array<FieldSpec, 20> kSlotNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"name", "String", true, false},
     {"nodes", "NodeList", false, false},
@@ -398,6 +480,13 @@ constexpr ObjectSchema kFreeformGradientSchema{"freeform gradient", kFreeformGra
 constexpr ObjectSchema kFreeformPointRowSchema{"freeform point row", kFreeformPointRowFields};
 constexpr ObjectSchema kMeshGradientSchema{"mesh gradient", kMeshGradientFields};
 constexpr ObjectSchema kMeshPointRowSchema{"mesh point row", kMeshPointRowFields};
+constexpr ObjectSchema kImageFillSchema{"image fill", kImageFillFields};
+constexpr ObjectSchema kMaskSchema{"mask", kMaskFields};
+constexpr ObjectSchema kDropShadowEffectSchema{"drop_shadow effect", kDropShadowEffectFields};
+constexpr ObjectSchema kInnerShadowEffectSchema{"inner_shadow effect", kInnerShadowEffectFields};
+constexpr ObjectSchema kOuterGlowEffectSchema{"outer_glow effect", kOuterGlowEffectFields};
+constexpr ObjectSchema kInnerGlowEffectSchema{"inner_glow effect", kInnerGlowEffectFields};
+constexpr ObjectSchema kBlurEffectSchema{"blur effect", kBlurEffectFields};
 
 constexpr ObjectSchema kRectNodeSchema{"rect node", kRectNodeFields};
 constexpr ObjectSchema kCircleNodeSchema{"circle node", kCircleNodeFields};
@@ -505,6 +594,13 @@ const ObjectSchema& freeform_gradient_schema() noexcept { return kFreeformGradie
 const ObjectSchema& freeform_point_row_schema() noexcept { return kFreeformPointRowSchema; }
 const ObjectSchema& mesh_gradient_schema() noexcept { return kMeshGradientSchema; }
 const ObjectSchema& mesh_point_row_schema() noexcept { return kMeshPointRowSchema; }
+const ObjectSchema& image_fill_schema() noexcept { return kImageFillSchema; }
+const ObjectSchema& mask_schema() noexcept { return kMaskSchema; }
+const ObjectSchema& drop_shadow_effect_schema() noexcept { return kDropShadowEffectSchema; }
+const ObjectSchema& inner_shadow_effect_schema() noexcept { return kInnerShadowEffectSchema; }
+const ObjectSchema& outer_glow_effect_schema() noexcept { return kOuterGlowEffectSchema; }
+const ObjectSchema& inner_glow_effect_schema() noexcept { return kInnerGlowEffectSchema; }
+const ObjectSchema& blur_effect_schema() noexcept { return kBlurEffectSchema; }
 
 const ObjectSchema* node_schema(std::string_view node_type) noexcept {
     if (node_type == "rect") return &kRectNodeSchema;
@@ -545,6 +641,12 @@ std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_vie
     if (rest == "focal.x") return ParsedGradientTrackProp{target, GradientTrackField::FocalX, 0};
     if (rest == "focal.y") return ParsedGradientTrackProp{target, GradientTrackField::FocalY, 0};
     if (rest == "fr") return ParsedGradientTrackProp{target, GradientTrackField::Fr, 0};
+    if (target == GradientTrackTarget::Fill) {
+        if (rest == "offset_x") return ParsedGradientTrackProp{target, GradientTrackField::OffsetX, 0};
+        if (rest == "offset_y") return ParsedGradientTrackProp{target, GradientTrackField::OffsetY, 0};
+        if (rest == "scale") return ParsedGradientTrackProp{target, GradientTrackField::Scale, 0};
+        if (rest == "rotate") return ParsedGradientTrackProp{target, GradientTrackField::Rotate, 0};
+    }
 
     auto parse_indexed = [&](std::string_view prefix, size_t& out_idx,
                              std::string_view& out_member) -> bool {
@@ -592,18 +694,46 @@ std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_vie
     return std::nullopt;
 }
 
+std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view prop) noexcept {
+    constexpr std::string_view kPrefix = "effects[";
+    if (!prop.starts_with(kPrefix)) return std::nullopt;
+    std::string_view tail = prop.substr(kPrefix.size());
+    const size_t rbrack = tail.find("].");
+    if (rbrack == std::string_view::npos || rbrack == 0) return std::nullopt;
+    std::string_view idx_sv = tail.substr(0, rbrack);
+    size_t idx = 0;
+    const auto res = std::from_chars(idx_sv.data(), idx_sv.data() + idx_sv.size(), idx);
+    if (res.ec != std::errc{} || res.ptr != idx_sv.data() + idx_sv.size()) return std::nullopt;
+
+    std::string_view member = tail.substr(rbrack + 2);
+    if (member == "blur") return ParsedEffectTrackProp{idx, EffectTrackField::Blur};
+    if (member == "sigma") return ParsedEffectTrackProp{idx, EffectTrackField::Sigma};
+    if (member == "opacity") return ParsedEffectTrackProp{idx, EffectTrackField::Opacity};
+    if (member == "color") return ParsedEffectTrackProp{idx, EffectTrackField::Color};
+    if (member == "offset_x") return ParsedEffectTrackProp{idx, EffectTrackField::OffsetX};
+    if (member == "offset_y") return ParsedEffectTrackProp{idx, EffectTrackField::OffsetY};
+    if (member == "distance") return ParsedEffectTrackProp{idx, EffectTrackField::Distance};
+    if (member == "angle") return ParsedEffectTrackProp{idx, EffectTrackField::Angle};
+    return std::nullopt;
+}
+
 bool is_known_animatable_property(std::string_view prop) noexcept {
     if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" || prop == "scale_y" ||
         prop == "opacity" || prop == "width" || prop == "height" || prop == "r" || prop == "rx" ||
-        prop == "ry" || prop == "fill" || prop == "stroke.color" || prop == "stroke.width") {
+        prop == "ry" || prop == "fill" || prop == "stroke.color" || prop == "stroke.width" ||
+        prop == "stroke.dash_offset") {
         return true;
     }
-    return parse_gradient_track_prop(prop).has_value();
+    return parse_gradient_track_prop(prop).has_value() ||
+           parse_effect_track_prop(prop).has_value();
 }
 
 bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept {
     const ObjectSchema* schema = node_schema(node_type);
     if (!schema) return false;
+    if (parse_effect_track_prop(prop).has_value()) {
+        return true;
+    }
     if (auto gprop = parse_gradient_track_prop(prop)) {
         const std::string_view required_field =
             (gprop->target == GradientTrackTarget::Fill) ? "fill" : "stroke";
@@ -612,7 +742,7 @@ bool is_animatable_on_node(std::string_view node_type, std::string_view prop) no
         }
         return false;
     }
-    if (prop == "stroke.color" || prop == "stroke.width") {
+    if (prop == "stroke.color" || prop == "stroke.width" || prop == "stroke.dash_offset") {
         for (const auto& f : schema->fields) {
             if (f.name == "stroke") return true;
         }

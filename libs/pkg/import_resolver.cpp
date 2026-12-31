@@ -39,6 +39,10 @@ bool parse_section_kind(std::string_view section, RefKind& out) noexcept {
         out = RefKind::Graphic;
         return true;
     }
+    if (section == "assets") {
+        out = RefKind::Asset;
+        return true;
+    }
     return false;
 }
 
@@ -66,7 +70,8 @@ Result<ParsedRef> parse_at_ref(std::string_view ref_text,
     std::string_view rest = body.substr(slash + 1);
 
     ParsedRef out;
-    if (head == "palettes" || head == "styles" || head == "fonts" || head == "art") {
+    if (head == "palettes" || head == "styles" || head == "fonts" || head == "art" ||
+        head == "assets") {
         parse_section_kind(head, out.kind);
     } else if (has_alias(known_dep_aliases, head)) {
         out.package_alias = std::string(head);
@@ -76,7 +81,7 @@ Result<ParsedRef> parse_at_ref(std::string_view ref_text,
                 "E320", "malformed package reference '" + std::string(ref_text) + "'", span);
         }
         const std::string_view sec = rest.substr(0, slash2);
-        if (sec == "palettes" || sec == "styles" || sec == "fonts") {
+        if (sec == "palettes" || sec == "styles" || sec == "fonts" || sec == "assets") {
             parse_section_kind(sec, out.kind);
             rest = rest.substr(slash2 + 1);
         } else if (sec == "art") {
@@ -99,6 +104,8 @@ Result<ParsedRef> parse_at_ref(std::string_view ref_text,
         } else {
             out.resource_id = strip_toon_ext(rest);
         }
+    } else if (out.kind == RefKind::Asset) {
+        out.resource_id = std::string(rest);
     } else {
         out.resource_id = strip_toon_ext(rest);
     }
@@ -188,6 +195,39 @@ Result<fs::path> resolve_local_dep_dir(const fs::path& owner_root, std::string_v
             "E320", "local dependency directory not found: '" + p.string() + "'", span);
     }
     return Result<fs::path>::ok(std::move(canonical));
+}
+
+Result<fs::path> resolve_contained_path(const fs::path& base_dir, std::string_view rel_path,
+                                        const fs::path& jail_root, const SourceSpan& span) {
+    if (rel_path.empty()) {
+        return Result<fs::path>::err("E315", "empty asset path", span);
+    }
+    fs::path rel(rel_path);
+    if (rel.is_absolute()) {
+        return Result<fs::path>::err(
+            "E321", "asset path '" + std::string(rel_path) + "' cannot be absolute", span);
+    }
+
+    std::error_code ec;
+    const fs::path canonical_jail = fs::weakly_canonical(jail_root, ec);
+    if (ec) {
+        return Result<fs::path>::err("E321", "failed to resolve project root directory", span);
+    }
+    const fs::path canonical_target = fs::weakly_canonical(base_dir / rel, ec);
+    if (ec) {
+        return Result<fs::path>::err(
+            "E321", "failed to resolve asset path '" + std::string(rel_path) + "'", span);
+    }
+
+    auto j_it = canonical_jail.begin();
+    auto t_it = canonical_target.begin();
+    for (; j_it != canonical_jail.end(); ++j_it, ++t_it) {
+        if (t_it == canonical_target.end() || *j_it != *t_it) {
+            return Result<fs::path>::err(
+                "E321", "asset path '" + std::string(rel_path) + "' escapes project root", span);
+        }
+    }
+    return Result<fs::path>::ok(canonical_target);
 }
 
 } // namespace codlustrator::pkg

@@ -21,6 +21,30 @@ enum class MeshInterpolation {
     Linear,
 };
 
+enum class ImageFit {
+    Contain,
+    Cover,
+    Stretch,
+};
+
+enum class ImageFilter {
+    Bilinear,
+    Nearest,
+};
+
+struct ImageFillIR {
+    StringProp src;
+    ImageFit fit = ImageFit::Cover;
+    std::optional<LengthProp> align_x;
+    std::optional<LengthProp> align_y;
+    std::optional<LengthProp> offset_x;
+    std::optional<LengthProp> offset_y;
+    std::optional<NumberProp> scale;
+    std::optional<AngleProp> rotate;
+    ImageFilter filter = ImageFilter::Bilinear;
+    SourceSpan span;
+};
+
 struct GradientStopIR {
     NumberProp offset; // [0..1] number or 0%..100% percentage expression
     ColorProp color;
@@ -91,7 +115,7 @@ struct MeshGradientIR {
 
 struct PaintIR {
     using Variant = std::variant<ColorProp, LinearGradientIR, RadialGradientIR, ConicGradientIR,
-                                 FreeformGradientIR, MeshGradientIR>;
+                                 FreeformGradientIR, MeshGradientIR, ImageFillIR>;
 
     Variant value;
     SourceSpan span;

@@ -2,9 +2,11 @@
 
 #include "common/source_span.h"
 #include "ir/anchor.h"
+#include "ir/effects.h"
 #include "ir/prop.h"
 #include "ir/resources.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -95,12 +97,25 @@ struct ImageIR {
     StringProp src;
     std::optional<LengthProp> width;
     std::optional<LengthProp> height;
+    ImageFit fit = ImageFit::Contain;
+    std::optional<LengthProp> align_x;
+    std::optional<LengthProp> align_y;
+    ImageFilter filter = ImageFilter::Bilinear;
 };
 
 struct GroupIR {
     std::optional<LengthProp> width;
     std::optional<LengthProp> height;
+    std::optional<LengthProp> rx;
+    std::optional<LengthProp> ry;
+    bool clip = false;
     std::vector<NodeIR> children;
+};
+
+struct MaskIR {
+    MaskMethod method = MaskMethod::Alpha;
+    std::shared_ptr<NodeIR> node;
+    SourceSpan span;
 };
 
 struct ParamBindingIR {
@@ -143,6 +158,10 @@ struct NodeIR {
     std::optional<BoolProp> visible;
     std::optional<std::string> style_ref;
     std::optional<std::string> clip_path;
+    std::shared_ptr<NodeIR> clip_node;
+    std::optional<MaskIR> mask;
+    std::vector<EffectIR> effects;
+    std::optional<BlendMode> blend;
 
     std::vector<AnchorDeclIR> anchors;
     std::optional<AnchorLinkIR> anchor_link;
