@@ -44,7 +44,16 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
 
 Supported node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
 
-A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 100 0 Z"`) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50 50 0 0 1 100 0 Z"`, supporting `M/L/H/V/C/S/Q/T/A/Z` absolute & relative) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+
+**Typography & Curved Text-on-Path (`type: text` & `styles/`):**
+- Multi-line layout: `text_align: left | center | right`, `max_width`, `max_height`, `wrap: none | word | character | smart | ellipsis` (defaults to `word` when `max_width` is set), `line_height`, `letter_spacing`, and `italic` (`true`/`false` or shear in `[0.0, 0.5]`), reusable via `styles/`.
+- Curved text (`path:`): places glyphs along any SVG path `d` string (including `A`/`a` arcs) with animatable `start_offset` (`%` of arc length or `px`), `text_align`, `side: left | right`, and `path_overflow: clip | wrap | extend` (`clip` default for open paths, `wrap` default for closed `Z` paths).
+
+**Transform Origin, Uniform Scale & Self-Fill Stroke:**
+- `origin:` sets the local transform pivot for `rotate`/`scale`/`scale_x`/`scale_y` (any built-in anchor keyword, `[ox, oy]` in `%`/`px`, or `$point_var`; default `origin`).
+- `scale:` sets uniform proportional scaling (animatable; overridden per-axis by `scale_x`/`scale_y`).
+- `stroke.color: fill` (inline or via `styles/`) inherits the node's resolved solid `fill` color (`E316` if no solid fill).
 
 **Gradients (`fill`, `artboard.background`, `styles/`, and `stroke.color`):**
 - Native multi-stop gradients (`stops[N]{offset,color}:`, `spread: pad | reflect | repeat`):
@@ -78,6 +87,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 10
 ## 5. Composition, Templates, Slots & Theming
 
 - **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
+- **`vars:`** declares sequential graphic-local computed constants (scalars and `[x, y]` points) after `params:` and `artboard`/`bounds`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
 - **`use:` / `with:` / `slots:`** instantiates components or templates (either as a top-level scene delegating to a template or via a `type: use` node), passing parameter overrides and injecting child nodes into named `type: slot` placeholders.
 - **Imports:** `@palettes/<id>`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
 
@@ -86,9 +96,10 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 L 10
 ## 6. Named Anchors (`pin` & `attach`)
 
 Every node provides 10 built-in anchors (`origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`) plus custom `anchors: { name: [x, y] }`.
+- **Global cross-subtree targeting:** `artboard.<anchor>` is valid at any nesting depth; unqualified targets resolve lexically upward through enclosing ancestor scopes; qualified paths (`<group>.<child>.<anchor>`) resolve downward into subtrees.
 - **`pin` (position-only):** aligns `self` anchor to `<target>.<anchor>` `+ offset` without inheriting target's rotation or scale (ideal for layout).
 - **`attach` (rigid joint):** inherits target's full world position, rotation, and scale at `<target>.<anchor>` (ideal for components and articulated animation rigs).
-- Circular anchor dependencies are rejected with `E404` reporting the full cycle.
+- Circular anchor dependencies across any subtree depth are rejected with `E404` reporting the full cycle.
 
 ---
 

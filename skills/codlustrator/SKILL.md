@@ -123,7 +123,11 @@ entries:
 
 Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`.
 
-- `path` accepts **either** `d: "M 0 0 L 100 0 Z"` **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- **Typography & Curved Text (`type: text` & `styles/`):**
+  - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height`, `wrap: none|word|character|smart|ellipsis`, `line_height`, `letter_spacing`, `italic` (`true`/`false` or `0.0..0.5`).
+  - Curved `text_path`: `path: "M ... A ..."`, `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`.
+- **Transforms & Strokes:** `origin: center | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale`; `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color.
 - **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
   - `linear`: `angle` (or `from: [x1, y1]` + `to: [x2, y2]`), `spread: pad|reflect|repeat`, `stops[N]{offset,color}:`.
   - `radial`: `center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`, `spread`, `stops[N]{offset,color}:`.
@@ -143,9 +147,10 @@ Node `type` values: `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `tex
 
 ## Composition, Templates & Named Anchors
 
-- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
+- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`, and private sequential constants under `vars:` (scalars and `[x, y]` points usable via `$pt`, `$pt.x`, `$pt.y` in expressions, `polygon.points`, `anchors`, `offset`, `origin`).
 - Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`).
 - Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }`.
+- **Global cross-subtree anchors:** `artboard.<anchor>` works at any depth; targets resolve lexically upward (`backdrop.floor_center`) or via qualified paths (`cat.body.neck_socket`).
 - **`pin`** (position-only layout): aligns `self` anchor to `<target>.<anchor>` + optional `offset: [dx, dy]` without inheriting target rotation/scale.
 - **`attach`** (rigid joint): inherits target's full translation, rotation, and scale at `<target>.<anchor>`.
 - Circular anchor dependencies are rejected (`E404`).
@@ -166,6 +171,6 @@ timeline:
         2.0s,-20deg,linear
 ```
 
-- **Animatable properties:** `x`, `y`, `rotate`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
+- **Animatable properties:** `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `start_offset`, `line_height`, `letter_spacing`, gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
