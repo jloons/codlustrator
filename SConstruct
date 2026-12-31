@@ -85,7 +85,7 @@ core_lib = SConscript(
     exports=["firstparty_env", "thorvg_inc"],
 )
 
-cli_bin = SConscript(
+cli_bin, cli_lib = SConscript(
     "cli/SConscript",
     variant_dir=f"{build_dir}/cli",
     duplicate=0,
@@ -108,6 +108,7 @@ test_bin = SConscript(
     duplicate=0,
     exports=[
         "firstparty_env",
+        "cli_lib",
         "core_lib",
         "expr_lib",
         "fonts_lib",

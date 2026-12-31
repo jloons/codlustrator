@@ -11,12 +11,18 @@ Import(
 )
 
 env = firstparty_env.Clone()
+env.Append(CPPPATH=[Dir("#")])
+
+cli_lib = env.StaticLibrary(
+    target="codelustrator_cli",
+    source=["app.cpp"],
+)
 
 cli_bin = env.Program(
     target=f"#{build_dir}/bin/codelustrator",
     source=["main.cpp"],
-    LIBS=[core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
+    LIBS=[cli_lib, core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
     list(env["LIBS"]),
 )
 
-Return("cli_bin")
+Return("cli_bin", "cli_lib")
