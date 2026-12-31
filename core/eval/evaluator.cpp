@@ -1,5 +1,6 @@
 #include "eval/evaluator.h"
 
+#include "eval/animation.h"
 #include "expr/evaluator.h"
 #include "fonts/font_resolver.h"
 #include "loader/project_loader.h"
@@ -260,6 +261,8 @@ struct ScopeFrame {
     const ir::PaletteIR* active_palette = nullptr;
     std::unordered_map<std::string, expr::ExprValue> params;
     std::unordered_map<std::string, const ir::SlotBindingIR*> slots;
+    std::unordered_map<std::string, const ir::TrackIR*> tracks;
+    double sampled_time_sec = 0.0;
 };
 
 struct PendingNode {
@@ -385,6 +388,22 @@ public:
 
         if (root_scope.active_palette) {
             scene.active_palette_id = root_scope.active_palette->id;
+        }
+
+        // Register timeline tracks (from template and/or concrete scene).
+        auto apply_timeline = [&](const std::optional<ir::TimelineIR>& tl) {
+            if (!tl.has_value()) return;
+            scene.duration_sec = std::max(scene.duration_sec, tl->duration_sec);
+            scene.loop = tl->loop;
+            root_scope.sampled_time_sec =
+                sample_timeline_time(options_.time_sec, tl->duration_sec, tl->loop);
+            for (const auto& tr : tl->tracks) {
+                root_scope.tracks[tr.target_node_id + "." + tr.property_name] = &tr;
+            }
+        };
+        apply_timeline(render_graphic->timeline);
+        if (target_g != render_graphic) {
+            apply_timeline(target_g->timeline);
         }
 
         // 5. Evaluate root artboard (percent disallowed!).
@@ -809,14 +828,114 @@ private:
         return res.has_value() ? res.value() : std::string{};
     }
 
-    EvaluatedStroke eval_stroke(const ir::StrokeIR& s, const ScopeFrame& scope) {
+    const ir::TrackIR* find_track(const ScopeFrame& scope, std::string_view node_id,
+                                  std::string_view prop_name) const noexcept {
+        if (node_id.empty() || scope.tracks.empty()) return nullptr;
+        std::string key;
+        key.reserve(node_id.size() + 1 + prop_name.size());
+        key.append(node_id);
+        key.push_back('.');
+        key.append(prop_name);
+        auto it = scope.tracks.find(key);
+        return it == scope.tracks.end() ? nullptr : it->second;
+    }
+
+    std::optional<double> eval_track_length(const ir::TrackIR& track, double sampled_time,
+                                            const expr::ExprContext& ctx) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        auto ra = expr::eval_length_px(s.a->value.text, s.a->span, ctx);
+        if (!ra.ok()) {
+            diags_.append(ra.take_diagnostics());
+            return std::nullopt;
+        }
+        if (s.a == s.b || s.eased_t == 0.0) return ra.value();
+        auto rb = expr::eval_length_px(s.b->value.text, s.b->span, ctx);
+        if (!rb.ok()) {
+            diags_.append(rb.take_diagnostics());
+            return std::nullopt;
+        }
+        return ra.value() + (rb.value() - ra.value()) * s.eased_t;
+    }
+
+    std::optional<double> eval_track_number(const ir::TrackIR& track, double sampled_time,
+                                            const expr::ExprContext& ctx) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        auto ra = expr::eval_expression(s.a->value.text, s.a->span, ctx);
+        if (!ra.ok() || !ra.value().is_number()) {
+            if (!ra.ok()) diags_.append(ra.take_diagnostics());
+            return std::nullopt;
+        }
+        if (s.a == s.b || s.eased_t == 0.0) return ra.value().as_number();
+        auto rb = expr::eval_expression(s.b->value.text, s.b->span, ctx);
+        if (!rb.ok() || !rb.value().is_number()) {
+            if (!rb.ok()) diags_.append(rb.take_diagnostics());
+            return std::nullopt;
+        }
+        return ra.value().as_number() +
+               (rb.value().as_number() - ra.value().as_number()) * s.eased_t;
+    }
+
+    std::optional<double> eval_track_angle(const ir::TrackIR& track, double sampled_time,
+                                           const expr::ExprContext& ctx) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        auto ra = expr::eval_angle_deg(s.a->value.text, s.a->span, ctx);
+        if (!ra.ok()) {
+            diags_.append(ra.take_diagnostics());
+            return std::nullopt;
+        }
+        if (s.a == s.b || s.eased_t == 0.0) return ra.value();
+        auto rb = expr::eval_angle_deg(s.b->value.text, s.b->span, ctx);
+        if (!rb.ok()) {
+            diags_.append(rb.take_diagnostics());
+            return std::nullopt;
+        }
+        return ra.value() + (rb.value() - ra.value()) * s.eased_t;
+    }
+
+    std::optional<EvaluatedColor> eval_track_color(const ir::TrackIR& track, double sampled_time,
+                                                   const expr::ExprContext& ctx) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        auto ra = expr::eval_color(s.a->value.text, s.a->span, ctx);
+        if (!ra.ok()) {
+            diags_.append(ra.take_diagnostics());
+            return std::nullopt;
+        }
+        if (s.a == s.b || s.eased_t == 0.0) return ra.value();
+        auto rb = expr::eval_color(s.b->value.text, s.b->span, ctx);
+        if (!rb.ok()) {
+            diags_.append(rb.take_diagnostics());
+            return std::nullopt;
+        }
+        auto lerp_u8 = [&](uint8_t c0, uint8_t c1) -> uint8_t {
+            const double v =
+                static_cast<double>(c0) + (static_cast<double>(c1) - static_cast<double>(c0)) * s.eased_t;
+            return static_cast<uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+        };
+        return EvaluatedColor{
+            lerp_u8(ra.value().r, rb.value().r),
+            lerp_u8(ra.value().g, rb.value().g),
+            lerp_u8(ra.value().b, rb.value().b),
+            lerp_u8(ra.value().a, rb.value().a),
+        };
+    }
+
+    EvaluatedStroke eval_stroke(const ir::StrokeIR& s, const ScopeFrame& scope,
+                                std::string_view node_id = {}) {
         EvaluatedStroke out;
         auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
         auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
-        if (s.color.has_value()) {
+        if (const auto* tr = find_track(scope, node_id, "stroke.color")) {
+            if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) out.color = *c;
+        } else if (s.color.has_value()) {
             if (auto c = eval_color_prop(*s.color, hctx)) out.color = *c;
         }
-        if (s.width.has_value()) {
+        if (const auto* tr = find_track(scope, node_id, "stroke.width")) {
+            if (auto w = eval_track_length(*tr, scope.sampled_time_sec, dctx)) out.width = *w;
+        } else if (s.width.has_value()) {
             if (auto w = eval_length_prop(*s.width, dctx)) out.width = *w;
         }
         if (!s.cap.empty()) out.cap = s.cap;
@@ -908,12 +1027,34 @@ private:
                 }
             }
 
-            if (ir_node.x) pn.local_x = eval_length_prop(*ir_node.x, hctx).value_or(0.0);
-            if (ir_node.y) pn.local_y = eval_length_prop(*ir_node.y, vctx).value_or(0.0);
-            if (ir_node.rotate) pn.local_rotate = eval_angle_prop(*ir_node.rotate, hctx).value_or(0.0);
-            if (ir_node.scale_x) pn.local_sx = eval_number_prop(*ir_node.scale_x, hctx).value_or(1.0);
-            if (ir_node.scale_y) pn.local_sy = eval_number_prop(*ir_node.scale_y, hctx).value_or(1.0);
-            if (ir_node.opacity) {
+            if (const auto* tr = find_track(scope, ir_node.id, "x")) {
+                pn.local_x = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else if (ir_node.x) {
+                pn.local_x = eval_length_prop(*ir_node.x, hctx).value_or(0.0);
+            }
+            if (const auto* tr = find_track(scope, ir_node.id, "y")) {
+                pn.local_y = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+            } else if (ir_node.y) {
+                pn.local_y = eval_length_prop(*ir_node.y, vctx).value_or(0.0);
+            }
+            if (const auto* tr = find_track(scope, ir_node.id, "rotate")) {
+                pn.local_rotate = eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+            } else if (ir_node.rotate) {
+                pn.local_rotate = eval_angle_prop(*ir_node.rotate, hctx).value_or(0.0);
+            }
+            if (const auto* tr = find_track(scope, ir_node.id, "scale_x")) {
+                pn.local_sx = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+            } else if (ir_node.scale_x) {
+                pn.local_sx = eval_number_prop(*ir_node.scale_x, hctx).value_or(1.0);
+            }
+            if (const auto* tr = find_track(scope, ir_node.id, "scale_y")) {
+                pn.local_sy = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+            } else if (ir_node.scale_y) {
+                pn.local_sy = eval_number_prop(*ir_node.scale_y, hctx).value_or(1.0);
+            }
+            if (const auto* tr = find_track(scope, ir_node.id, "opacity")) {
+                pn.node.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+            } else if (ir_node.opacity) {
                 pn.node.opacity = eval_number_prop(*ir_node.opacity, hctx).value_or(1.0);
             } else if (base_style && base_style->opacity) {
                 pn.node.opacity = eval_number_prop(*base_style->opacity, hctx).value_or(1.0);
@@ -925,22 +1066,53 @@ private:
             if (const auto* r = std::get_if<ir::RectIR>(&ir_node.payload)) {
                 pn.node.type_name = "rect";
                 EvaluatedRect er;
-                er.width = eval_length_prop(r->width, hctx).value_or(0.0);
-                er.height = eval_length_prop(r->height, vctx).value_or(0.0);
-                if (r->rx) er.rx = eval_length_prop(*r->rx, hctx).value_or(0.0);
-                if (r->ry) er.ry = eval_length_prop(*r->ry, vctx).value_or(0.0);
-                if (r->fill) er.fill = eval_color_prop(*r->fill, hctx);
-                else if (base_style && base_style->fill) er.fill = eval_color_prop(*base_style->fill, hctx);
-                if (r->stroke) er.stroke = eval_stroke(*r->stroke, scope);
-                else if (base_style && base_style->stroke) er.stroke = eval_stroke(*base_style->stroke, scope);
+                if (const auto* tr = find_track(scope, ir_node.id, "width")) {
+                    er.width = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else {
+                    er.width = eval_length_prop(r->width, hctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "height")) {
+                    er.height = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                } else {
+                    er.height = eval_length_prop(r->height, vctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "rx")) {
+                    er.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                } else if (r->rx) {
+                    er.rx = eval_length_prop(*r->rx, hctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "ry")) {
+                    er.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                } else if (r->ry) {
+                    er.ry = eval_length_prop(*r->ry, vctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "fill")) {
+                    er.fill = eval_track_color(*tr, scope.sampled_time_sec, hctx);
+                } else if (r->fill) {
+                    er.fill = eval_color_prop(*r->fill, hctx);
+                } else if (base_style && base_style->fill) {
+                    er.fill = eval_color_prop(*base_style->fill, hctx);
+                }
+                if (r->stroke) er.stroke = eval_stroke(*r->stroke, scope, ir_node.id);
+                else if (base_style && base_style->stroke) {
+                    er.stroke = eval_stroke(*base_style->stroke, scope, ir_node.id);
+                }
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, er.width, er.height};
                 pn.node.payload = std::move(er);
             } else if (const auto* c = std::get_if<ir::CircleIR>(&ir_node.payload)) {
                 pn.node.type_name = "circle";
                 EvaluatedCircle ec;
-                ec.r = eval_length_prop(c->r, dctx).value_or(0.0);
-                if (c->fill) ec.fill = eval_color_prop(*c->fill, hctx);
-                if (c->stroke) ec.stroke = eval_stroke(*c->stroke, scope);
+                if (const auto* tr = find_track(scope, ir_node.id, "r")) {
+                    ec.r = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0);
+                } else {
+                    ec.r = eval_length_prop(c->r, dctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, ir_node.id, "fill")) {
+                    ec.fill = eval_track_color(*tr, scope.sampled_time_sec, hctx);
+                } else if (c->fill) {
+                    ec.fill = eval_color_prop(*c->fill, hctx);
+                }
+                if (c->stroke) ec.stroke = eval_stroke(*c->stroke, scope, ir_node.id);
                 pn.node.local_bounds = WorldBounds{0.0, 0.0, ec.r * 2.0, ec.r * 2.0};
                 pn.node.payload = std::move(ec);
             } else if (const auto* e = std::get_if<ir::EllipseIR>(&ir_node.payload)) {

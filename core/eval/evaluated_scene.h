@@ -129,6 +129,8 @@ struct EvaluatedScene {
     double artboard_h = 0.0;
     double dpi = 96.0;
     double time_sec = 0.0;
+    double duration_sec = 0.0;
+    bool loop = false;
     std::string active_palette_id;
     std::optional<EvaluatedColor> background;
     std::vector<EvaluatedNode> nodes;
