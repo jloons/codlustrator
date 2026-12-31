@@ -1,0 +1,41 @@
+// Reusable corner pill badge component
+kind: component
+params:
+  label:
+    type: String
+    default: "LIVE"
+  palette:
+    type: Palette
+    default: @project.palette
+  width:
+    type: Length
+    default: 120px
+  height:
+    type: Length
+    default: 40px
+
+bounds:
+  width: $width
+  height: $height
+
+anchors:
+  mount: [50%, 50%]
+
+nodes:
+  - id: pill
+    type: rect
+    x: 0px
+    y: 0px
+    width: 100%
+    height: 100%
+    rx: 20px
+    fill: $palette.primary
+  - id: badge_text
+    type: text
+    content: "${label}"
+    font: @fonts/typography.display
+    size: 15px
+    fill: $palette.text
+    pin:
+      self: center
+      target: pill.center

@@ -1,0 +1,9 @@
+// Reusable local vector library imported by examples/flyer
+name: flyer-lib
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  styles: styles
+  fonts: fonts

@@ -1,0 +1,27 @@
+// Concrete flyer instantiating the A5 template and composing modular sections
+kind: scene
+use: ./templates/event-flyer.toon
+with:
+  title: "CODELUSTRATOR LIVE"
+  subtitle: "Vector Graphics as Code"
+  date: "2026-12-31"
+slots:
+  header:
+    - id: top_header
+      type: use
+      ref: ./components/header.toon
+      with:
+        eyebrow: "CODELUSTRATOR · MVP DEMO"
+  corner_badge:
+    - id: featured_badge
+      type: use
+      ref: ./components/badge.toon
+      with:
+        label: "A5 PRINT"
+      rotate: -8deg
+  footer:
+    - id: cta_footer
+      type: use
+      ref: ./components/footer.toon
+      with:
+        cta: "DEC 31 · OPEN SOURCE"

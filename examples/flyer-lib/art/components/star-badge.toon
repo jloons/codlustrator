@@ -1,0 +1,22 @@
+// Reusable vector star emblem component
+kind: component
+params:
+  color:
+    type: Color
+    default: "#00e5ff"
+  size:
+    type: Length
+    default: 36px
+
+bounds:
+  width: $size
+  height: $size
+
+anchors:
+  tip: [50%, 0%]
+
+nodes:
+  - id: star_diamond
+    type: path
+    d: "M 18 0 L 24 12 L 36 18 L 24 24 L 18 36 L 12 24 L 0 18 L 12 12 Z"
+    fill: $color

@@ -1,0 +1,49 @@
+// Reusable flyer header section composing an icon from @flyerlib
+kind: component
+params:
+  eyebrow:
+    type: String
+    default: "OPEN SOURCE SHOWCASE"
+  palette:
+    type: Palette
+    default: @project.palette
+  width:
+    type: Length
+    default: 420px
+  height:
+    type: Length
+    default: 44px
+
+bounds:
+  width: $width
+  height: $height
+
+nodes:
+  - id: header_bar
+    type: rect
+    x: 0px
+    y: 0px
+    width: 100%
+    height: 100%
+    rx: 10px
+    fill: "alpha($palette.accent, 0.12)"
+    anchors:
+      icon_pin: [24px, 50%]
+      label_pin: [54%, 50%]
+  - id: header_star
+    type: use
+    ref: @flyerlib/components/star-badge
+    with:
+      color: "$palette.accent"
+    pin:
+      self: center
+      target: header_bar.icon_pin
+  - id: header_label
+    type: text
+    content: "${eyebrow}"
+    font: @fonts/typography.display
+    size: 14px
+    fill: $palette.accent
+    pin:
+      self: center
+      target: header_bar.label_pin

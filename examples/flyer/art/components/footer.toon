@@ -1,0 +1,41 @@
+// Reusable CTA footer bar component
+kind: component
+params:
+  cta:
+    type: String
+    default: "DEC 31 · OPEN SOURCE"
+  palette:
+    type: Palette
+    default: @project.palette
+  width:
+    type: Length
+    default: 440px
+  height:
+    type: Length
+    default: 52px
+
+bounds:
+  width: $width
+  height: $height
+
+nodes:
+  - id: footer_pill
+    type: rect
+    x: 0px
+    y: 0px
+    width: 100%
+    height: 100%
+    rx: 14px
+    fill: $palette.surface
+    stroke:
+      color: $palette.primary
+      width: 2px
+  - id: footer_text
+    type: text
+    content: "${cta}"
+    font: @fonts/typography.display
+    size: 16px
+    fill: $palette.accent
+    pin:
+      self: center
+      target: footer_pill.center

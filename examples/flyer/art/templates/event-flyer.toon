@@ -1,0 +1,78 @@
+// Reusable A5 parameterized flyer template with slots and named anchors
+kind: template
+params:
+  title:
+    type: String
+  subtitle:
+    type: String
+    default: "Vector Graphics as Code"
+  date:
+    type: String
+  palette:
+    type: Palette
+    default: @project.palette
+
+artboard:
+  width: 148mm     // A5 width converted via DPI
+  height: 210mm    // A5 height converted via DPI
+  background: $palette.bg
+
+nodes:
+  - id: header_slot
+    type: slot
+    name: header
+    pin:
+      self: top-center
+      target: artboard.top-center
+      offset: [0px, 12mm]
+
+  - id: hero_card
+    type: rect
+    x: 8%
+    y: 16%
+    width: 84%
+    height: 44%
+    rx: 18px
+    fill: $palette.surface
+    stroke:
+      color: "alpha($palette.accent, 0.35)"
+      width: 2px
+    anchors:
+      badge_socket: [92%, 14%]
+      title_anchor: [50%, 44%]
+      subtitle_anchor: [50%, 66%]
+
+  - id: badge_slot
+    type: slot
+    name: corner_badge
+    attach:
+      self: center
+      target: hero_card.badge_socket
+
+  - id: headline
+    type: text
+    content: "${title}"
+    font: @fonts/typography.display
+    size: 26px
+    fill: $palette.text
+    pin:
+      self: center
+      target: hero_card.title_anchor
+
+  - id: subheadline
+    type: text
+    content: "${subtitle}"
+    font: @fonts/typography.body
+    size: 18px
+    fill: $palette.accent
+    pin:
+      self: center
+      target: hero_card.subtitle_anchor
+
+  - id: footer_slot
+    type: slot
+    name: footer
+    pin:
+      self: bottom-center
+      target: artboard.bottom-center
+      offset: [0px, -12mm]

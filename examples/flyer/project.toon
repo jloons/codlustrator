@@ -1,0 +1,19 @@
+// Reference MVP Flyer project manifest
+name: event-flyer-mvp
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  styles: styles
+  fonts: fonts
+
+defaults:
+  dpi: 96
+  palette: @palettes/neon-night
+
+deps:
+  flyerlib: ../flyer-lib
+
+entries:
+  default: @art/concert-flyer
