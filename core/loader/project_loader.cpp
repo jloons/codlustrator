@@ -1,5 +1,6 @@
 #include "loader/project_loader.h"
 
+#include "ir/schema_registry.h"
 #include "toon/parser.h"
 
 #include <algorithm>
@@ -98,10 +99,7 @@ std::optional<double> parse_time_seconds(std::string_view sv) noexcept {
 }
 
 bool is_animatable_property(std::string_view prop) noexcept {
-    return prop == "x" || prop == "y" || prop == "rotate" || prop == "scale_x" ||
-           prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
-           prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" ||
-           prop == "stroke.color" || prop == "stroke.width";
+    return ir::is_known_animatable_property(prop);
 }
 
 std::optional<ir::EasingIR> parse_easing_spec(std::string_view sv) {
@@ -244,6 +242,7 @@ private:
             diags_.add_error("E201", "project manifest must be a key-value object", root.span);
             return manifest;
         }
+        ir::validate_object_keys(root, ir::manifest_schema(), diags_);
 
         if (const auto* name = root.get("name"); name && name->is_string()) {
             manifest.name = name->as_string();
@@ -259,6 +258,7 @@ private:
             if (!paths->is_object()) {
                 diags_.add_error("E201", "'paths' in project.toon must be an object", paths->span);
             } else {
+                ir::validate_object_keys(*paths, ir::manifest_paths_schema(), diags_);
                 if (const auto* v = paths->get("art"); v && v->is_string()) {
                     manifest.paths.art = v->as_string();
                 }
@@ -282,6 +282,7 @@ private:
                 diags_.add_error("E201", "'defaults' in project.toon must be an object",
                                  defaults->span);
             } else {
+                ir::validate_object_keys(*defaults, ir::manifest_defaults_schema(), diags_);
                 if (const auto* dpi = defaults->get("dpi")) {
                     if (!dpi->is_number() || dpi->as_number() <= 0.0) {
                         diags_.add_error("E201", "'defaults.dpi' must be a positive number",
@@ -329,6 +330,7 @@ private:
             diags_.add_error("E203", "'stroke' must be an object", node.span);
             return stroke;
         }
+        ir::validate_object_keys(node, ir::stroke_schema(), diags_);
         if (const auto* c = node.get("color")) {
             stroke.color = parse_color_prop(*c);
         }
@@ -359,6 +361,7 @@ private:
                 diags_.add_error("E203", "palette file must declare 'kind: palette'", root.span);
                 continue;
             }
+            ir::validate_object_keys(root, ir::palette_schema(), diags_);
 
             if (auto it = seen.find(stem); it != seen.end()) {
                 diags_.add_error("E202", "duplicate palette id '" + stem + "'", root.span,
@@ -379,6 +382,7 @@ private:
 
             if (colors->is_array()) {
                 for (const auto& row : colors->as_array()) {
+                    ir::validate_object_keys(row, ir::palette_row_schema(), diags_);
                     const auto* cid = row.get("id");
                     const auto* cval = row.get("value");
                     if (!cid || !cval) {
@@ -403,16 +407,39 @@ private:
         }
     }
 
-    ir::StyleIR parse_style_obj(std::string id, const toon::DocNode& obj) {
+    ir::StyleIR parse_style_obj(std::string id, const toon::DocNode& obj,
+                                const ir::ObjectSchema& schema) {
         ir::StyleIR style;
         style.id = std::move(id);
         style.span = obj.span;
+        ir::validate_object_keys(obj, schema, diags_);
         if (const auto* fill = obj.get("fill")) {
             style.fill = parse_color_prop(*fill);
         }
-        if (const auto* stroke = obj.get("stroke")) {
-            style.stroke = parse_stroke(*stroke);
+
+        const auto* nested_stroke = obj.get("stroke");
+        const auto* flat_color = obj.get("stroke.color");
+        const auto* flat_width = obj.get("stroke.width");
+        const auto* flat_cap = obj.get("stroke.cap");
+        const auto* flat_join = obj.get("stroke.join");
+        const bool has_flat_stroke = flat_color || flat_width || flat_cap || flat_join;
+
+        if (nested_stroke && has_flat_stroke) {
+            diags_.add_error("E203",
+                             "cannot mix nested 'stroke' object with flat 'stroke.*' fields",
+                             obj.span);
+        } else if (nested_stroke) {
+            style.stroke = parse_stroke(*nested_stroke);
+        } else if (has_flat_stroke) {
+            ir::StrokeIR st;
+            st.span = obj.span;
+            if (flat_color) st.color = parse_color_prop(*flat_color);
+            if (flat_width) st.width = parse_length_prop(*flat_width);
+            if (flat_cap && flat_cap->is_string()) st.cap = flat_cap->as_string();
+            if (flat_join && flat_join->is_string()) st.join = flat_join->as_string();
+            style.stroke = std::move(st);
         }
+
         if (const auto* opacity = obj.get("opacity")) {
             style.opacity = parse_number_prop(*opacity);
         }
@@ -453,8 +480,9 @@ private:
             }
 
             if (kind->as_string() == "style") {
-                register_style(parse_style_obj(stem, root));
+                register_style(parse_style_obj(stem, root, ir::style_schema()));
             } else if (kind->as_string() == "style_collection") {
+                ir::validate_object_keys(root, ir::style_collection_schema(), diags_);
                 const auto* styles = root.get("styles");
                 if (!styles) {
                     diags_.add_error("E203", "style_collection requires 'styles'", root.span);
@@ -462,7 +490,8 @@ private:
                 }
                 if (styles->is_object()) {
                     for (const auto& f : styles->as_object()) {
-                        register_style(parse_style_obj(stem + "." + f.key, f.value));
+                        register_style(
+                            parse_style_obj(stem + "." + f.key, f.value, ir::style_entry_schema()));
                     }
                 } else if (styles->is_array()) {
                     for (const auto& row : styles->as_array()) {
@@ -471,7 +500,8 @@ private:
                             diags_.add_error("E203", "style_collection row requires 'id'", row.span);
                             continue;
                         }
-                        register_style(parse_style_obj(stem + "." + sid->as_string(), row));
+                        register_style(parse_style_obj(stem + "." + sid->as_string(), row,
+                                                       ir::style_row_schema()));
                     }
                 }
             } else {
@@ -481,10 +511,12 @@ private:
         }
     }
 
-    std::optional<ir::FontDeclIR> parse_font_entry(std::string id, const toon::DocNode& obj) {
+    std::optional<ir::FontDeclIR> parse_font_entry(std::string id, const toon::DocNode& obj,
+                                                   const ir::ObjectSchema& schema) {
         ir::FontDeclIR font;
         font.id = std::move(id);
         font.span = obj.span;
+        ir::validate_object_keys(obj, schema, diags_);
 
         const auto* src = obj.get("source");
         if (!src || !src->is_string()) {
@@ -549,10 +581,11 @@ private:
             }
 
             if (kind->as_string() == "font") {
-                if (auto f = parse_font_entry(stem, root)) {
+                if (auto f = parse_font_entry(stem, root, ir::font_file_schema())) {
                     register_font(std::move(*f));
                 }
             } else if (kind->as_string() == "font_collection") {
+                ir::validate_object_keys(root, ir::font_collection_schema(), diags_);
                 const auto* fonts = root.get("fonts");
                 if (!fonts || !fonts->is_array()) {
                     diags_.add_error("E203", "font_collection requires tabular/array 'fonts'",
@@ -565,7 +598,8 @@ private:
                         diags_.add_error("E203", "font_collection row requires 'id'", row.span);
                         continue;
                     }
-                    if (auto f = parse_font_entry(stem + "." + fid->as_string(), row)) {
+                    if (auto f = parse_font_entry(stem + "." + fid->as_string(), row,
+                                                  ir::font_row_schema())) {
                         register_font(std::move(*f));
                     }
                 }
@@ -608,6 +642,7 @@ private:
                              link_node.span);
             return std::nullopt;
         }
+        ir::validate_object_keys(link_node, ir::anchor_link_schema(), diags_);
         ir::AnchorLinkIR link;
         link.mode = mode;
         link.span = link_node.span;
@@ -718,6 +753,7 @@ private:
         std::vector<ir::PathCommandIR> cmds;
         cmds.reserve(cmds_field->as_array().size());
         for (const auto& row : cmds_field->as_array()) {
+            ir::validate_object_keys(row, ir::path_command_row_schema(), diags_);
             const auto* op_node = row.get("op");
             if (!op_node || !op_node->is_string() || op_node->as_string().size() != 1) {
                 diags_.add_error("E212", "path command row requires single-character 'op'",
@@ -808,6 +844,9 @@ private:
             return std::nullopt;
         }
         const std::string& type = type_node->as_string();
+        if (const ir::ObjectSchema* nschema = ir::node_schema(type)) {
+            ir::validate_object_keys(obj, *nschema, diags_);
+        }
 
         if (type == "rect") {
             const auto* w = obj.get("width");
@@ -877,6 +916,7 @@ private:
                                                        parse_length_prop(pt.as_array()[1]),
                                                        pt.span});
                 } else if (pt.is_object() && pt.get("x") && pt.get("y")) {
+                    ir::validate_object_keys(pt, ir::point_object_schema(), diags_);
                     p.points.push_back(ir::PointExprIR{parse_length_prop(*pt.get("x")),
                                                        parse_length_prop(*pt.get("y")), pt.span});
                 } else {
@@ -966,6 +1006,7 @@ private:
             diags_.add_error("E217", "'timeline' must be an object", tl_node.span);
             return std::nullopt;
         }
+        ir::validate_object_keys(tl_node, ir::timeline_schema(), diags_);
 
         ir::TimelineIR tl;
         tl.span = tl_node.span;
@@ -1001,6 +1042,7 @@ private:
                     diags_.add_error("E217", "timeline track entry must be an object", tnode.span);
                     continue;
                 }
+                ir::validate_object_keys(tnode, ir::track_schema(), diags_);
                 const auto* target = tnode.get("target");
                 if (!target || !target->is_string()) {
                     diags_.add_error("E217", "timeline track requires 'target: <node_id>.<prop>'",
@@ -1037,6 +1079,7 @@ private:
 
                 double prev_t = -1.0;
                 for (const auto& row : kfs->as_array()) {
+                    ir::validate_object_keys(row, ir::keyframe_schema(), diags_);
                     const auto* kt = row.get("time");
                     const auto* kv = row.get("value");
                     if (!kt || !kv) {
@@ -1129,12 +1172,14 @@ private:
                                  kind->span);
                 continue;
             }
+            ir::validate_object_keys(root, ir::graphic_schema(graphic.kind), diags_);
 
             if (const auto* params = root.get("params")) {
                 if (!params->is_object()) {
                     diags_.add_error("E215", "'params' must be an object", params->span);
                 } else {
                     for (const auto& f : params->as_object()) {
+                        ir::validate_object_keys(f.value, ir::param_decl_schema(), diags_);
                         const auto* type_field = f.value.get("type");
                         if (!type_field || !type_field->is_string()) {
                             diags_.add_error("E215",
@@ -1163,6 +1208,7 @@ private:
             }
 
             if (const auto* ab = root.get("artboard")) {
+                ir::validate_object_keys(*ab, ir::artboard_schema(), diags_);
                 const auto* w = ab->get("width");
                 const auto* h = ab->get("height");
                 if (!w || !h) {
@@ -1180,6 +1226,7 @@ private:
             }
 
             if (const auto* b = root.get("bounds")) {
+                ir::validate_object_keys(*b, ir::bounds_schema(), diags_);
                 const auto* w = b->get("width");
                 const auto* h = b->get("height");
                 if (!w || !h) {

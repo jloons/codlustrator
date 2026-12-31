@@ -199,3 +199,82 @@ TEST_CASE("ProjectLoader reports E200 when project.toon is missing") {
     REQUIRE(res.diagnostics().error_count() == 1);
     CHECK(res.diagnostics().items()[0].code == "E200");
 }
+
+TEST_CASE("ProjectLoader enforces strict E220 schema validation with actionable hints") {
+    TempDir tmp("strict_e220");
+    tmp.write_file("project.toon", "name: strict-demo\nunknown_root: 123\n");
+    tmp.write_file("styles/bad_style.toon", R"(kind: style
+styles[1]{id,opacity}:
+  a,0.5
+)");
+    tmp.write_file("art/comp.toon", R"(kind: component
+width: 100px
+height: 100px
+nodes:
+  - id: g
+    type: group
+    children:
+      - id: c
+        type: circle
+        r: 10px
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: dot
+    type: circle
+    cx: 50px
+    cy: 50px
+    r: 10px
+  - id: lbl
+    type: text
+    content: "Hi"
+    align: center
+)");
+
+    auto res = loader::load_project(tmp.path);
+    CHECK_FALSE(res.ok());
+    const std::string formatted = res.diagnostics().format_all();
+    CHECK(formatted.find("E220") != std::string::npos);
+    CHECK(formatted.find("unknown_root") != std::string::npos);
+    CHECK(formatted.find("did you mean 'kind: style_collection'?") != std::string::npos);
+    CHECK(formatted.find("use 'bounds: { width: ..., height: ... }'") != std::string::npos);
+    CHECK(formatted.find("did you mean 'nodes'?") != std::string::npos);
+    CHECK(formatted.find("use 'x' or 'pin'") != std::string::npos);
+    CHECK(formatted.find("unknown property 'align' on text node") != std::string::npos);
+}
+
+TEST_CASE("ProjectLoader supports tabular dotted stroke.* columns in style_collection") {
+    TempDir tmp("tabular_stroke_style");
+    tmp.write_file("project.toon", "name: style-tbl\n");
+    tmp.write_file("styles/cat.toon", R"(kind: style_collection
+styles[2]{id,stroke.width,stroke.color,stroke.cap,opacity}:
+  whisker,1.5px,#334455,round,0.7
+  outline,2px,#112233,butt,1.0
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* w = res.value().find_style("cat.whisker");
+    REQUIRE(w != nullptr);
+    REQUIRE(w->stroke.has_value());
+    REQUIRE(w->stroke->width.has_value());
+    REQUIRE(w->stroke->color.has_value());
+    CHECK(w->stroke->cap == "round");
+    REQUIRE(w->opacity.has_value());
+
+    // Mixing nested stroke: and flat stroke.* must fail with E203.
+    TempDir bad("mixed_stroke_style");
+    bad.write_file("project.toon", "name: bad-style\n");
+    bad.write_file("styles/bad.toon", R"(kind: style
+stroke: { color: #111111, width: 1px }
+stroke.width: 2px
+)");
+    auto bad_res = loader::load_project(bad.path);
+    CHECK_FALSE(bad_res.ok());
+    CHECK(bad_res.diagnostics().format_all().find("E203") != std::string::npos);
+}
