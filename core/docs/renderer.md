@@ -62,11 +62,11 @@ Result<bool> render_scene_to_png(const RenderSession& session,
 
 ---
 
-## 3. Scene Inspection (`core/inspect/inspector.{h,cpp}`)
+## 3. Animation Storyboard & Scene Inspection (`core/render/storyboard.cpp`, `core/inspect/`)
 
-```cpp
-std::string inspect_scene(const eval::EvaluatedScene& scene,
-                          const InspectOptions& options = {});
-```
-- **TOON (`InspectFormat::Toon`, default):** Compact output with `artboard:`, `nodes[N]{id,type,x,y,w,h,opacity,visible}:`, and optional `anchors[M]{node,anchor,x,y}:` — guaranteed valid TOON round-trip parseable by `libs/toon/`.
-- **JSON (`InspectFormat::Json`):** Structured JSON object with `artboard`, `nodes`, and optional `anchors`.
+- **`render_animation_storyboard` (`core/render/storyboard.cpp`):** Samples `cols * rows` evenly spaced timestamps across `[0, duration]`, auto-scales cells to fit comfortably within `1920×1920px` unless `--scale` is explicitly given, composites onto a dark contact-sheet grid with 1px cell borders and self-contained 5×7 bitmap timestamp badges (`0.00s`, ...), and saves atomically to PNG.
+- **`inspect_scene` & `check_scene_bounds` (`core/inspect/inspector.{h,cpp}`):**
+  - Emits unambiguous dot-qualified hierarchical node IDs (`card_when.box`, `cat.head.left_eye`) in both `nodes` and `anchors`.
+  - **TOON (`InspectFormat::Toon`, default):** Compact output with `artboard:`, `nodes[N]{id,type,x,y,w,h,opacity,visible}:` (extended with `rotate,scale_x,scale_y,fill,stroke` under `--details`), and optional `anchors[M]{node,anchor,x,y}:` — guaranteed valid TOON round-trip parseable by `libs/toon/`.
+  - **JSON (`InspectFormat::Json`):** Structured JSON object with `artboard`, `nodes` (and optional details), and optional `anchors`.
+  - **`check_scene_bounds` (`--check-bounds`):** Emits `W410` warnings (or `E410` errors under `--strict`) for visible unclipped nodes extending outside `[0, 0, artboard_w, artboard_h]`.

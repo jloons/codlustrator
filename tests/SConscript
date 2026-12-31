@@ -20,6 +20,7 @@ env.Append(
         "DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS",
         f'CODLUSTRATOR_FIXTURES_DIR=\\"{Dir("#tests/fixtures").abspath}\\"',
         f'CODLUSTRATOR_EXAMPLES_DIR=\\"{Dir("#examples").abspath}\\"',
+        f'CODLUSTRATOR_REPO_ROOT=\\"{Dir("#").abspath}\\"',
     ],
 )
 
@@ -40,6 +41,7 @@ test_bin = env.Program(
         "test_cli.cpp",
         "test_pkg_remote.cpp",
         "test_animation.cpp",
+        "test_schema_sync.cpp",
     ],
     LIBS=[cli_lib, core_lib, expr_lib, fonts_lib, pkg_lib, toon_lib, common_lib, thorvg_lib] +
     list(env["LIBS"]),

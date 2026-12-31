@@ -61,12 +61,25 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | Command | Purpose |
 | --- | --- |
 | `codlustrator init [dir] [--force] [--no-agent]` | Scaffold a starter project (`project.toon`, `palettes/`, `art/`, `.gitignore`, `AGENTS.md`, `.agents/skills/`) |
-| `codlustrator check [entry]` | Validate project without rasterizing (`--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
-| `codlustrator inspect [entry]` | Print artboard + world bounding boxes (`--format toon\|json`, `--anchors`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--offline`) |
-| `codlustrator render [entry]` | Render PNG, GIF, or PNG sequence (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--scale F`, `--param`, `--palette`, `--dpi`, `--offline`) |
+| `codlustrator check [entry]` | Validate project without rasterizing (`--all`, `--check-bounds`, `--time`, `--param k=v`, `--palette @palettes/x`, `--dpi N`, `--strict`, `--offline`) |
+| `codlustrator inspect [entry]` | Print artboard + qualified hierarchical bounding boxes (`--format toon\|json`, `--anchors`, `--details`, `--check-bounds`, `--time <t>`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`) |
+| `codlustrator render [entry]` | Render PNG, GIF, PNG sequence, or storyboard sheet (`-o <out.png\|.gif>`, `--all`, `--time <t>`, `--fps <N>`, `--frames-dir <dir>`, `--storyboard WxH`, `--scale F`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`) |
 | `codlustrator deps sync` | Fetch missing remote `git:` dependencies into local cache and write `codlustrator.lock` |
 | `codlustrator deps update [alias]` | Re-resolve remote tag(s) to latest commit(s) and update `codlustrator.lock` |
 | `codlustrator guide` | Print this guide to `stdout` |
+| `codlustrator schema [topic]` | Print live compiled `.toon` schema & CLI reference (`text`, `rect`, `effects`, `gradients`, `style`, `cli`, `expr`, ...) |
+
+<!-- BEGIN GENERATED: CLI_REFERENCE -->
+| Command | Usage | Options |
+| --- | --- | --- |
+| `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` |
+| `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
+| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
+| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` |
+| `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` |
+| `guide` | `codlustrator guide` | — |
+| `schema` | `codlustrator schema [topic]` | — |
+<!-- END GENERATED: CLI_REFERENCE -->
 
 Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
 
@@ -173,4 +186,32 @@ timeline:
 
 - **Animatable properties:** `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `width`, `height`, `r`, `rx`, `ry`, `fill`, `stroke.color`, `stroke.width`, `stroke.dash_offset`, `start_offset`, `line_height`, `letter_spacing`, gradient sub-properties (`fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.stops[i].color/offset`), image-fill sub-properties (`fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`), and effect sub-properties (`effects[i].blur/sigma/opacity/color/offset_x/offset_y/distance/angle`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
-- **Render & inspect:** `codlustrator inspect --time 0.5s --anchors`, `render --time 0.5s -o pose.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
+- **Render & inspect:** `codlustrator inspect --time 0.5s --anchors --details --check-bounds`, `render --time 0.5s -o pose.png`, `render --storyboard 4x2 -o sheet.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
+
+## Authoritative Schema Reference (Auto-Generated)
+
+Run `codlustrator schema [topic]` on any installed binary for live field tables.
+
+<!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
+- **Entity `kind`s:** `palette`, `style`, `style_collection`, `font`, `font_collection`, `scene`, `template`, `component`
+- **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`
+- **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
+- **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
+- **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
+- **Blend modes:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`
+- **Expression functions:** `abs`, `round`, `floor`, `ceil`, `min`, `max`, `clamp`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`, `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`
+
+| Node Type | Fields |
+| --- | --- |
+| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
+| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
+| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
+| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
+| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
+| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
+| `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
+| `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
+| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
+| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
+| `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip_path`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
+<!-- END GENERATED: SCHEMA_REFERENCE -->
