@@ -153,7 +153,12 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d_checked(std::string_view d,
     auto read_number = [&]() -> double {
         if (!has_number()) {
             if (!parse_failed) {
-                out_error = "expected numeric coordinate in SVG path";
+                std::string msg = "expected numeric coordinate in SVG path";
+                if (i < d.size() && d[i] == '$') {
+                    msg += " (hint: use \"${$var}\" for embedded expressions in SVG path strings; "
+                           "bare $var works only as a full-value ref)";
+                }
+                out_error = std::move(msg);
                 parse_failed = true;
             }
             return 0.0;
@@ -172,6 +177,15 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d_checked(std::string_view d,
             while (i < d.size() && d[i] >= '0' && d[i] <= '9') ++i;
         }
         std::string tmp(d.substr(start, i - start));
+        // Tolerate trailing canonical 'px' suffix (e.g. from Length-interpolated string vars).
+        if (i + 1 < d.size() && d[i] == 'p' && d[i + 1] == 'x') {
+            const bool next_is_alpha =
+                (i + 2 < d.size()) &&
+                ((d[i + 2] >= 'a' && d[i + 2] <= 'z') || (d[i + 2] >= 'A' && d[i + 2] <= 'Z'));
+            if (!next_is_alpha) {
+                i += 2;
+            }
+        }
         return std::strtod(tmp.c_str(), nullptr);
     };
 
@@ -195,7 +209,13 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d_checked(std::string_view d,
         if ((d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= 'a' && d[i] <= 'z')) {
             cmd = d[i++];
         } else if (cmd == 0) {
-            out_error = std::string("unexpected token '") + d[i] + "' (expected SVG path command)";
+            std::string msg = std::string("unexpected token '") + d[i] +
+                              "' (expected SVG path command)";
+            if (d[i] == '$') {
+                msg += " (hint: use \"${$var}\" for embedded expressions in SVG path strings; "
+                       "bare $var works only as a full-value ref)";
+            }
+            out_error = std::move(msg);
             parse_failed = true;
             break;
         }

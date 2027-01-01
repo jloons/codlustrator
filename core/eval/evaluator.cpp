@@ -123,7 +123,9 @@ struct ScopeFrame {
     double ref_w = 0.0;
     double ref_h = 0.0;
     const ir::PaletteIR* active_palette = nullptr;
+    bool palette_failed = false;
     std::unordered_map<std::string, expr::ExprValue> params;
+    std::unordered_set<std::string> failed_params;
     std::unordered_map<std::string, Vec2> point_vars;
     std::unordered_map<std::string, const ir::SlotBindingIR*> slots;
     std::unordered_map<std::string, const ir::TrackIR*> tracks;
@@ -231,9 +233,13 @@ public:
         std::string palette_ref_str = options_.palette_override.has_value()
                                           ? *options_.palette_override
                                           : root_project_.manifest.defaults.palette;
+        bool default_palette_failed = false;
         if (!palette_ref_str.empty()) {
             default_palette_ =
                 resolve_palette_ref(root_project_, palette_ref_str, root_project_.manifest.span);
+            if (!default_palette_) {
+                default_palette_failed = true;
+            }
         }
 
         // 4. Evaluate entry graphic (including top-level `use:` template delegation).
@@ -258,9 +264,37 @@ public:
         root_scope.graphic_id = target_g->canonical_id;
         root_scope.source_dir = fs::path(target_g->source_file).parent_path();
         root_scope.active_palette = default_palette_;
+        root_scope.palette_failed = default_palette_failed;
 
         const ir::GraphicIR* render_graphic = target_g;
         const ir::ProjectIR* render_project = target_proj;
+
+        auto validate_cli_params = [&](const ir::GraphicIR& g1, const ir::GraphicIR* g2) {
+            if (cli_params.empty()) return;
+            std::unordered_set<std::string_view> valid;
+            for (const auto& d : g1.params) valid.insert(d.name);
+            if (g2) {
+                for (const auto& d : g2->params) valid.insert(d.name);
+            }
+            for (const auto& [k, _] : cli_params) {
+                if (valid.count(k) > 0) continue;
+                std::string_view best;
+                size_t best_dist = 3;
+                for (std::string_view cand : valid) {
+                    const size_t dist = anchor_edit_distance(k, cand);
+                    if (dist < best_dist) {
+                        best_dist = dist;
+                        best = cand;
+                    }
+                }
+                std::string msg = "CLI --param '" + k + "': unknown parameter for entry '" +
+                                  target_g->canonical_id + "'";
+                if (!best.empty()) {
+                    msg += " (did you mean '" + std::string(best) + "'?)";
+                }
+                diags_.add_error("E406", std::move(msg), SourceSpan{"<cli>", 0, 0, 0});
+            }
+        };
 
         if (target_g->use_ref.has_value()) {
             // Scene delegates to a template (`use: ./templates/event-flyer.toon`).
@@ -272,6 +306,7 @@ public:
             }
             render_project = tpl_res->first;
             render_graphic = tpl_res->second;
+            validate_cli_params(*target_g, render_graphic);
 
             ScopeFrame scene_scope = root_scope;
             if (!target_g->params.empty()) {
@@ -292,6 +327,7 @@ public:
             slot_owner_project_ = target_proj;
             slot_owner_graphic_id_ = target_g->canonical_id;
         } else {
+            validate_cli_params(*render_graphic, nullptr);
             bind_graphic_params(*render_graphic, {}, cli_params, root_scope, root_scope,
                                 *target_proj, target_g->span);
         }
@@ -675,6 +711,19 @@ private:
             return std::nullopt;
         };
 
+        ctx.is_suppressed_var = [&scope](std::string_view name) -> bool {
+            if (const size_t dot = name.find('.'); dot != std::string_view::npos) {
+                std::string_view base = name.substr(0, dot);
+                if (base == "palette" && scope.palette_failed) {
+                    return true;
+                }
+                if (scope.failed_params.count(std::string(base)) > 0) {
+                    return true;
+                }
+            }
+            return scope.failed_params.count(std::string(name)) > 0;
+        };
+
         ctx.lookup_ref = [this, &scope](std::string_view ref) -> std::optional<expr::ExprValue> {
             if (ref == "@project.palette") {
                 return expr::ExprValue::palette_ref("@project.palette");
@@ -744,6 +793,7 @@ private:
                 return true;
             }
             if (!defer_mode) {
+                scope.failed_params.insert(v.name);
                 diags_.append(res.take_diagnostics());
             }
             return false;
@@ -766,6 +816,7 @@ private:
             return true;
         }
         if (!defer_mode) {
+            scope.failed_params.insert(v.name);
             diags_.append(res.take_diagnostics());
         }
         return false;
@@ -870,11 +921,13 @@ private:
             SourceSpan val_span = decl.span;
             bool supplied = false;
             bool from_default = false;
+            bool from_cli = false;
 
             if (auto it = cli_overrides.find(decl.name); it != cli_overrides.end()) {
                 raw_text = it->second;
-                val_span = call_span;
+                val_span = SourceSpan{"<cli>", 0, 0, 0};
                 supplied = true;
+                from_cli = true;
             } else if (auto it = with_map.find(decl.name); it != with_map.end()) {
                 raw_text = it->second->value.text;
                 val_span = it->second->value.span;
@@ -887,10 +940,23 @@ private:
             }
 
             if (!supplied) {
+                dst_scope.failed_params.insert(decl.name);
                 diags_.add_error("E401", "missing required parameter '" + decl.name + "'",
                                  call_span);
                 continue;
             }
+
+            const std::string err_prefix =
+                from_cli ? ("CLI --param '" + decl.name + "': ") : std::string{};
+            auto append_param_diags = [&](Diagnostics sub) {
+                for (const auto& d : sub.items()) {
+                    if (from_cli) {
+                        diags_.add_error(d.code, err_prefix + d.message, val_span);
+                    } else {
+                        diags_.add(d);
+                    }
+                }
+            };
 
             const expr::ExprContext& eval_ctx = from_default ? dst_ctx : caller_ctx;
 
@@ -902,18 +968,23 @@ private:
                         if (res.ok() && res.value().is_string()) {
                             dst_scope.params[decl.name] = res.value();
                         } else if (!res.ok()) {
-                            diags_.append(res.take_diagnostics());
+                            dst_scope.failed_params.insert(decl.name);
+                            append_param_diags(res.take_diagnostics());
                         } else {
+                            dst_scope.failed_params.insert(decl.name);
                             diags_.add_error("E402",
-                                             "parameter '" + decl.name + "' expects String value",
+                                             err_prefix + "parameter '" + decl.name +
+                                                 "' expects String value",
                                              val_span);
                         }
                     } else if (!from_default && raw_text.find("${") != std::string::npos) {
                         auto res = expr::eval_interpolated_string(raw_text, val_span, eval_ctx);
-                        diags_.append(res.take_diagnostics());
                         if (res.has_value()) {
                             dst_scope.params[decl.name] = expr::ExprValue::string(res.value());
+                        } else {
+                            dst_scope.failed_params.insert(decl.name);
                         }
+                        append_param_diags(res.take_diagnostics());
                     } else {
                         dst_scope.params[decl.name] = expr::ExprValue::string(raw_text);
                     }
@@ -926,10 +997,12 @@ private:
                         if (res.ok() && res.value().is_palette_ref()) {
                             pal_ref = res.value().as_palette_ref().ref;
                         } else {
-                            if (!res.ok()) diags_.append(res.take_diagnostics());
+                            dst_scope.failed_params.insert(decl.name);
+                            if (decl.name == "palette") dst_scope.palette_failed = true;
+                            if (!res.ok()) append_param_diags(res.take_diagnostics());
                             else {
                                 diags_.add_error("E402",
-                                                 "parameter '" + decl.name +
+                                                 err_prefix + "parameter '" + decl.name +
                                                      "' expects Palette value",
                                                  val_span);
                             }
@@ -941,18 +1014,29 @@ private:
                         dst_scope.params[decl.name] = expr::ExprValue::palette_ref(pal_ref);
                         if (decl.name == "palette") {
                             dst_scope.active_palette = pal;
+                            dst_scope.palette_failed = false;
                         }
+                    } else {
+                        dst_scope.failed_params.insert(decl.name);
+                        if (decl.name == "palette") dst_scope.palette_failed = true;
                     }
                     break;
                 }
                 case ir::ParamType::Length: {
                     auto res = expr::eval_expression(raw_text, val_span, eval_ctx);
                     if (res.ok() && (res.value().is_length() || res.value().is_number())) {
-                        dst_scope.params[decl.name] = res.value();
+                        if (res.value().is_number()) {
+                            dst_scope.params[decl.name] = expr::ExprValue::length(
+                                res.value().as_number(), expr::LengthUnit::Px);
+                        } else {
+                            dst_scope.params[decl.name] = res.value();
+                        }
                     } else {
-                        if (!res.ok()) diags_.append(res.take_diagnostics());
+                        dst_scope.failed_params.insert(decl.name);
+                        if (!res.ok()) append_param_diags(res.take_diagnostics());
                         diags_.add_error("E402",
-                                         "parameter '" + decl.name + "' expects Length value",
+                                         err_prefix + "parameter '" + decl.name +
+                                             "' expects Length value",
                                          val_span);
                     }
                     break;
@@ -962,9 +1046,11 @@ private:
                     if (res.ok() && res.value().is_number()) {
                         dst_scope.params[decl.name] = res.value();
                     } else {
-                        if (!res.ok()) diags_.append(res.take_diagnostics());
+                        dst_scope.failed_params.insert(decl.name);
+                        if (!res.ok()) append_param_diags(res.take_diagnostics());
                         diags_.add_error("E402",
-                                         "parameter '" + decl.name + "' expects Number value",
+                                         err_prefix + "parameter '" + decl.name +
+                                             "' expects Number value",
                                          val_span);
                     }
                     break;
@@ -974,7 +1060,8 @@ private:
                     if (res.ok()) {
                         dst_scope.params[decl.name] = expr::ExprValue::color(res.value());
                     } else {
-                        diags_.append(res.take_diagnostics());
+                        dst_scope.failed_params.insert(decl.name);
+                        append_param_diags(res.take_diagnostics());
                     }
                     break;
                 }
@@ -983,9 +1070,11 @@ private:
                     if (res.ok() && res.value().is_bool()) {
                         dst_scope.params[decl.name] = res.value();
                     } else {
-                        if (!res.ok()) diags_.append(res.take_diagnostics());
+                        dst_scope.failed_params.insert(decl.name);
+                        if (!res.ok()) append_param_diags(res.take_diagnostics());
                         diags_.add_error("E402",
-                                         "parameter '" + decl.name + "' expects Bool value",
+                                         err_prefix + "parameter '" + decl.name +
+                                             "' expects Bool value",
                                          val_span);
                     }
                     break;
@@ -998,10 +1087,11 @@ private:
                         if (res.ok() && res.value().is_string()) {
                             dst_scope.params[decl.name] = res.value();
                         } else {
-                            if (!res.ok()) diags_.append(res.take_diagnostics());
+                            dst_scope.failed_params.insert(decl.name);
+                            if (!res.ok()) append_param_diags(res.take_diagnostics());
                             else {
                                 diags_.add_error("E402",
-                                                 "parameter '" + decl.name +
+                                                 err_prefix + "parameter '" + decl.name +
                                                      "' expects resource ref string",
                                                  val_span);
                             }
@@ -1064,8 +1154,8 @@ private:
         return res.value();
     }
 
-    std::string eval_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx,
-                                 bool* out_had_error = nullptr) {
+    std::string eval_string_prop_impl(const ir::StringProp& prop, const expr::ExprContext& ctx,
+                                      bool strip_length_unit, bool* out_had_error) {
         if (out_had_error) *out_had_error = false;
         if (prop.is_literal()) return *prop.as_literal();
         const std::string& raw = prop.as_expr()->text;
@@ -1080,15 +1170,26 @@ private:
                 return res.value().as_string();
             }
             // Format non-string scalar variables (e.g. $i, $count) via interpolation.
-            auto fmt = expr::eval_interpolated_string("${" + raw + "}", prop.span, ctx);
+            auto fmt = expr::eval_interpolated_string("${" + raw + "}", prop.span, ctx,
+                                                      strip_length_unit);
             diags_.append(fmt.take_diagnostics());
             if (!fmt.ok() && out_had_error) *out_had_error = true;
             return fmt.has_value() ? fmt.value() : std::string{};
         }
-        auto res = expr::eval_interpolated_string(raw, prop.span, ctx);
+        auto res = expr::eval_interpolated_string(raw, prop.span, ctx, strip_length_unit);
         if (!res.ok() && out_had_error) *out_had_error = true;
         diags_.append(res.take_diagnostics());
         return res.has_value() ? res.value() : std::string{};
+    }
+
+    std::string eval_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx,
+                                 bool* out_had_error = nullptr) {
+        return eval_string_prop_impl(prop, ctx, /*strip_length_unit=*/false, out_had_error);
+    }
+
+    std::string eval_path_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx,
+                                      bool* out_had_error = nullptr) {
+        return eval_string_prop_impl(prop, ctx, /*strip_length_unit=*/true, out_had_error);
     }
 
     const ir::TrackIR* find_track(const ScopeFrame& scope, std::string_view node_id,
@@ -2376,7 +2477,7 @@ private:
                 ed.rest_axis = sp->rest_axis;
                 ed.stretch = sp->stretch;
                 bool str_err = false;
-                const std::string gstr = eval_string_prop(sp->guide, hctx, &str_err);
+                const std::string gstr = eval_path_string_prop(sp->guide, hctx, &str_err);
                 if (!str_err) {
                     std::vector<EvaluatedPathCommand> gcmds;
                     if (resolve_path_fn(node_idx, gstr, sp->guide.span, gcmds)) {
@@ -3916,7 +4017,7 @@ private:
                     if (path->path.is_svg_d()) {
                         const auto& d_prop = std::get<ir::StringProp>(path->path.data);
                         bool str_err = false;
-                        const std::string d_str = eval_string_prop(d_prop, hctx, &str_err);
+                        const std::string d_str = eval_path_string_prop(d_prop, hctx, &str_err);
                         if (!str_err) {
                             std::string path_err;
                             ep.commands = parse_svg_path_d_checked(d_str, path_err);
@@ -4103,7 +4204,7 @@ private:
                 WorldBounds lb{};
                 if (txt->path.has_value()) {
                     bool str_err = false;
-                    const std::string path_str = eval_string_prop(*txt->path, hctx, &str_err);
+                    const std::string path_str = eval_path_string_prop(*txt->path, hctx, &str_err);
                     std::string_view trimmed_p = path_str;
                     while (!trimmed_p.empty() && (trimmed_p.front() == ' ' || trimmed_p.front() == '\t')) {
                         trimmed_p.remove_prefix(1);
@@ -4314,6 +4415,7 @@ private:
                         comp_scope.graphic_id = comp->second->canonical_id;
                         comp_scope.source_dir = fs::path(comp->second->source_file).parent_path();
                         comp_scope.active_palette = scope.active_palette;
+                        comp_scope.palette_failed = scope.palette_failed;
                         comp_scope.ref_w = scope.ref_w;
                         comp_scope.ref_h = scope.ref_h;
                         comp_scope.tracks = scope.tracks;
@@ -4396,7 +4498,7 @@ private:
                 if ((pat->mode == ir::PatternMode::Path || pat->mode == ir::PatternMode::Items) &&
                     pat->path.has_value()) {
                     bool str_err = false;
-                    const std::string pstr = eval_string_prop(*pat->path, hctx, &str_err);
+                    const std::string pstr = eval_path_string_prop(*pat->path, hctx, &str_err);
                     std::string_view trimmed_p = pstr;
                     while (!trimmed_p.empty() &&
                            (trimmed_p.front() == ' ' || trimmed_p.front() == '\t')) {
@@ -5076,7 +5178,7 @@ private:
                 resolved_segs.reserve(psegs.segments.size());
                 for (const auto& seg : psegs.segments) {
                     bool str_err = false;
-                    const std::string rstr = eval_string_prop(seg.ref, hctx, &str_err);
+                    const std::string rstr = eval_path_string_prop(seg.ref, hctx, &str_err);
                     if (str_err) continue;
                     std::vector<EvaluatedPathCommand> scmds;
                     if (!resolve_path_ref(idx, rstr, seg.ref.span, scmds)) continue;
@@ -5133,7 +5235,7 @@ private:
 
                 EvaluatedText et = std::get<EvaluatedText>(arena_[idx].node.payload);
                 bool str_err = false;
-                const std::string path_str = eval_string_prop(*txt.path, hctx, &str_err);
+                const std::string path_str = eval_path_string_prop(*txt.path, hctx, &str_err);
                 std::vector<EvaluatedPathCommand> cmds;
                 if (!str_err) {
                     resolve_path_ref(idx, path_str, txt.path->span, cmds);
@@ -5162,7 +5264,7 @@ private:
                 auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
 
                 bool str_err = false;
-                const std::string pstr = eval_string_prop(*pat.path, hctx, &str_err);
+                const std::string pstr = eval_path_string_prop(*pat.path, hctx, &str_err);
                 std::vector<EvaluatedPathCommand> pcmds;
                 if (!str_err) {
                     resolve_path_ref(idx, pstr, pat.path->span, pcmds);
