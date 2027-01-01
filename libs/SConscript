@@ -19,6 +19,7 @@ toon_lib = env.StaticLibrary(
     source=[
         "toon/doc_node.cpp",
         "toon/parser.cpp",
+        "toon/formatter.cpp",
     ],
 )
 

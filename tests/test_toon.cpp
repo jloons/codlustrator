@@ -1,3 +1,4 @@
+#include "toon/formatter.h"
 #include "toon/parser.h"
 
 #include <doctest.h>
@@ -248,4 +249,147 @@ nested: { outer: { inner: true, "quoted.key": 42 } }
         CHECK(r_list.diagnostics().items()[0].code == "E102");
         CHECK(r_list.diagnostics().items()[0].message.find("indent") != std::string::npos);
     }
+}
+
+TEST_CASE("TOON formatter canonicalizes 2-space indent, preserves // comments, and collapses blanks") {
+    const std::string src =
+        "// Header comment\n"
+        "kind: scene\n"
+        "\n\n\n"
+        "artboard:\n"
+        "    width: 148mm     // A5 width\n"
+        "    height: 210mm    // A5 height\n"
+        "\n"
+        "deps:\n"
+        "   // intentionally empty\n"
+        "\n"
+        "nodes:\n"
+        "    -   id: shape_a\n"
+        "        type: path\n"
+        "        commands[2]{op,x,y}:\n"
+        "           M,0,0\n"
+        "           L,100,50\n"
+        "    - id: shape_b\n"
+        "      type: rect\n"
+        "\n\n";
+
+    const std::string expected =
+        "// Header comment\n"
+        "kind: scene\n"
+        "\n"
+        "artboard:\n"
+        "  width: 148mm     // A5 width\n"
+        "  height: 210mm    // A5 height\n"
+        "\n"
+        "deps:\n"
+        "  // intentionally empty\n"
+        "\n"
+        "nodes:\n"
+        "  - id: shape_a\n"
+        "    type: path\n"
+        "    commands[2]{op,x,y}:\n"
+        "      M,0,0\n"
+        "      L,100,50\n"
+        "  - id: shape_b\n"
+        "    type: rect\n";
+
+    auto res = format_string(src, "messy.toon");
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    CHECK(res.value().changed == true);
+    CHECK(res.value().fixed_count_headers == 0);
+    CHECK(res.value().formatted == expected);
+
+    // Idempotent on second pass.
+    auto res2 = format_string(res.value().formatted, "messy.toon");
+    REQUIRE(res2.ok());
+    CHECK(res2.value().changed == false);
+    CHECK(res2.value().fixed_count_headers == 0);
+    CHECK(res2.value().formatted == expected);
+}
+
+TEST_CASE("TOON formatter --fix-counts recalculates table, list, empty, and inline array headers") {
+    const std::string src =
+        "colors[99]{id,value}:\n"
+        "  // primary color\n"
+        "    bg,#101426\n"
+        "    fg,#ffffff\n"
+        "\n"
+        "tags[1]: alpha,beta,gamma\n"
+        "\n"
+        "items[4]:\n"
+        "    one\n"
+        "    two\n"
+        "\n"
+        "empty[5]{id,x}:\n"
+        "\n"
+        "nodes:\n"
+        "  - id: grad\n"
+        "    type: rect\n"
+        "    stops[]{offset,color}:\n"
+        "      0%,#ff0000\n"
+        "      50%,#00ff00\n"
+        "      100%,#0000ff\n"
+        "  - id: mesh\n"
+        "    type: polymesh\n"
+        "    vertices[1]{id,x,y}:\n"
+        "      a,0px,0px\n"
+        "      b,10px,0px\n"
+        "      c,5px,10px\n"
+        "    faces[9]{vertices,fill}:\n"
+        "      \"a b c\",#ff4488\n"
+        "timeline:\n"
+        "  duration: 1s\n"
+        "  tracks:\n"
+        "    - target: grad.opacity\n"
+        "      keyframes[7]{time,value,ease}:\n"
+        "        0s,0,linear\n"
+        "        1s,1,linear\n";
+
+    // Without --fix-counts, strict post-validation rejects E105.
+    FormatOptions no_fix;
+    auto err_res = format_string(src, "counts.toon", no_fix);
+    CHECK_FALSE(err_res.ok());
+    CHECK(err_res.diagnostics().format_all().find("E105") != std::string::npos);
+
+    // With --fix-counts, all headers are recalculated and result parses cleanly.
+    FormatOptions fix;
+    fix.fix_counts = true;
+    auto ok_res = format_string(src, "counts.toon", fix);
+    INFO(ok_res.diagnostics().format_all());
+    REQUIRE(ok_res.ok());
+    CHECK(ok_res.value().changed == true);
+    CHECK(ok_res.value().fixed_count_headers == 8);
+    const std::string& out = ok_res.value().formatted;
+    CHECK(out.find("colors[2]{id,value}:") != std::string::npos);
+    CHECK(out.find("  // primary color") != std::string::npos);
+    CHECK(out.find("tags[3]: alpha,beta,gamma") != std::string::npos);
+    CHECK(out.find("items[2]:") != std::string::npos);
+    CHECK(out.find("empty[0]{id,x}:") != std::string::npos);
+    CHECK(out.find("stops[3]{offset,color}:") != std::string::npos);
+    CHECK(out.find("vertices[3]{id,x,y}:") != std::string::npos);
+    CHECK(out.find("faces[1]{vertices,fill}:") != std::string::npos);
+    CHECK(out.find("keyframes[2]{time,value,ease}:") != std::string::npos);
+
+    auto second = format_string(out, "counts.toon", fix);
+    REQUIRE(second.ok());
+    CHECK(second.value().changed == false);
+    CHECK(second.value().fixed_count_headers == 0);
+}
+
+TEST_CASE("TOON formatter rejects tabs, column mismatches, and unterminated strings") {
+    FormatOptions fix;
+    fix.fix_counts = true;
+
+    auto r_tab = format_string("a:\n\tb: 1\n", "tabs.toon", fix);
+    CHECK_FALSE(r_tab.ok());
+    CHECK(r_tab.diagnostics().items()[0].code == "E101");
+
+    auto r_col = format_string("colors[9]{id,value}:\n  bg,#000,extra\n", "col.toon", fix);
+    CHECK_FALSE(r_col.ok());
+    CHECK(r_col.diagnostics().format_all().find("E106") != std::string::npos);
+
+    auto r_str = format_string("name: \"unterminated\n", "str.toon", fix);
+    CHECK_FALSE(r_str.ok());
+    CHECK(r_str.diagnostics().format_all().find("E108") != std::string::npos);
 }
