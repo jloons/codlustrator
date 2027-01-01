@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace codlustrator::loader {
@@ -561,6 +562,350 @@ private:
                     "E221",
                     "unknown effect type '" + type +
                         "' (expected 'drop_shadow', 'inner_shadow', 'outer_glow', 'inner_glow', or 'blur')",
+                    tnode->span);
+            }
+        }
+        return out;
+    }
+
+    ir::DeformAnchor parse_deform_anchor(const toon::DocNode* node, ir::DeformAnchor def) {
+        if (!node) return def;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "deform 'anchor' must be 'start', 'center', or 'end'",
+                             node->span);
+            return def;
+        }
+        const std::string& s = node->as_string();
+        if (s == "start") return ir::DeformAnchor::Start;
+        if (s == "center") return ir::DeformAnchor::Center;
+        if (s == "end") return ir::DeformAnchor::End;
+        diags_.add_error("E221", "unknown deform anchor '" + s + "' (expected start|center|end)",
+                         node->span);
+        return def;
+    }
+
+    ir::DeformAxis parse_deform_axis(const toon::DocNode* node, ir::DeformAxis def,
+                                     bool allow_normal) {
+        if (!node) return def;
+        if (!node->is_string()) {
+            diags_.add_error(
+                "E221",
+                allow_normal ? "deform 'axis' must be 'x', 'y', or 'normal'"
+                             : "deform 'axis' must be 'x' or 'y'",
+                node->span);
+            return def;
+        }
+        const std::string& s = node->as_string();
+        if (s == "x") return ir::DeformAxis::X;
+        if (s == "y") return ir::DeformAxis::Y;
+        if (allow_normal && s == "normal") return ir::DeformAxis::Normal;
+        diags_.add_error(
+            "E221",
+            "unknown deform axis '" + s +
+                (allow_normal ? "' (expected x|y|normal)" : "' (expected x|y)"),
+            node->span);
+        return def;
+    }
+
+    ir::DeformFade parse_deform_fade(const toon::DocNode* node) {
+        if (!node) return ir::DeformFade::None;
+        if (!node->is_string()) {
+            diags_.add_error("E221", "wave 'fade' must be 'none', 'start', 'end', or 'both'",
+                             node->span);
+            return ir::DeformFade::None;
+        }
+        const std::string& s = node->as_string();
+        if (s == "none") return ir::DeformFade::None;
+        if (s == "start") return ir::DeformFade::Start;
+        if (s == "end") return ir::DeformFade::End;
+        if (s == "both") return ir::DeformFade::Both;
+        diags_.add_error("E221", "unknown wave fade '" + s + "' (expected none|start|end|both)",
+                         node->span);
+        return ir::DeformFade::None;
+    }
+
+    std::vector<ir::DeformIR> parse_deforms_list(const toon::DocNode& list_node) {
+        std::vector<ir::DeformIR> out;
+        if (!list_node.is_array()) {
+            diags_.add_error("E221", "'deform' must be a list of deformer objects", list_node.span);
+            return out;
+        }
+        for (const auto& item : list_node.as_array()) {
+            if (!item.is_object()) {
+                diags_.add_error("E221", "deform entry must be an object", item.span);
+                continue;
+            }
+            const auto* tnode = item.get("type");
+            if (!tnode || !tnode->is_string()) {
+                diags_.add_error("E221", "deform entry requires string field 'type'", item.span);
+                continue;
+            }
+            const std::string& type = tnode->as_string();
+            if (type == "sway") {
+                ir::validate_object_keys(item, ir::sway_deform_schema(), diags_);
+                const auto* amp = item.get("amplitude");
+                if (!amp) {
+                    diags_.add_error("E221", "sway deformer requires 'amplitude'", item.span);
+                    continue;
+                }
+                ir::SwayDeformIR d;
+                d.amplitude = parse_length_prop(*amp);
+                d.anchor = parse_deform_anchor(item.get("anchor"), ir::DeformAnchor::Start);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::X, true);
+                if (const auto* pw = item.get("power")) d.power = parse_number_prop(*pw);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "wave") {
+                ir::validate_object_keys(item, ir::wave_deform_schema(), diags_);
+                const auto* amp = item.get("amplitude");
+                if (!amp) {
+                    diags_.add_error("E221", "wave deformer requires 'amplitude'", item.span);
+                    continue;
+                }
+                ir::WaveDeformIR d;
+                d.amplitude = parse_length_prop(*amp);
+                if (const auto* fr = item.get("frequency")) d.frequency = parse_number_prop(*fr);
+                if (const auto* ph = item.get("phase")) d.phase = parse_angle_prop(*ph);
+                d.fade = parse_deform_fade(item.get("fade"));
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::Y, true);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "bend") {
+                ir::validate_object_keys(item, ir::bend_deform_schema(), diags_);
+                const auto* ang = item.get("angle");
+                if (!ang) {
+                    diags_.add_error("E221", "bend deformer requires 'angle'", item.span);
+                    continue;
+                }
+                ir::BendDeformIR d;
+                d.angle = parse_angle_prop(*ang);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::X, false);
+                d.anchor = parse_deform_anchor(item.get("anchor"), ir::DeformAnchor::Center);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "bulge") {
+                ir::validate_object_keys(item, ir::bulge_deform_schema(), diags_);
+                const auto* amt = item.get("amount");
+                if (!amt) {
+                    diags_.add_error("E221", "bulge deformer requires 'amount'", item.span);
+                    continue;
+                }
+                ir::BulgeDeformIR d;
+                d.amount = parse_number_prop(*amt);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::Y, false);
+                if (const auto* c = item.get("center")) d.center = parse_number_prop(*c);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "taper") {
+                ir::validate_object_keys(item, ir::taper_deform_schema(), diags_);
+                const auto* amt = item.get("amount");
+                if (!amt) {
+                    diags_.add_error("E221", "taper deformer requires 'amount'", item.span);
+                    continue;
+                }
+                ir::TaperDeformIR d;
+                d.amount = parse_number_prop(*amt);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::Y, false);
+                d.anchor = parse_deform_anchor(item.get("anchor"), ir::DeformAnchor::Start);
+                if (const auto* c = item.get("center")) d.center = parse_number_prop(*c);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "twist") {
+                ir::validate_object_keys(item, ir::twist_deform_schema(), diags_);
+                const auto* ang = item.get("angle");
+                if (!ang) {
+                    diags_.add_error("E221", "twist deformer requires 'angle'", item.span);
+                    continue;
+                }
+                ir::TwistDeformIR d;
+                d.angle = parse_angle_prop(*ang);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::Y, false);
+                d.anchor = parse_deform_anchor(item.get("anchor"), ir::DeformAnchor::Center);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "skew") {
+                ir::validate_object_keys(item, ir::skew_deform_schema(), diags_);
+                const auto* ang = item.get("angle");
+                if (!ang) {
+                    diags_.add_error("E221", "skew deformer requires 'angle'", item.span);
+                    continue;
+                }
+                ir::SkewDeformIR d;
+                d.angle = parse_angle_prop(*ang);
+                d.axis = parse_deform_axis(item.get("axis"), ir::DeformAxis::X, false);
+                d.anchor = parse_deform_anchor(item.get("anchor"), ir::DeformAnchor::Start);
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "roughen") {
+                ir::validate_object_keys(item, ir::roughen_deform_schema(), diags_);
+                const auto* amt = item.get("amount");
+                if (!amt) {
+                    diags_.add_error("E221", "roughen deformer requires 'amount'", item.span);
+                    continue;
+                }
+                ir::RoughenDeformIR d;
+                d.amount = parse_length_prop(*amt);
+                if (const auto* det = item.get("detail")) d.detail = parse_number_prop(*det);
+                if (const auto* sd = item.get("seed")) {
+                    if (sd->is_int()) {
+                        d.seed = static_cast<int>(sd->as_int());
+                    } else if (sd->is_number()) {
+                        d.seed = static_cast<int>(std::llround(sd->as_number()));
+                    } else {
+                        diags_.add_error("E221", "roughen 'seed' must be an integer", sd->span);
+                    }
+                }
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "lattice") {
+                ir::validate_object_keys(item, ir::lattice_deform_schema(), diags_);
+                const auto* rn = item.get("rows");
+                const auto* cn = item.get("cols");
+                const auto* pn = item.get("points");
+                if (!rn || !cn || !pn || !pn->is_array()) {
+                    diags_.add_error(
+                        "E221", "lattice deformer requires 'rows', 'cols', and 'points' table",
+                        item.span);
+                    continue;
+                }
+                const int64_t r = rn->is_int() ? rn->as_int() : 0;
+                const int64_t c = cn->is_int() ? cn->as_int() : 0;
+                if (r < 2 || c < 2) {
+                    diags_.add_error("E221", "lattice 'rows' and 'cols' must be integers >= 2",
+                                     item.span);
+                    continue;
+                }
+                ir::LatticeDeformIR d;
+                d.rows = static_cast<uint32_t>(r);
+                d.cols = static_cast<uint32_t>(c);
+                d.span = item.span;
+                if (const auto* interp = item.get("interpolation")) {
+                    if (!interp->is_string()) {
+                        diags_.add_error("E221",
+                                         "lattice 'interpolation' must be 'smooth' or 'linear'",
+                                         interp->span);
+                    } else if (interp->as_string() == "smooth") {
+                        d.interpolation = ir::DeformInterpolation::Smooth;
+                    } else if (interp->as_string() == "linear") {
+                        d.interpolation = ir::DeformInterpolation::Linear;
+                    } else {
+                        diags_.add_error("E221",
+                                         "unknown lattice interpolation '" + interp->as_string() +
+                                             "' (expected smooth|linear)",
+                                         interp->span);
+                    }
+                }
+                std::unordered_set<std::string> seen_pids;
+                for (const auto& row : pn->as_array()) {
+                    if (!row.is_object()) {
+                        diags_.add_error("E221", "lattice point row must be an object", row.span);
+                        continue;
+                    }
+                    ir::validate_object_keys(row, ir::lattice_point_row_schema(), diags_);
+                    const auto* idn = row.get("id");
+                    const auto* xn = row.get("x");
+                    const auto* yn = row.get("y");
+                    if (!idn || !xn || !yn) {
+                        diags_.add_error("E221", "lattice point row requires 'id', 'x', and 'y'",
+                                         row.span);
+                        continue;
+                    }
+                    const std::string pid = node_to_raw_text(*idn);
+                    if (!seen_pids.insert(pid).second) {
+                        diags_.add_error("E221", "duplicate lattice point id '" + pid + "'",
+                                         idn->span);
+                    }
+                    d.points.push_back(ir::LatticePointIR{
+                        pid, parse_length_prop(*xn), parse_length_prop(*yn), row.span});
+                }
+                if (d.points.size() != static_cast<size_t>(d.rows) * static_cast<size_t>(d.cols)) {
+                    diags_.add_error("E221",
+                                     "lattice deformer requires rows * cols (" +
+                                         std::to_string(d.rows * d.cols) + ") points, got " +
+                                         std::to_string(d.points.size()),
+                                     pn->span);
+                    continue;
+                }
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else if (type == "pins") {
+                ir::validate_object_keys(item, ir::pins_deform_schema(), diags_);
+                const auto* pn = item.get("pins");
+                if (!pn || !pn->is_array() || pn->as_array().empty()) {
+                    diags_.add_error("E221", "pins deformer requires non-empty 'pins' table",
+                                     item.span);
+                    continue;
+                }
+                ir::PinsDeformIR d;
+                d.span = item.span;
+                std::unordered_set<std::string> seen_pids;
+                for (const auto& row : pn->as_array()) {
+                    if (!row.is_object()) {
+                        diags_.add_error("E221", "pin row must be an object", row.span);
+                        continue;
+                    }
+                    ir::validate_object_keys(row, ir::pin_row_schema(), diags_);
+                    const auto* idn = row.get("id");
+                    const auto* rxn = row.get("rest_x");
+                    const auto* ryn = row.get("rest_y");
+                    if (!idn || !rxn || !ryn) {
+                        diags_.add_error("E221",
+                                         "pin row requires 'id', 'rest_x', and 'rest_y'", row.span);
+                        continue;
+                    }
+                    const std::string pid = node_to_raw_text(*idn);
+                    if (!seen_pids.insert(pid).second) {
+                        diags_.add_error("E221", "duplicate pin id '" + pid + "'", idn->span);
+                    }
+                    ir::PinControlIR pin;
+                    pin.id = pid;
+                    pin.rest_x = parse_length_prop(*rxn);
+                    pin.rest_y = parse_length_prop(*ryn);
+                    if (const auto* xn = row.get("x"); xn && !xn->is_null()) {
+                        pin.x = parse_length_prop(*xn);
+                    }
+                    if (const auto* yn = row.get("y"); yn && !yn->is_null()) {
+                        pin.y = parse_length_prop(*yn);
+                    }
+                    if (const auto* rad = row.get("radius"); rad && !rad->is_null()) {
+                        pin.radius = parse_length_prop(*rad);
+                    }
+                    if (const auto* w = row.get("weight"); w && !w->is_null()) {
+                        pin.weight = parse_number_prop(*w);
+                    }
+                    if (const auto* rot = row.get("rotate"); rot && !rot->is_null()) {
+                        pin.rotate = parse_angle_prop(*rot);
+                    }
+                    pin.span = row.span;
+                    d.pins.push_back(std::move(pin));
+                }
+                if (!d.pins.empty()) {
+                    out.push_back(ir::DeformIR{std::move(d), item.span});
+                }
+            } else if (type == "spine") {
+                ir::validate_object_keys(item, ir::spine_deform_schema(), diags_);
+                const auto* gd = item.get("guide");
+                if (!gd || !gd->is_string()) {
+                    diags_.add_error("E221", "spine deformer requires string field 'guide'",
+                                     item.span);
+                    continue;
+                }
+                ir::SpineDeformIR d;
+                d.guide = parse_string_prop(*gd);
+                d.rest_axis = parse_deform_axis(item.get("rest_axis"), ir::DeformAxis::Y, false);
+                if (const auto* st = item.get("stretch")) {
+                    if (st->is_bool()) {
+                        d.stretch = st->as_bool();
+                    } else {
+                        diags_.add_error("E221", "spine 'stretch' must be a boolean", st->span);
+                    }
+                }
+                d.span = item.span;
+                out.push_back(ir::DeformIR{std::move(d), item.span});
+            } else {
+                diags_.add_error(
+                    "E221",
+                    "unknown deformer type '" + type +
+                        "' (expected sway|wave|bend|bulge|taper|twist|skew|roughen|lattice|pins|spine)",
                     tnode->span);
             }
         }
@@ -1423,14 +1768,43 @@ private:
     std::optional<ir::PathDataIR> parse_path_data(const toon::DocNode& node) {
         const auto* d_field = node.get("d");
         const auto* cmds_field = node.get("commands");
+        const auto* pts_field = node.get("points");
+        const auto* segs_field = node.get("segments");
+        const auto* curve_field = node.get("curve");
+        const auto* closed_field = node.get("closed");
 
-        if (d_field && cmds_field) {
-            diags_.add_error("E212", "path node cannot specify both 'd' and 'commands'", node.span);
+        const int mode_count = (d_field ? 1 : 0) + (cmds_field ? 1 : 0) + (pts_field ? 1 : 0) +
+                               (segs_field ? 1 : 0);
+        if (mode_count > 1) {
+            diags_.add_error(
+                "E212",
+                "path node cannot mix geometry modes ('d', 'commands', 'points', 'segments' are "
+                "mutually exclusive)",
+                node.span);
             return std::nullopt;
         }
-        if (!d_field && !cmds_field) {
-            diags_.add_error("E212", "path node requires either 'd' or 'commands'", node.span);
+        if (mode_count == 0) {
+            diags_.add_error("E212",
+                             "path node requires one of 'd', 'commands', 'points', or 'segments'",
+                             node.span);
             return std::nullopt;
+        }
+
+        if (curve_field && !pts_field) {
+            diags_.add_error("E212", "path 'curve' is only valid with 'points'", curve_field->span);
+        }
+        if (closed_field && !pts_field && !segs_field) {
+            diags_.add_error("E212", "path 'closed' is only valid with 'points' or 'segments'",
+                             closed_field->span);
+        }
+
+        bool closed = false;
+        if (closed_field) {
+            if (closed_field->is_bool()) {
+                closed = closed_field->as_bool();
+            } else {
+                diags_.add_error("E212", "path 'closed' must be a boolean", closed_field->span);
+            }
         }
 
         if (d_field) {
@@ -1441,33 +1815,174 @@ private:
             return ir::PathDataIR{parse_string_prop(*d_field), d_field->span};
         }
 
-        if (!cmds_field->is_array()) {
-            diags_.add_error("E212", "path 'commands' must be a tabular array", cmds_field->span);
-            return std::nullopt;
+        if (cmds_field) {
+            if (!cmds_field->is_array()) {
+                diags_.add_error("E212", "path 'commands' must be a tabular array",
+                                 cmds_field->span);
+                return std::nullopt;
+            }
+
+            std::vector<ir::PathCommandIR> cmds;
+            cmds.reserve(cmds_field->as_array().size());
+            for (const auto& row : cmds_field->as_array()) {
+                ir::validate_object_keys(row, ir::path_command_row_schema(), diags_);
+                const auto* op_node = row.get("op");
+                if (!op_node || !op_node->is_string() || op_node->as_string().size() != 1) {
+                    diags_.add_error("E212", "path command row requires single-character 'op'",
+                                     row.span);
+                    continue;
+                }
+                ir::PathCommandIR cmd;
+                cmd.op = op_node->as_string()[0];
+                cmd.span = row.span;
+                if (const auto* v = row.get("x1")) cmd.x1 = parse_number_prop(*v);
+                if (const auto* v = row.get("y1")) cmd.y1 = parse_number_prop(*v);
+                if (const auto* v = row.get("x2")) cmd.x2 = parse_number_prop(*v);
+                if (const auto* v = row.get("y2")) cmd.y2 = parse_number_prop(*v);
+                if (const auto* v = row.get("x")) cmd.x = parse_number_prop(*v);
+                if (const auto* v = row.get("y")) cmd.y = parse_number_prop(*v);
+                cmds.push_back(std::move(cmd));
+            }
+            return ir::PathDataIR{std::move(cmds), cmds_field->span};
         }
 
-        std::vector<ir::PathCommandIR> cmds;
-        cmds.reserve(cmds_field->as_array().size());
-        for (const auto& row : cmds_field->as_array()) {
-            ir::validate_object_keys(row, ir::path_command_row_schema(), diags_);
-            const auto* op_node = row.get("op");
-            if (!op_node || !op_node->is_string() || op_node->as_string().size() != 1) {
-                diags_.add_error("E212", "path command row requires single-character 'op'",
-                                 row.span);
+        if (pts_field) {
+            if (!pts_field->is_array()) {
+                diags_.add_error("E212", "path 'points' must be a table or list of points",
+                                 pts_field->span);
+                return std::nullopt;
+            }
+            ir::PathPointsIR ppts;
+            ppts.closed = closed;
+            ppts.span = pts_field->span;
+            if (curve_field) {
+                if (!curve_field->is_string()) {
+                    diags_.add_error("E212", "path 'curve' must be 'smooth' or 'polyline'",
+                                     curve_field->span);
+                } else if (curve_field->as_string() == "smooth") {
+                    ppts.curve = ir::PathCurveMode::Smooth;
+                } else if (curve_field->as_string() == "polyline") {
+                    ppts.curve = ir::PathCurveMode::Polyline;
+                } else {
+                    diags_.add_error("E212",
+                                     "unknown path curve mode '" + curve_field->as_string() +
+                                         "' (expected 'smooth' or 'polyline')",
+                                     curve_field->span);
+                }
+            }
+
+            std::unordered_set<std::string> seen_pids;
+            const auto& arr = pts_field->as_array();
+            ppts.points.reserve(arr.size());
+            for (size_t i = 0; i < arr.size(); ++i) {
+                const auto& row = arr[i];
+                ir::PathPointIR pt;
+                pt.span = row.span;
+                if (is_point_var_ref(row)) {
+                    pt.id = "p" + std::to_string(i);
+                    pt.point_ref = ir::RawExpr{row.as_string(), row.span};
+                } else if (row.is_array() && row.as_array().size() == 2) {
+                    pt.id = "p" + std::to_string(i);
+                    pt.x = parse_length_prop(row.as_array()[0]);
+                    pt.y = parse_length_prop(row.as_array()[1]);
+                } else if (row.is_object()) {
+                    ir::validate_object_keys(row, ir::path_point_row_schema(), diags_);
+                    if (const auto* idn = row.get("id"); idn && !idn->is_null()) {
+                        pt.id = node_to_raw_text(*idn);
+                    } else {
+                        pt.id = "p" + std::to_string(i);
+                    }
+                    const auto* pref = row.get("point");
+                    const auto* xn = row.get("x");
+                    const auto* yn = row.get("y");
+                    if (pref && !pref->is_null()) {
+                        if (!is_point_var_ref(*pref)) {
+                            diags_.add_error("E212",
+                                             "path point 'point' must be a $point_var reference",
+                                             pref->span);
+                        } else {
+                            pt.point_ref = ir::RawExpr{pref->as_string(), pref->span};
+                        }
+                    } else if (xn && !xn->is_null() && yn && !yn->is_null()) {
+                        pt.x = parse_length_prop(*xn);
+                        pt.y = parse_length_prop(*yn);
+                    } else {
+                        diags_.add_error("E212",
+                                         "path point row requires 'x' and 'y' (or 'point: $var')",
+                                         row.span);
+                        continue;
+                    }
+                    if (const auto* v = row.get("in_x"); v && !v->is_null()) {
+                        pt.in_x = parse_length_prop(*v);
+                    }
+                    if (const auto* v = row.get("in_y"); v && !v->is_null()) {
+                        pt.in_y = parse_length_prop(*v);
+                    }
+                    if (const auto* v = row.get("out_x"); v && !v->is_null()) {
+                        pt.out_x = parse_length_prop(*v);
+                    }
+                    if (const auto* v = row.get("out_y"); v && !v->is_null()) {
+                        pt.out_y = parse_length_prop(*v);
+                    }
+                } else {
+                    diags_.add_error("E212",
+                                     "path point entry must be a row object, [x, y], or $point_var",
+                                     row.span);
+                    continue;
+                }
+                if (!seen_pids.insert(pt.id).second) {
+                    diags_.add_error("E212", "duplicate path point id '" + pt.id + "'", pt.span);
+                }
+                ppts.points.push_back(std::move(pt));
+            }
+            if (ppts.points.size() < 2) {
+                diags_.add_error("E212", "path 'points' requires at least 2 points",
+                                 pts_field->span);
+                return std::nullopt;
+            }
+            return ir::PathDataIR{std::move(ppts), pts_field->span};
+        }
+
+        // segments:
+        if (!segs_field->is_array() || segs_field->as_array().empty()) {
+            diags_.add_error("E212", "path 'segments' must be a non-empty list of segment objects",
+                             segs_field->span);
+            return std::nullopt;
+        }
+        ir::PathSegmentsIR psegs;
+        psegs.closed = closed;
+        psegs.span = segs_field->span;
+        for (const auto& item : segs_field->as_array()) {
+            if (!item.is_object()) {
+                diags_.add_error("E212", "path segment entry must be an object", item.span);
                 continue;
             }
-            ir::PathCommandIR cmd;
-            cmd.op = op_node->as_string()[0];
-            cmd.span = row.span;
-            if (const auto* v = row.get("x1")) cmd.x1 = parse_number_prop(*v);
-            if (const auto* v = row.get("y1")) cmd.y1 = parse_number_prop(*v);
-            if (const auto* v = row.get("x2")) cmd.x2 = parse_number_prop(*v);
-            if (const auto* v = row.get("y2")) cmd.y2 = parse_number_prop(*v);
-            if (const auto* v = row.get("x")) cmd.x = parse_number_prop(*v);
-            if (const auto* v = row.get("y")) cmd.y = parse_number_prop(*v);
-            cmds.push_back(std::move(cmd));
+            ir::validate_object_keys(item, ir::path_segment_schema(), diags_);
+            const auto* ref = item.get("ref");
+            if (!ref || !ref->is_string()) {
+                diags_.add_error("E212", "path segment requires string field 'ref'", item.span);
+                continue;
+            }
+            ir::PathSegmentIR seg;
+            seg.ref = parse_string_prop(*ref);
+            seg.span = item.span;
+            if (const auto* rev = item.get("reverse")) {
+                seg.reverse = parse_bool_prop(*rev);
+            }
+            if (const auto* rng = item.get("range")) {
+                if (!rng->is_array() || rng->as_array().size() != 2) {
+                    diags_.add_error("E212", "path segment 'range' must be [start, end]", rng->span);
+                } else {
+                    seg.range_start = parse_length_prop(rng->as_array()[0]);
+                    seg.range_end = parse_length_prop(rng->as_array()[1]);
+                }
+            }
+            psegs.segments.push_back(std::move(seg));
         }
-        return ir::PathDataIR{std::move(cmds), cmds_field->span};
+        if (psegs.segments.empty()) {
+            return std::nullopt;
+        }
+        return ir::PathDataIR{std::move(psegs), segs_field->span};
     }
 
     std::vector<ir::NodeIR> parse_node_list(const toon::DocNode& list_node,
@@ -1521,6 +2036,9 @@ private:
         if (const auto* v = obj.get("style"); v && v->is_string()) node.style_ref = v->as_string();
         if (const auto* effs = obj.get("effects")) {
             node.effects = parse_effects_list(*effs);
+        }
+        if (const auto* defs = obj.get("deform")) {
+            node.deforms = parse_deforms_list(*defs);
         }
         if (const auto* bl = obj.get("blend")) {
             node.blend = parse_blend_mode(*bl);

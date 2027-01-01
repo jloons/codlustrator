@@ -786,3 +786,157 @@ nodes:
     CHECK(cmsg.find("use 'clip: { type: path, d: ... }' instead") != std::string::npos);
     CHECK(cmsg.find("E203") != std::string::npos);
 }
+
+TEST_CASE("Loader: parses path points, segments, deformers, and validates conflicts") {
+    TempDir tmp("stage18_loader");
+    tmp.write_file("project.toon", "name: stage18-loader\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: spline_stem
+    type: path
+    curve: smooth
+    closed: false
+    points[3]{id,x,y,in_x,in_y,out_x,out_y}:
+      p0,100px,40px,,,,
+      p1,140px,180px,-10px,-20px,10px,20px
+      p2,100px,340px,,,,
+    deform:
+      - type: sway
+        amplitude: 20px
+        anchor: start
+        axis: x
+        power: 2.0
+      - type: wave
+        amplitude: 6px
+        frequency: 2
+        phase: 45deg
+        fade: start
+        axis: normal
+  - id: leaf_half
+    type: path
+    closed: true
+    segments:
+      - ref: #spline_stem
+        range: [10%, 90%]
+      - ref: #spline_stem
+        reverse: true
+        range: [10%, 90%]
+    fill: #44aa66
+  - id: cape
+    type: rect
+    width: 100px
+    height: 200px
+    fill: #cc3344
+    deform:
+      - type: bend
+        angle: 30deg
+        axis: y
+        anchor: start
+      - type: bulge
+        amount: 0.3
+        axis: y
+        center: 0.5
+      - type: taper
+        amount: -0.4
+        axis: y
+        anchor: start
+      - type: twist
+        angle: 15deg
+        axis: y
+        anchor: center
+      - type: skew
+        angle: 10deg
+        axis: x
+        anchor: start
+      - type: roughen
+        amount: 2px
+        detail: 5
+        seed: 7
+      - type: lattice
+        rows: 2
+        cols: 2
+        interpolation: smooth
+        points[4]{id,x,y}:
+          tl,0px,0px
+          tr,100px,0px
+          bl,10px,200px
+          br,90px,200px
+      - type: pins
+        pins[2]{id,rest_x,rest_y,x,y,radius,weight,rotate}:
+          top,50px,0px,50px,0px,80px,1.0,0deg
+          bot,50px,200px,80px,190px,80px,1.0,15deg
+      - type: spine
+        guide: #spline_stem
+        rest_axis: y
+        stretch: true
+timeline:
+  duration: 2s
+  tracks:
+    - target: spline_stem.points.p1.x
+      keyframes[2]{time,value}:
+        0s,140px
+        2s,180px
+    - target: spline_stem.deform[0].amplitude
+      keyframes[2]{time,value}:
+        0s,10px
+        2s,30px
+    - target: cape.deform[6].points.br.x
+      keyframes[2]{time,value}:
+        0s,90px
+        2s,120px
+    - target: cape.deform[7].pins.bot.rotate
+      keyframes[2]{time,value}:
+        0s,0deg
+        2s,25deg
+)");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->nodes.size() == 3);
+    CHECK(std::get<ir::PathIR>(g->nodes[0].payload).path.is_points());
+    CHECK(g->nodes[0].deforms.size() == 2);
+    CHECK(std::get<ir::PathIR>(g->nodes[1].payload).path.is_segments());
+    CHECK(g->nodes[2].deforms.size() == 9);
+    REQUIRE(g->timeline.has_value());
+    CHECK(g->timeline->tracks.size() == 4);
+
+    // Invalid path mode mixing and invalid deformer schemas must fail cleanly.
+    TempDir bad("stage18_loader_bad");
+    bad.write_file("project.toon", "name: stage18-bad\n");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: mixed
+    type: path
+    d: "M 0 0 L 10 10"
+    points[2]{id,x,y}:
+      a,0px,0px
+      b,10px,10px
+  - id: bad_def
+    type: rect
+    width: 40px
+    height: 40px
+    deform:
+      - type: unknown_warp
+      - type: lattice
+        rows: 2
+        cols: 2
+        points[3]{id,x,y}:
+          a,0px,0px
+          b,10px,0px
+          c,0px,10px
+)");
+    auto bad_res = loader::load_project(bad.path);
+    CHECK_FALSE(bad_res.ok());
+    const std::string bmsg = bad_res.diagnostics().format_all();
+    CHECK(bmsg.find("E212") != std::string::npos);
+    CHECK(bmsg.find("E221") != std::string::npos);
+}
