@@ -83,6 +83,8 @@ std::string dummy_value_for_flag(std::string_view long_name) {
     if (long_name == "--depth") return "1";
     if (long_name == "--filter") return "*";
     if (long_name == "--node") return "card";
+    if (long_name == "--tag") return "manga";
+    if (long_name == "--medium") return "ink";
     return "val";
 }
 
@@ -211,6 +213,12 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"style", &ir::style_row_schema()},
         {"style", &ir::stroke_schema()},
         {"stroke", &ir::stroke_schema()},
+        {"brush", &ir::brush_schema()},
+        {"brush", &ir::brush_collection_schema()},
+        {"brush", &ir::brush_entry_schema()},
+        {"brush", &ir::brush_variant_schema()},
+        {"brush", &ir::brush_profile_row_schema()},
+        {"brush", &ir::brush_group_schema()},
         {"font", &ir::font_file_schema()},
         {"font", &ir::font_collection_schema()},
         {"font", &ir::font_row_schema()},
@@ -365,6 +373,12 @@ TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and val
                 else if (k == "style") ir::validate_object_keys(root, ir::style_schema(), schema_diags);
                 else if (k == "style_collection")
                     ir::validate_object_keys(root, ir::style_collection_schema(), schema_diags);
+                else if (k == "brush")
+                    ir::validate_object_keys(root, ir::brush_schema(), schema_diags);
+                else if (k == "brush_collection")
+                    ir::validate_object_keys(root, ir::brush_collection_schema(), schema_diags);
+                else if (k == "brush_group")
+                    ir::validate_object_keys(root, ir::brush_group_schema(), schema_diags);
                 else if (k == "font") ir::validate_object_keys(root, ir::font_file_schema(), schema_diags);
                 else if (k == "font_collection")
                     ir::validate_object_keys(root, ir::font_collection_schema(), schema_diags);

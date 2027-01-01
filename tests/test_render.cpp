@@ -1511,3 +1511,278 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 19 renders stroke order, align, miter_limit, trimpath, and expanded brushes") {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "codl_stage19_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::filesystem::create_directories((tmp_dir / rel).parent_path());
+        std::ofstream f(tmp_dir / rel, std::ios::binary);
+        f << content;
+    };
+    write_f("project.toon", "name: s19r\nentries:\n  default: @art/main\n");
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    auto render_toon = [&](const std::string& scene_src, double t_sec = 0.0) -> render::ImageBuffer {
+        write_f("art/main.toon", scene_src);
+        auto loaded = loader::load_project(tmp_dir);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+        eval::EvalOptions eopts;
+        eopts.time_sec = t_sec;
+        auto ev = eval::evaluate_project(loaded.value(), eopts);
+        INFO(ev.diagnostics().format_all());
+        REQUIRE(ev.ok());
+        auto img = render::render_scene(session, ev.value());
+        INFO(img.diagnostics().format_all());
+        REQUIRE(img.ok());
+        return img.take_value();
+    };
+
+    auto px_rgba = [](const render::ImageBuffer& img, int x, int y) {
+        const uint32_t p = img.pixels[static_cast<size_t>(y) * img.width + static_cast<size_t>(x)];
+        struct C { uint8_t r, g, b, a; };
+        return C{static_cast<uint8_t>(p & 0xFFu), static_cast<uint8_t>((p >> 8) & 0xFFu),
+                 static_cast<uint8_t>((p >> 16) & 0xFFu), static_cast<uint8_t>((p >> 24) & 0xFFu)};
+    };
+
+    // 1. stroke.order: over vs under on filled rect (check inner border pixel x=54, y=100)
+    const auto img_over = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: rect
+    x: 50px
+    y: 50px
+    width: 100px
+    height: 100px
+    fill: #00ff00
+    stroke: { color: #ff0000, width: 20px, order: over }
+)");
+    const auto img_under = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: rect
+    x: 50px
+    y: 50px
+    width: 100px
+    height: 100px
+    fill: #00ff00
+    stroke: { color: #ff0000, width: 20px, order: under }
+)");
+    CHECK(px_rgba(img_over, 54, 100).r > 200);
+    CHECK(px_rgba(img_under, 54, 100).g > 200);
+    CHECK(px_rgba(img_under, 45, 100).r > 200);
+
+    // 2. stroke.align: inside vs outside (opaque & transparent fill)
+    const auto img_in = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: rect
+    x: 50px
+    y: 50px
+    width: 100px
+    height: 100px
+    fill: #00ff00
+    stroke: { color: #0000ff, width: 12px, align: inside }
+)");
+    CHECK(px_rgba(img_in, 48, 100).a == 0);   // zero bleed outside
+    CHECK(px_rgba(img_in, 55, 100).b > 200);  // full 12px inside
+    CHECK(px_rgba(img_in, 100, 100).g > 200); // center stays green
+
+    const auto img_out_empty = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: rect
+    x: 50px
+    y: 50px
+    width: 100px
+    height: 100px
+    stroke: { color: #0000ff, width: 12px, align: outside }
+)");
+    CHECK(px_rgba(img_out_empty, 45, 100).b > 200); // stroke outside
+    CHECK(px_rgba(img_out_empty, 55, 100).a == 0);  // interior completely masked out
+
+    // 3. stroke.align: left vs right on horizontal open line (left = UP/-Y, right = DOWN/+Y)
+    const auto img_left = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: line
+    x1: 20px
+    y1: 100px
+    x2: 180px
+    y2: 100px
+    stroke: { color: #ff0000, width: 16px, align: left }
+)");
+    const auto img_right = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: line
+    x1: 20px
+    y1: 100px
+    x2: 180px
+    y2: 100px
+    stroke: { color: #ff0000, width: 16px, align: right }
+)");
+    CHECK(px_rgba(img_left, 100, 90).r > 200);
+    CHECK(px_rgba(img_left, 100, 108).a == 0);
+    CHECK(px_rgba(img_right, 100, 110).r > 200);
+    CHECK(px_rgba(img_right, 100, 92).a == 0);
+
+    // 4. trim_start / trim_end on filled rect preserves fill 100% while trimming stroke
+    const auto img_trim = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: rect
+    x: 50px
+    y: 50px
+    width: 100px
+    height: 100px
+    fill: #00ff00
+    stroke: { color: #ff0000, width: 10px, trim_start: 0%, trim_end: 25% }
+)");
+    // ThorVG appendRect starts at top-right (x+w, y) going CW down the right edge first.
+    CHECK(px_rgba(img_trim, 150, 100).r > 200); // right edge (0%..25%) stroked
+    CHECK(px_rgba(img_trim, 47, 100).a == 0);   // left edge (50%..75%) untrimmed stroke absent
+    CHECK(px_rgba(img_trim, 52, 100).r < 30);   // left inner edge stays unstroked
+    CHECK(px_rgba(img_trim, 100, 100).g > 200); // center fill completely intact!
+
+    // Zero-length trim draws no stroke pixels
+    const auto img_trim0 = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: line
+    x1: 20px
+    y1: 100px
+    x2: 180px
+    y2: 100px
+    stroke: { color: #ff0000, width: 12px, trim_start: 20%, trim_end: 20% }
+)");
+    int non_zero = 0;
+    for (uint32_t p : img_trim0.pixels) {
+        if ((p >> 24) > 0) ++non_zero;
+    }
+    CHECK(non_zero == 0);
+
+    // 5. miter_limit: low limit bevels sharp spike, high limit extends it
+    const auto miter_scene = [](const char* ml) {
+        return std::string(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: path
+    d: "M 40 160 L 100 60 L 160 160"
+    stroke: { color: #000000, width: 18px, join: miter, miter_limit: )") +
+               ml + " }\n";
+    };
+    const auto img_m_low = render_toon(miter_scene("1.2"));
+    const auto img_m_high = render_toon(miter_scene("10.0"));
+    int top_low = 200, top_high = 200;
+    for (int y = 0; y < 200; ++y) {
+        if (px_rgba(img_m_low, 100, y).a > 128 && top_low == 200) top_low = y;
+        if (px_rgba(img_m_high, 100, y).a > 128 && top_high == 200) top_high = y;
+    }
+    CHECK(top_high < top_low - 5);
+
+    // 6. Calligraphic brush width anisotropy (horizontal vs vertical)
+    const auto img_cal = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - type: line
+    x1: 20px
+    y1: 60px
+    x2: 180px
+    y2: 60px
+    stroke: { color: #000000, width: 24px, brush: @std/brushes/calligraphy_45 }
+  - type: line
+    x1: 40px
+    y1: 140px
+    x2: 160px
+    y2: 20px
+    stroke: { color: #000000, width: 24px, brush: @std/brushes/calligraphy_45 }
+)");
+    int cal_px = 0;
+    for (uint32_t p : img_cal.pixels) {
+        if ((p >> 24) > 128) ++cal_px;
+    }
+    CHECK(cal_px > 500);
+
+    // 7. Art brush repeat + animated cartoon_boil + gradient stroke + drop_shadow
+    const std::string boil_scene = R"TOON(kind: scene
+artboard:
+  width: 260px
+  height: 160px
+nodes:
+  - type: path
+    d: "M 20 80 C 80 20 180 140 240 80"
+    stroke:
+      width: 16px
+      brush: @std/brushes/cartoon_boil
+      brush_variant: "floor($time * 8)"
+      color:
+        type: linear
+        angle: 0deg
+        stops[2]{offset,color}:
+          0%,#ff3366
+          100%,#3366ff
+    effects:
+      - type: drop_shadow
+        color: #000000
+        opacity: 0.4
+        offset: [0px, 6px]
+        blur: 6px
+)TOON";
+    const auto img_b0 = render_toon(boil_scene, 0.0);
+    const auto img_b1 = render_toon(boil_scene, 0.15);
+    int diff_px = 0;
+    for (size_t i = 0; i < img_b0.pixels.size(); ++i) {
+        if (img_b0.pixels[i] != img_b1.pixels[i]) ++diff_px;
+    }
+    CHECK(diff_px > 20);
+
+    // 8. Tapered width_profile & dry_brush repeat
+    const auto img_brushes = render_toon(R"(kind: scene
+artboard:
+  width: 260px
+  height: 160px
+nodes:
+  - type: line
+    x1: 20px
+    y1: 50px
+    x2: 240px
+    y2: 50px
+    stroke: { color: #000000, width: 14px, brush: @std/brushes/taper }
+  - type: line
+    x1: 20px
+    y1: 110px
+    x2: 240px
+    y2: 110px
+    stroke: { color: #222222, width: 18px, brush: @std/brushes/dry_brush }
+)");
+    CHECK(px_rgba(img_brushes, 130, 50).a > 200);
+    CHECK(px_rgba(img_brushes, 22, 50).a < 180);
+    CHECK(px_rgba(img_brushes, 130, 110).a > 128);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

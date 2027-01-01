@@ -2071,3 +2071,241 @@ nodes:
     CHECK_FALSE(ba_res.ok());
     CHECK(ba_res.diagnostics().format_all().find("E405") != std::string::npos);
 }
+
+TEST_CASE("Stage 19 evaluator resolves brush selection, determinism, expressions, groups, trim, deform, and text W414") {
+    TempProject tmp("stage19_eval");
+    tmp.write_file("project.toon", "name: s19\nentries:\n  default: @art/main\n");
+    tmp.write_file("brushes/custom_group.toon", R"(kind: brush_group
+medium: ink
+tags: [comic, organic]
+brushes: [@std/brushes/gpen, @std/brushes/ink_rough, @std/brushes/dry_brush]
+)");
+    tmp.write_file("brushes/cyc_a.toon", R"(kind: brush_group
+brushes: [@brushes/cyc_b]
+)");
+    tmp.write_file("brushes/cyc_b.toon", R"(kind: brush_group
+brushes: [@brushes/cyc_a]
+)");
+    tmp.write_file("styles/ink_pen.toon", R"(kind: style
+stroke.color: #111111
+stroke.width: 5px
+stroke.brush: @std/brushes/gpen
+stroke.align: left
+stroke.order: under
+)");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+nodes:
+  - id: styled_line
+    type: line
+    x1: 20px
+    y1: 40px
+    x2: 200px
+    y2: 40px
+    style: @styles/ink_pen
+  - id: seeded_a
+    type: path
+    d: "M 20 80 L 200 80"
+    stroke:
+      color: #000000
+      width: 6px
+      brush: @std/brushes/gpen
+      brush_seed: 1
+  - id: seeded_b
+    type: path
+    d: "M 20 100 L 200 100"
+    stroke:
+      color: #000000
+      width: 6px
+      brush: @std/brushes/gpen
+      brush_seed: 2
+  - id: boil
+    type: path
+    d: "M 20 130 L 200 130"
+    stroke:
+      color: #000000
+      width: 6px
+      brush: @std/brushes/cartoon_boil
+      brush_variant: "floor($time * 8)"
+  - id: grp_pick
+    type: path
+    d: "M 20 160 L 200 160"
+    stroke:
+      color: #000000
+      width: 6px
+      brush: @brushes/custom_group
+      brush_index: 1
+  - id: hair_pat
+    type: pattern
+    mode: linear
+    count: 3
+    step: [0px, 20px]
+    node:
+      type: line
+      x1: 20px
+      y1: 180px
+      x2: 140px
+      y2: 180px
+      stroke:
+        color: #111111
+        width: 4px
+        brush: @std/brushes/gpen
+        brush_variant: "$i"
+  - id: deformed_brush
+    type: path
+    points[3]{id,x,y}:
+      p0,20px,240px
+      p1,120px,220px
+      p2,220px,240px
+    deform:
+      - type: sway
+        amplitude: 16px
+    stroke:
+      color: #111111
+      width: 6px
+      brush: @std/brushes/taper
+  - id: trim_rect
+    type: rect
+    x: 260px
+    y: 20px
+    width: 100px
+    height: 100px
+    stroke:
+      color: #ff0000
+      width: 4px
+      trim_start: 10%
+      trim_end: 60%
+  - id: txt_warn
+    type: text
+    x: 260px
+    y: 160px
+    content: "Hi"
+    size: 20px
+    stroke:
+      color: #000000
+      width: 2px
+      brush: @std/brushes/gpen
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: trim_rect.stroke.trim_start
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base + 20%",linear
+)TOON");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0;
+    o0.time_sec = 0.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(r0.diagnostics().format_all());
+    REQUIRE(r0.ok());
+    CHECK(r0.diagnostics().format_all().find("W414") != std::string::npos);
+
+    eval::EvalOptions o1;
+    o1.time_sec = 0.15; // floor(0.15 * 8) == 1
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    REQUIRE(r1.ok());
+
+    // Style inheritance & ribbon expansion
+    const auto& sl = std::get<eval::EvaluatedLine>(r0.value().find_by_id("styled_line")->payload);
+    REQUIRE(sl.stroke.has_value());
+    CHECK(sl.stroke->align == ir::StrokeAlign::Left);
+    CHECK(sl.stroke->order == ir::StrokeOrder::Under);
+    CHECK(sl.stroke->has_expanded_path);
+    CHECK(!sl.stroke->expanded_commands.empty());
+
+    // Deterministic hash stability across timestamps
+    const auto& sa0 = std::get<eval::EvaluatedPath>(r0.value().find_by_id("seeded_a")->payload);
+    const auto& sa1 = std::get<eval::EvaluatedPath>(r1.value().find_by_id("seeded_a")->payload);
+    CHECK(sa0.stroke->resolved_variant == sa1.stroke->resolved_variant);
+
+    // Animated line-boil variant selection via floor($time * 8)
+    const auto& boil0 = std::get<eval::EvaluatedPath>(r0.value().find_by_id("boil")->payload);
+    const auto& boil1 = std::get<eval::EvaluatedPath>(r1.value().find_by_id("boil")->payload);
+    CHECK(boil0.stroke->resolved_variant == 0);
+    CHECK(boil1.stroke->resolved_variant == 1);
+
+    // Brush group explicit index selection
+    const auto& gp = std::get<eval::EvaluatedPath>(r0.value().find_by_id("grp_pick")->payload);
+    CHECK(gp.stroke->has_expanded_path);
+    CHECK(!gp.stroke->expanded_commands.empty());
+
+    // Pattern $i variant selector
+    const auto& hp0 = std::get<eval::EvaluatedLine>(r0.value().find_by_id("hair_pat.0")->payload);
+    const auto& hp1 = std::get<eval::EvaluatedLine>(r0.value().find_by_id("hair_pat.1")->payload);
+    const auto& hp2 = std::get<eval::EvaluatedLine>(r0.value().find_by_id("hair_pat.2")->payload);
+    CHECK(hp0.stroke->resolved_variant == 0);
+    CHECK(hp1.stroke->resolved_variant == 1);
+    CHECK(hp2.stroke->resolved_variant == 2);
+
+    // Deformed path + brush ribbon expansion
+    const auto& db = std::get<eval::EvaluatedPath>(r0.value().find_by_id("deformed_brush")->payload);
+    CHECK(db.stroke->has_expanded_path);
+    CHECK(db.stroke->expanded_commands.size() > 10);
+
+    // Additive $base trim animation
+    const auto& tr0 = std::get<eval::EvaluatedRect>(r0.value().find_by_id("trim_rect")->payload);
+    const auto& tr1 = std::get<eval::EvaluatedRect>(r1.value().find_by_id("trim_rect")->payload);
+    CHECK(tr0.stroke->trim_start == doctest::Approx(0.10));
+    CHECK(tr0.stroke->trim_end == doctest::Approx(0.60));
+    CHECK(tr1.stroke->trim_start == doctest::Approx(0.13));
+
+    // Strict mode promotes W414 to E414
+    eval::EvalOptions ostrict;
+    ostrict.strict = true;
+    auto rs = eval::evaluate_project(loaded.value(), ostrict);
+    CHECK_FALSE(rs.ok());
+    CHECK(rs.diagnostics().format_all().find("E414") != std::string::npos);
+
+    // Unknown brush emits E317
+    TempProject bad_u("stage19_unknown_brush");
+    bad_u.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad_u.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: p
+    type: line
+    x1: 0px
+    y1: 10px
+    x2: 50px
+    y2: 10px
+    stroke: { color: #000, width: 2px, brush: @std/brushes/nonexistent }
+)");
+    auto bu_l = loader::load_project(bad_u.path);
+    REQUIRE(bu_l.ok());
+    auto bu_e = eval::evaluate_project(bu_l.value());
+    CHECK_FALSE(bu_e.ok());
+    CHECK(bu_e.diagnostics().format_all().find("E317") != std::string::npos);
+
+    // Cyclic brush_group emits E317
+    TempProject bad_c("stage19_cyclic_group");
+    bad_c.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad_c.write_file("brushes/a.toon", "kind: brush_group\nbrushes: [@brushes/b]\n");
+    bad_c.write_file("brushes/b.toon", "kind: brush_group\nbrushes: [@brushes/a]\n");
+    bad_c.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: p
+    type: line
+    x1: 0px
+    y1: 10px
+    x2: 50px
+    y2: 10px
+    stroke: { color: #000, width: 2px, brush: @brushes/a }
+)");
+    auto bc_l = loader::load_project(bad_c.path);
+    REQUIRE(bc_l.ok());
+    auto bc_e = eval::evaluate_project(bc_l.value());
+    CHECK_FALSE(bc_e.ok());
+    CHECK(bc_e.diagnostics().format_all().find("E317") != std::string::npos);
+}

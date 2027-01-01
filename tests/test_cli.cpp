@@ -550,3 +550,107 @@ nodes:
     CHECK(out.find("`text_baseline`") != std::string::npos);
     CHECK(out.find("`baseline_offset`") != std::string::npos);
 }
+
+TEST_CASE("Stage 19 CLI: codlustrator brushes discovery and bake --bake-strokes round-trip") {
+    TempDir tmp("stage19_cli");
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::filesystem::create_directories((tmp.path / rel).parent_path());
+        std::ofstream f(tmp.path / rel, std::ios::binary);
+        f << content;
+    };
+    write_f("dep/project.toon", "name: dep_brushes\n");
+    write_f("dep/brushes/dep_ink.toon", R"(kind: brush
+type: calligraphic
+medium: ink
+tags: [manga, textured]
+nib_angle: 35deg
+roundness: 0.25
+)");
+    write_f("project.toon", R"(name: s19_cli
+deps:
+  pack: ./dep
+entries:
+  default: @art/main
+)");
+    write_f("brushes/local_pen.toon", R"(kind: brush
+type: width_profile
+medium: pen
+tags: [manga, clean]
+profile[3]{t,width}:
+  0,0.1
+  0.5,1.0
+  1,0.1
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 120px
+nodes:
+  - id: stroke_only
+    type: line
+    x1: 20px
+    y1: 40px
+    x2: 180px
+    y2: 40px
+    stroke: { color: #112233, width: 8px, brush: @std/brushes/gpen }
+  - id: filled_box
+    type: rect
+    x: 40px
+    y: 60px
+    width: 100px
+    height: 40px
+    fill: #ffcc00
+    stroke: { color: #111111, width: 4px, brush: @brushes/local_pen }
+)");
+
+    std::string out, err;
+    REQUIRE(invoke_cli({"brushes", "--tag", "manga", "--project", tmp.path.string()}, out, err) ==
+            0);
+    CHECK(out.find("@std/brushes/gpen") != std::string::npos);
+    CHECK(out.find("@brushes/local_pen") != std::string::npos);
+    CHECK(out.find("@pack/brushes/dep_ink") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"brushes", "--medium", "ink", "--tag", "line-boil", "--format", "json"},
+                       out, err) == 0);
+    CHECK(out.find("\"@std/brushes/cartoon_boil\"") != std::string::npos);
+    CHECK(out.find("\"@std/brushes/gpen\"") == std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"brushes", "--medium", "invalid"}, out, err) == 2);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"schema", "brush"}, out, err) == 0);
+    CHECK(out.find("width_profile") != std::string::npos);
+    CHECK(out.find("recommended_width") != std::string::npos);
+
+    // Bake --bake-strokes produces standalone .toon without brush refs that checks & renders cleanly.
+    const auto baked_dir = tmp.path / "baked_proj";
+    std::filesystem::create_directories(baked_dir / "art");
+    {
+        std::ofstream pf(baked_dir / "project.toon", std::ios::binary);
+        pf << "name: baked_s19\nentries:\n  default: @art/baked\n";
+    }
+    const auto baked_toon = baked_dir / "art" / "baked.toon";
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli(
+                {"bake", "--bake-strokes", "-p", tmp.path.string(), "-o", baked_toon.string()}, out,
+                err) == 0);
+    {
+        std::ifstream bf(baked_toon, std::ios::binary);
+        std::ostringstream ss;
+        ss << bf.rdbuf();
+        const std::string content = ss.str();
+        CHECK(content.find("brush:") == std::string::npos);
+        CHECK(content.find("stroke_only") != std::string::npos);
+        CHECK(content.find("filled_box_fill") != std::string::npos);
+        CHECK(content.find("filled_box_stroke") != std::string::npos);
+    }
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "-p", baked_dir.string()}, out, err) == 0);
+}
