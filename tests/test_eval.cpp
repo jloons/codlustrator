@@ -1087,3 +1087,65 @@ nodes:
     CHECK(pm_msg.find("E222") != std::string::npos);
     CHECK(pm_msg.find("separate vertex IDs with spaces") != std::string::npos);
 }
+
+TEST_CASE("Evaluator supports parameter-derived vars inside component bounds and artboard while deferring %-dependent vars") {
+    TempProject tmp("eval_vars_pre_bounds");
+    tmp.write_file("project.toon", "name: vpb\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/components/badge.toon", R"(kind: component
+params:
+  r:
+    type: Length
+    default: 40px
+vars:
+  d: "$r * 2"
+  half_w: 50%
+bounds:
+  width: $d
+  height: $d
+nodes:
+  - id: dot
+    type: circle
+    x: $half_w
+    y: 0px
+    r: 5px
+    fill: #ff0000
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  size:
+    type: Length
+    default: 300px
+vars:
+  board_w: "$size + 100px"
+  mid_x: "$artboard.w * 0.5"
+artboard:
+  width: $board_w
+  height: $size
+nodes:
+  - id: b
+    type: use
+    ref: @art/components/badge
+    x: $mid_x
+    y: 20px
+    with:
+      r: 50px
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    CHECK(res.value().artboard_w == doctest::Approx(400.0));
+    CHECK(res.value().artboard_h == doctest::Approx(300.0));
+    const auto* b = res.value().find_by_id("b");
+    REQUIRE(b != nullptr);
+    CHECK(b->world_bounds.x == doctest::Approx(200.0));
+    CHECK(b->world_bounds.w == doctest::Approx(100.0));
+    CHECK(b->world_bounds.h == doctest::Approx(100.0));
+    const auto* dot = res.value().find_by_id("b.dot");
+    REQUIRE(dot != nullptr);
+    CHECK(dot->world_bounds.x == doctest::Approx(250.0));
+}

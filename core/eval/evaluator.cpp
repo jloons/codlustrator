@@ -279,6 +279,15 @@ public:
             apply_timeline(target_g->timeline);
         }
 
+        // 4b. Pre-bounds pass for `vars:` that do not depend on artboard/bounds/%
+        // so `artboard:` / `bounds:` can reference parameter-derived vars.
+        std::vector<const ir::VarDeclIR*> deferred_target_vars;
+        if (target_g != render_graphic) {
+            deferred_target_vars = eval_graphic_vars_pre_bounds(target_g->vars, root_scope, true);
+        }
+        std::vector<const ir::VarDeclIR*> deferred_render_vars =
+            eval_graphic_vars_pre_bounds(render_graphic->vars, root_scope, true);
+
         // 5. Evaluate root artboard (percent disallowed!).
         if (render_graphic->artboard.has_value()) {
             const auto& ab = *render_graphic->artboard;
@@ -293,6 +302,14 @@ public:
             artboard_h_ = scene.artboard_h;
             root_scope.ref_w = scene.artboard_w;
             root_scope.ref_h = scene.artboard_h;
+
+            // Evaluate remaining deferred vars before artboard.background so background can use them.
+            if (target_g != render_graphic) {
+                eval_graphic_vars_deferred(deferred_target_vars, root_scope);
+                deferred_target_vars.clear();
+            }
+            eval_graphic_vars_deferred(deferred_render_vars, root_scope);
+            deferred_render_vars.clear();
 
             if (ab.background.has_value()) {
                 const WorldBounds ab_bounds{0.0, 0.0, scene.artboard_w, scene.artboard_h};
@@ -312,11 +329,13 @@ public:
             root_scope.ref_h = scene.artboard_h;
         }
 
-        // 5b. Evaluate sequential local `vars:` after params and artboard/bounds.
-        if (target_g != render_graphic) {
-            eval_graphic_vars(target_g->vars, root_scope);
+        // 5b. Evaluate any remaining deferred `vars:` after artboard/bounds.
+        if (target_g != render_graphic && !deferred_target_vars.empty()) {
+            eval_graphic_vars_deferred(deferred_target_vars, root_scope);
         }
-        eval_graphic_vars(render_graphic->vars, root_scope);
+        if (!deferred_render_vars.empty()) {
+            eval_graphic_vars_deferred(deferred_render_vars, root_scope);
+        }
 
         // 6. Two-phase global tree evaluation & cross-subtree anchor solving.
         arena_.clear();
@@ -609,8 +628,69 @@ private:
         return ctx;
     }
 
-    void eval_graphic_vars(const std::vector<ir::VarDeclIR>& vars, ScopeFrame& scope) {
+    static bool expr_uses_bounds_context(std::string_view text, bool check_artboard) noexcept {
+        if (text.find('%') != std::string_view::npos) return true;
+        if (text.find("$parent") != std::string_view::npos) return true;
+        if (check_artboard && text.find("$artboard") != std::string_view::npos) return true;
+        return false;
+    }
+
+    static bool prop_uses_bounds_context(const ir::LengthProp& p, bool check_artboard) noexcept {
+        if (p.is_literal()) return false;
+        return expr_uses_bounds_context(p.as_expr()->text, check_artboard);
+    }
+
+    std::vector<const ir::VarDeclIR*> eval_graphic_vars_pre_bounds(
+        const std::vector<ir::VarDeclIR>& vars, ScopeFrame& scope, bool check_artboard) {
+        std::vector<const ir::VarDeclIR*> deferred;
         for (const auto& v : vars) {
+            auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, false);
+            auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, false);
+            if (const auto* pt = std::get_if<ir::PointExprIR>(&v.value)) {
+                if (prop_uses_bounds_context(pt->x, check_artboard) ||
+                    prop_uses_bounds_context(pt->y, check_artboard)) {
+                    deferred.push_back(&v);
+                    continue;
+                }
+                std::optional<double> px;
+                std::optional<double> py;
+                if (pt->x.is_literal()) {
+                    px = *pt->x.as_literal();
+                } else {
+                    auto rx = expr::eval_length_px(pt->x.as_expr()->text, pt->x.span, hctx);
+                    if (rx.ok()) px = rx.value();
+                }
+                if (pt->y.is_literal()) {
+                    py = *pt->y.as_literal();
+                } else {
+                    auto ry = expr::eval_length_px(pt->y.as_expr()->text, pt->y.span, vctx);
+                    if (ry.ok()) py = ry.value();
+                }
+                if (px.has_value() && py.has_value()) {
+                    scope.point_vars[v.name] = Vec2{*px, *py};
+                } else {
+                    deferred.push_back(&v);
+                }
+            } else if (const auto* raw = std::get_if<ir::RawExpr>(&v.value)) {
+                if (expr_uses_bounds_context(raw->text, check_artboard)) {
+                    deferred.push_back(&v);
+                    continue;
+                }
+                auto res = expr::eval_expression(raw->text, raw->span, hctx);
+                if (res.ok()) {
+                    scope.params[v.name] = res.take_value();
+                } else {
+                    deferred.push_back(&v);
+                }
+            }
+        }
+        return deferred;
+    }
+
+    void eval_graphic_vars_deferred(const std::vector<const ir::VarDeclIR*>& vars,
+                                    ScopeFrame& scope) {
+        for (const ir::VarDeclIR* vp : vars) {
+            const auto& v = *vp;
             auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
             auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
             if (const auto* pt = std::get_if<ir::PointExprIR>(&v.value)) {
@@ -2568,6 +2648,9 @@ private:
                             comp_scope.slots[sb.name] = &sb;
                         }
 
+                        auto deferred_comp_vars = eval_graphic_vars_pre_bounds(
+                            comp->second->vars, comp_scope, /*check_artboard=*/false);
+
                         if (comp->second->bounds.has_value()) {
                             auto cw = eval_length_prop(
                                           comp->second->bounds->width,
@@ -2583,7 +2666,7 @@ private:
                             has_explicit = true;
                         }
 
-                        eval_graphic_vars(comp->second->vars, comp_scope);
+                        eval_graphic_vars_deferred(deferred_comp_vars, comp_scope);
 
                         arena_[my_idx].has_explicit_bounds = has_explicit;
                         arena_[my_idx].node.local_bounds = comp_bounds;
