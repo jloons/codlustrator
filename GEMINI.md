@@ -48,3 +48,5 @@ This document defines the mandatory operating instructions for AI agents collabo
 - `libs/pkg/` — Local alias/path resolver (MVP) and Git tag remote package fetcher + lockfile (Stage 07).
 - `core/` — Project loader, schema validator, IR (with continuous `time_sec` in `EvalContext` and named `attach`/`pin` anchors), evaluator, and ThorVG render bridge.
 - `cli/` — Thin executable exposing `init`, `check`, `render`, `inspect`, `deps`, `guide`, and `schema` (governed by `cli/cli_registry.cpp`).
+- `feedback/` — Empirical cross-version friction & deferred-suggestion tracker (`feedback/friction-log.md`) used to measure recurring agent/user usability issues across test rounds.
+- `tmp/` — Gitignored local scratch directory for temporary files, assets, and standalone evaluation projects (never committed).

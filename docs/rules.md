@@ -20,7 +20,7 @@ This document establishes the engineering standards for **codlustrator**. All co
   - `core/eval: resolve named anchor pin constraints`
   - `cli: add inspect subcommand with TOON output`
   - `release: bump version to 0.1.1` (dedicated commit when bumping `VERSION`)
-- **Clean working tree:** Never commit build artifacts, editor swap files, or temporary rendered images. All build outputs must live under `build/`.
+- **Clean working tree & `tmp/` scratch workspace:** Never commit build artifacts, editor swap files, or temporary rendered images. All build outputs must live under `build/`. Local temporary files, throwaway resources, and standalone AI evaluation projects belong in `tmp/` (fully gitignored via `.gitignore`).
 - **Versioning scheme (SemVer `MAJOR.MINOR.PATCH`):**
   - The root `VERSION` file stores the exact version **without** a `v` prefix (e.g., `0.1.1`). It is the sole source of truth for the engine version.
   - While pre-1.0 (`0.x.y`): increment `MINOR` (`0.2.0`) for new features or breaking `.toon`/CLI changes, and `PATCH` (`0.1.1`) for fixes, packaging, or polish releases.

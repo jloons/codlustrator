@@ -26,3 +26,6 @@ compile_commands.json
 # Temporary rendered outputs
 *.tmp.png
 *.tmp.gif
+
+# Local temporary scratch workspace (evaluation projects, throwaway resources)
+/tmp/
