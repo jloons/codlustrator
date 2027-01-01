@@ -96,6 +96,26 @@ bool parse_positive_double(std::string_view sv, double& out) {
     return true;
 }
 
+bool parse_positive_size(std::string_view sv, size_t& out) {
+    if (sv.empty()) return false;
+    size_t v = 0;
+    for (char c : sv) {
+        if (c < '0' || c > '9') return false;
+        v = v * 10u + static_cast<size_t>(c - '0');
+        if (v > 100000u) return false;
+    }
+    if (v == 0u) return false;
+    out = v;
+    return true;
+}
+
+bool parse_grid_step(std::string_view sv, double& out) {
+    if (sv.size() > 2 && sv.substr(sv.size() - 2) == "px") {
+        sv.remove_suffix(2);
+    }
+    return parse_positive_double(sv, out);
+}
+
 bool write_text_file(const fs::path& path, std::string_view content) {
     std::error_code ec;
     if (path.has_parent_path()) {
@@ -279,6 +299,10 @@ struct CommonArgs {
     inspect::InspectFormat inspect_format = inspect::InspectFormat::Toon;
     bool include_anchors = false;
     bool include_details = false;
+    size_t inspect_max_depth = 0;
+    std::string inspect_filter;
+    bool inspect_summary = false;
+    render::DebugOverlayOptions debug_overlays;
     bool show_help = false;
 };
 
@@ -396,6 +420,28 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             }
             out_args.render_scale = scale;
             out_args.scale_explicit = true;
+        } else if (cmd == "render" && opt == "--debug-anchors") {
+            out_args.debug_overlays.anchors = true;
+        } else if (cmd == "render" && opt == "--debug-mesh") {
+            out_args.debug_overlays.mesh = true;
+        } else if (cmd == "render" && opt == "--debug-grid") {
+            out_args.debug_overlays.grid = true;
+            if (eq != std::string_view::npos) {
+                const std::string_view val = a.substr(eq + 1);
+                double step = 50.0;
+                if (!parse_grid_step(val, step)) {
+                    err << "error: invalid --debug-grid step '" << val
+                        << "' (expected positive number, e.g. 50 or 100px)\n";
+                    return 2;
+                }
+                out_args.debug_overlays.grid_step_px = step;
+            } else if (i + 1 < args.size() && !args[i + 1].starts_with("-")) {
+                double step = 50.0;
+                if (parse_grid_step(args[i + 1], step)) {
+                    out_args.debug_overlays.grid_step_px = step;
+                    ++i;
+                }
+            }
         } else if (cmd == "inspect" && opt == "--format") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -411,6 +457,22 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             out_args.include_anchors = true;
         } else if (cmd == "inspect" && opt == "--details") {
             out_args.include_details = true;
+        } else if (cmd == "inspect" && opt == "--depth") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            size_t depth = 0;
+            if (!parse_positive_size(val, depth)) {
+                err << "error: invalid --depth value '" << val
+                    << "' (expected positive integer >= 1)\n";
+                return 2;
+            }
+            out_args.inspect_max_depth = depth;
+        } else if (cmd == "inspect" && opt == "--filter") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            out_args.inspect_filter = std::string(val);
+        } else if (cmd == "inspect" && opt == "--summary") {
+            out_args.inspect_summary = true;
         } else if (a.starts_with("-")) {
             err << "error: unknown option '" << a << "' for '" << cmd << "'\n";
             return 2;
@@ -481,6 +543,7 @@ int render_single_entry(const ir::ProjectIR& project, const render::RenderSessio
     const auto& scene = evaluated.value();
     render::RenderOptions ropts;
     ropts.scale = parsed.render_scale;
+    ropts.debug = parsed.debug_overlays;
     auto rendered = render::render_scene_to_png(session, scene, out_path, ropts);
     emit_diagnostics(rendered.diagnostics(), err);
     if (!rendered.ok()) {
@@ -524,6 +587,7 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
             sb_opts.rows = parsed.storyboard->second;
             sb_opts.scale = parsed.render_scale;
             sb_opts.scale_explicit = parsed.scale_explicit;
+            sb_opts.debug = parsed.debug_overlays;
             auto res = render::render_animation_storyboard(session, project, parsed.eval_opts, dest,
                                                            sb_opts);
             emit_diagnostics(res.diagnostics(), err);
@@ -538,6 +602,7 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
             render::AnimationExportOptions aopts;
             aopts.fps = parsed.fps.value_or(30.0);
             aopts.scale = parsed.render_scale;
+            aopts.debug = parsed.debug_overlays;
             auto res = render::render_animation_to_frames(session, project, parsed.eval_opts,
                                                           parsed.frames_dir, aopts);
             emit_diagnostics(res.diagnostics(), err);
@@ -559,6 +624,7 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
             render::AnimationExportOptions aopts;
             aopts.fps = parsed.fps.value_or(30.0);
             aopts.scale = parsed.render_scale;
+            aopts.debug = parsed.debug_overlays;
             auto res = render::render_animation_to_gif(session, project, parsed.eval_opts, dest,
                                                        aopts);
             emit_diagnostics(res.diagnostics(), err);
@@ -624,7 +690,8 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
             ++checked_scenes;
             if (parsed.check_bounds) {
                 Diagnostics bdiags;
-                inspect::check_scene_bounds(ev.value(), bdiags, parsed.eval_opts.strict);
+                inspect::check_project_bounds(project, eopts, ev.value(), bdiags,
+                                              parsed.eval_opts.strict);
                 emit_diagnostics(bdiags, err);
                 if (bdiags.has_errors()) any_error = true;
             }
@@ -650,7 +717,8 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     if (cmd == "check") {
         if (parsed.check_bounds) {
             Diagnostics bdiags;
-            inspect::check_scene_bounds(scene, bdiags, parsed.eval_opts.strict);
+            inspect::check_project_bounds(project, eval_opts, scene, bdiags,
+                                          parsed.eval_opts.strict);
             emit_diagnostics(bdiags, err);
             if (bdiags.has_errors()) return 1;
         }
@@ -666,10 +734,14 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         iopts.format = parsed.inspect_format;
         iopts.include_anchors = parsed.include_anchors;
         iopts.include_details = parsed.include_details;
+        iopts.max_depth = parsed.inspect_max_depth;
+        iopts.filter = parsed.inspect_filter;
+        iopts.summary = parsed.inspect_summary;
         out << inspect::inspect_scene(scene, iopts);
         if (parsed.check_bounds) {
             Diagnostics bdiags;
-            inspect::check_scene_bounds(scene, bdiags, parsed.eval_opts.strict);
+            inspect::check_project_bounds(project, eval_opts, scene, bdiags,
+                                          parsed.eval_opts.strict);
             emit_diagnostics(bdiags, err);
             if (bdiags.has_errors()) return 1;
         }

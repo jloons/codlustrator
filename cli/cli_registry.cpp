@@ -36,7 +36,7 @@ constexpr std::array<FlagSpec, 9> kCheckFlags = {{
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
-constexpr std::array<FlagSpec, 13> kRenderFlags = {{
+constexpr std::array<FlagSpec, 16> kRenderFlags = {{
     {"-o", "--out", "<path>", "Explicit output PNG or GIF path (optional)", false},
     {"", "--all", "", "Render all entries declared in project.toon into paths.renders", false},
     {"", "--time", "<sec|ms>", "Render a single timestamp frame (e.g. 0.75s, 500ms)", false},
@@ -46,6 +46,11 @@ constexpr std::array<FlagSpec, 13> kRenderFlags = {{
     {"", "--storyboard", "<cols>x<rows>",
      "Render evenly spaced timeline frames onto a single contact-sheet PNG (e.g. 4x2)", false},
     {"", "--scale", "<factor>", "Output pixel scale multiplier (default: 1.0)", false},
+    {"", "--debug-anchors", "", "Overlay node bounding boxes, anchor crosshairs, and labels",
+     false},
+    {"", "--debug-mesh", "", "Overlay polymesh wireframes and vertex ID labels", false},
+    {"", "--debug-grid", "[step]", "Overlay coordinate grid and ruler ticks (default: 50px)",
+     false},
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
@@ -54,11 +59,16 @@ constexpr std::array<FlagSpec, 13> kRenderFlags = {{
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
-constexpr std::array<FlagSpec, 11> kInspectFlags = {{
+constexpr std::array<FlagSpec, 14> kInspectFlags = {{
     {"", "--format", "<toon|json>", "Output format (default: toon)", false},
     {"", "--anchors", "", "Include resolved named anchor coordinates", false},
     {"", "--details", "", "Include local transform (rotate/scale) and fill/stroke summaries",
      false},
+    {"", "--depth", "<N>", "Limit node tree traversal depth (1 = top-level only)", false},
+    {"", "--filter", "<glob>", "Filter nodes by glob/prefix on qualified ID (e.g. '*.eye*')",
+     false},
+    {"", "--summary", "",
+     "Collapse expanded pattern/polymesh/use children into parent rows with child count", false},
     {"", "--check-bounds", "", "Warn (W410, or E410 under --strict) when nodes exceed artboard",
      false},
     {"", "--time", "<sec|ms>", "Inspect scene at an exact animation timestamp", false},

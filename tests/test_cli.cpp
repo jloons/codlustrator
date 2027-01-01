@@ -328,3 +328,90 @@ timeline:
     CHECK(invoke_cli({"check", "--all", "--project", tmp.path.string()}, out, err) == 1);
     CHECK(err.find("E311") != std::string::npos);
 }
+
+TEST_CASE("Stage 17 CLI: inspect --depth/--filter/--summary and render --debug-* flags") {
+    TempDir tmp("cli_stage17_flags");
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream f(tmp.path / "project.toon");
+        f << "name: cli-s17\nentries:\n  default: @art/main\n";
+    }
+    {
+        std::ofstream f(tmp.path / "art" / "main.toon");
+        f << R"(kind: scene
+artboard:
+  width: 240px
+  height: 160px
+  background: #101420
+nodes:
+  - id: group_a
+    type: group
+    nodes:
+      - id: eye_left
+        type: circle
+        x: 20px
+        y: 20px
+        r: 10px
+        fill: #ffaa00
+  - id: mesh_a
+    type: polymesh
+    vertices[3]{id,x,y}:
+      v0,120px,30px
+      v1,90px,100px
+      v2,150px,100px
+    faces[1]{vertices,fill}:
+      "v0 v1 v2",#3388ff
+)";
+    }
+
+    std::string out, err;
+
+    // inspect --depth 1
+    REQUIRE(invoke_cli({"inspect", "--depth", "1", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(out.find("group_a") != std::string::npos);
+    CHECK(out.find("eye_left") == std::string::npos);
+
+    // inspect --filter "*eye*"
+    REQUIRE(invoke_cli({"inspect", "--filter", "*eye*", "--project", tmp.path.string()}, out,
+                       err) == 0);
+    CHECK(out.find("group_a.eye_left") != std::string::npos);
+    CHECK(out.find("mesh_a") == std::string::npos);
+
+    // inspect --summary
+    REQUIRE(invoke_cli({"inspect", "--summary", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(out.find("children") != std::string::npos);
+    CHECK(out.find("mesh_a.face_0") == std::string::npos);
+
+    // Invalid --depth 0 -> exit 2
+    CHECK(invoke_cli({"inspect", "--depth", "0", "--project", tmp.path.string()}, out, err) == 2);
+
+    // render --debug-grid (default step), --debug-grid 80, --debug-grid=40px, --debug-anchors, --debug-mesh
+    const std::filesystem::path p1 = tmp.path / "ov1.png";
+    REQUIRE(invoke_cli({"render", "--debug-grid", "--debug-anchors", "--debug-mesh", "-o",
+                        p1.string(), "--project", tmp.path.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(p1));
+
+    const std::filesystem::path p2 = tmp.path / "ov2.png";
+    REQUIRE(invoke_cli({"render", "--debug-grid", "80", "-o", p2.string(), "--project",
+                        tmp.path.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(p2));
+
+    const std::filesystem::path p3 = tmp.path / "ov3.png";
+    REQUIRE(invoke_cli({"render", "--debug-grid=40px", "-o", p3.string(), "--project",
+                        tmp.path.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(p3));
+
+    // --debug-grid followed by entry name ('default') does not treat 'default' as a grid step
+    const std::filesystem::path p4 = tmp.path / "ov4.png";
+    REQUIRE(invoke_cli({"render", "--debug-grid", "default", "-o", p4.string(), "--project",
+                        tmp.path.string()},
+                       out, err) == 0);
+    CHECK(has_png_signature(p4));
+
+    // Invalid --debug-grid=abc -> exit 2
+    CHECK(invoke_cli({"render", "--debug-grid=abc", "--project", tmp.path.string()}, out, err) ==
+          2);
+}

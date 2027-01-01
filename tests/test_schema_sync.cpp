@@ -78,7 +78,10 @@ std::string dummy_value_for_flag(std::string_view long_name) {
     if (long_name == "--frames-dir") return "frames";
     if (long_name == "--storyboard") return "2x2";
     if (long_name == "--scale") return "1.0";
+    if (long_name == "--debug-grid") return "50";
     if (long_name == "--format") return "toon";
+    if (long_name == "--depth") return "1";
+    if (long_name == "--filter") return "*";
     return "val";
 }
 
