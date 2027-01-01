@@ -253,3 +253,254 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 17: inspect --depth, --filter, --summary, and path_sample details (TOON & JSON)") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_inspect_stage17_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+    write_f("project.toon", "name: s17-inspect\nentries:\n  default: @art/main\n");
+    write_f("art/badge.toon", R"(kind: component
+bounds:
+  width: 40px
+  height: 20px
+anchors:
+  tip: [40px, 10px]
+nodes:
+  - id: bg
+    type: rect
+    width: 40px
+    height: 20px
+    fill: #224488
+  - id: dot
+    type: circle
+    r: 4px
+    fill: #ffffff
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+nodes:
+  - id: hero
+    type: group
+    nodes:
+      - id: left_eye
+        type: circle
+        x: 40px
+        y: 50px
+        r: 10px
+        fill: #ffaa00
+      - id: badge_inst
+        type: use
+        ref: @art/badge
+        x: 80px
+        y: 40px
+  - id: dots
+    type: pattern
+    mode: path
+    count: 5
+    path: "M 10 20 L 210 20"
+    node:
+      type: circle
+      r: 3px
+      fill: #00ccff
+  - id: gem
+    type: polymesh
+    vertices[4]{id,x,y}:
+      t,100px,100px
+      l,70px,150px
+      r,130px,150px
+      b,100px,200px
+    faces[2]{vertices,fill}:
+      "t l r",#ff4488
+      "l b r",#8822ff
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    REQUIRE(ev.ok());
+    const auto& scene = ev.value();
+
+    // 1. --depth 1: only top-level nodes (hero, dots, gem)
+    {
+        inspect::InspectOptions opts;
+        opts.max_depth = 1;
+        const std::string toon = inspect::inspect_scene(scene, opts);
+        auto reparsed = toon::parse_string(toon, "<depth1>");
+        REQUIRE(reparsed.ok());
+        const auto& arr = reparsed.value().get("nodes")->as_array();
+        CHECK(arr.size() == 3);
+        CHECK(arr[0].get("id")->as_string() == "hero");
+        CHECK(arr[1].get("id")->as_string() == "dots");
+        CHECK(arr[2].get("id")->as_string() == "gem");
+    }
+
+    // 2. --filter glob "*.eye*" matches hero.left_eye
+    {
+        inspect::InspectOptions opts;
+        opts.filter = "*eye*";
+        const std::string toon = inspect::inspect_scene(scene, opts);
+        auto reparsed = toon::parse_string(toon, "<filter-glob>");
+        REQUIRE(reparsed.ok());
+        const auto& arr = reparsed.value().get("nodes")->as_array();
+        REQUIRE(arr.size() == 1);
+        CHECK(arr[0].get("id")->as_string() == "hero.left_eye");
+    }
+
+    // 3. --filter prefix "hero.badge_inst" matches subtree
+    {
+        inspect::InspectOptions opts;
+        opts.filter = "hero.badge_inst";
+        opts.include_anchors = true;
+        const std::string toon = inspect::inspect_scene(scene, opts);
+        auto reparsed = toon::parse_string(toon, "<filter-prefix>");
+        REQUIRE(reparsed.ok());
+        const auto& arr = reparsed.value().get("nodes")->as_array();
+        CHECK(arr.size() == 3); // badge_inst, badge_inst.bg, badge_inst.dot
+        const auto& anchors = reparsed.value().get("anchors")->as_array();
+        REQUIRE(anchors.size() == 1);
+        CHECK(anchors[0].get("node")->as_string() == "hero.badge_inst");
+    }
+
+    // 4. --summary collapses pattern (5), polymesh (2), and use (2) into parent rows with children count
+    {
+        inspect::InspectOptions opts;
+        opts.summary = true;
+        const std::string toon = inspect::inspect_scene(scene, opts);
+        INFO(toon);
+        auto reparsed = toon::parse_string(toon, "<summary>");
+        REQUIRE(reparsed.ok());
+        const auto& arr = reparsed.value().get("nodes")->as_array();
+        // hero, hero.left_eye, hero.badge_inst (collapsed), dots (collapsed), gem (collapsed)
+        REQUIRE(arr.size() == 5);
+        CHECK(arr[2].get("id")->as_string() == "hero.badge_inst");
+        CHECK(arr[2].get("type")->as_string() == "use");
+        CHECK(arr[2].get("children")->as_int() == 2);
+        CHECK(arr[3].get("id")->as_string() == "dots");
+        CHECK(arr[3].get("children")->as_int() == 5);
+        CHECK(arr[4].get("id")->as_string() == "gem");
+        CHECK(arr[4].get("children")->as_int() == 2);
+
+        opts.format = inspect::InspectFormat::Json;
+        const std::string json = inspect::inspect_scene(scene, opts);
+        CHECK(json.find("\"children\": 5") != std::string::npos);
+        CHECK(json.find("\"children\": 2") != std::string::npos);
+    }
+
+    // 5. --details on path pattern children includes sample_x/sample_y/tangent_deg (TOON & JSON)
+    {
+        inspect::InspectOptions opts;
+        opts.filter = "dots.*";
+        opts.include_details = true;
+        const std::string toon = inspect::inspect_scene(scene, opts);
+        INFO(toon);
+        auto reparsed = toon::parse_string(toon, "<path-details>");
+        REQUIRE(reparsed.ok());
+        const auto& arr = reparsed.value().get("nodes")->as_array();
+        REQUIRE(arr.size() == 5);
+        CHECK(arr[2].get("sample_x")->as_number() == doctest::Approx(110.0));
+        CHECK(arr[2].get("sample_y")->as_number() == doctest::Approx(20.0));
+        CHECK(arr[2].get("tangent_deg")->as_number() == doctest::Approx(0.0));
+
+        opts.format = inspect::InspectFormat::Json;
+        const std::string json = inspect::inspect_scene(scene, opts);
+        CHECK(json.find("\"path_sample\"") != std::string::npos);
+        CHECK(json.find("\"tangent_deg\": 0") != std::string::npos);
+    }
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
+
+TEST_CASE("Stage 17: artboard.clip and animation-aware check_project_bounds") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_anim_bounds_stage17";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    // 1. Animated scene: 'slider' starts off-screen at t=0 and slides into view; 'static_oob' stays OOB
+    write_f("project.toon", "name: anim-bounds\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: slider
+    type: rect
+    x: -80px
+    y: 20px
+    width: 60px
+    height: 40px
+    fill: #33aaff
+  - id: static_oob
+    type: rect
+    x: 180px
+    y: 20px
+    width: 60px
+    height: 40px
+    fill: #ff3355
+timeline:
+  duration: 1s
+  tracks:
+    - target: slider.x
+      keyframes[2]{time,value,ease}:
+        0s,-80px,linear
+        1s,60px,linear
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    eval::EvalOptions eopts;
+    auto ev = eval::evaluate_project(loaded.value(), eopts);
+    REQUIRE(ev.ok());
+
+    Diagnostics diags;
+    inspect::check_project_bounds(loaded.value(), eopts, ev.value(), diags, /*strict=*/true);
+    const std::string msg = diags.format_all();
+    // 'slider' animates into view -> N410 note, NOT E410
+    CHECK(msg.find("N410") != std::string::npos);
+    CHECK(msg.find("slider") != std::string::npos);
+    // 'static_oob' never enters view -> E410 error under strict
+    CHECK(diags.has_errors());
+    CHECK(msg.find("E410") != std::string::npos);
+    CHECK(msg.find("static_oob") != std::string::npos);
+
+    // 2. artboard.clip: true suppresses W410/E410 completely
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+  clip: true
+nodes:
+  - id: bleed_bg
+    type: rect
+    x: -20px
+    y: -20px
+    width: 240px
+    height: 140px
+    fill: #112233
+)");
+    auto loaded2 = loader::load_project(tmp_dir);
+    REQUIRE(loaded2.ok());
+    auto ev2 = eval::evaluate_project(loaded2.value(), eopts);
+    REQUIRE(ev2.ok());
+
+    Diagnostics diags2;
+    inspect::check_project_bounds(loaded2.value(), eopts, ev2.value(), diags2, /*strict=*/true);
+    CHECK(diags2.empty());
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
