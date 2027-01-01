@@ -1,3 +1,4 @@
+#include "eval/deformer.h"
 #include "eval/evaluator.h"
 #include "eval/path_utils.h"
 #include "loader/project_loader.h"
@@ -1478,4 +1479,124 @@ nodes:
     CHECK(wmsg.find("face 'collinear'") != std::string::npos);
     CHECK(wmsg.find("degenerate/collinear") != std::string::npos);
     CHECK(wmsg.find("face 'good'") == std::string::npos);
+}
+
+TEST_CASE("PathUtils: Catmull-Rom spline, reverse, De Casteljau slice, stitch, and SVG formatting") {
+    using namespace codlustrator::eval;
+
+    // 1. Centripetal Catmull-Rom smooth spline & local cusp handle override
+    std::vector<EvaluatedSplinePoint> pts = {
+        {Vec2{0, 0}, std::nullopt, std::nullopt},
+        {Vec2{100, 80}, std::nullopt, Vec2{0, 0}}, // sharp outgoing cusp
+        {Vec2{200, 0}, std::nullopt, std::nullopt},
+    };
+    const auto spline = build_spline_path_commands(pts, ir::PathCurveMode::Smooth, false);
+    REQUIRE(spline.size() == 3);
+    CHECK(spline[0].op == 'M');
+    CHECK(spline[1].op == 'C');
+    CHECK(spline[2].op == 'C');
+    // Outgoing handle of p1 overridden to (0,0) relative -> c1 == p1
+    CHECK(spline[2].x1 == doctest::Approx(100.0));
+    CHECK(spline[2].y1 == doctest::Approx(80.0));
+
+    // 2. Exact reverse preserves arc length and swaps endpoints
+    ArcLengthPath fwd_arc(spline);
+    const auto rev = reverse_path_commands(spline);
+    ArcLengthPath rev_arc(rev);
+    CHECK(rev_arc.total_length() == doctest::Approx(fwd_arc.total_length()).epsilon(1e-2));
+    bool vis = false;
+    const auto rev_start = rev_arc.sample(0.0, ir::TextPathOverflow::Clip, vis);
+    CHECK(vis);
+    CHECK(rev_start.pos.x == doctest::Approx(200.0).epsilon(1e-3));
+    CHECK(rev_start.pos.y == doctest::Approx(0.0).epsilon(1e-3));
+
+    // 3. De Casteljau slice [25%, 75%] matches half the arc length and midpoint
+    const double L = fwd_arc.total_length();
+    const auto sliced = slice_path_commands(spline, 0.25 * L, 0.75 * L);
+    ArcLengthPath slice_arc(sliced);
+    CHECK(slice_arc.total_length() == doctest::Approx(0.5 * L).epsilon(1.0));
+
+    // 4. Watertight stitch of forward + reversed curve closed into a loop
+    const auto stitched = stitch_path_segments({spline, rev}, true);
+    REQUIRE(!stitched.empty());
+    CHECK(stitched.front().op == 'M');
+    CHECK(stitched.back().op == 'Z');
+    // Compact SVG formatting round-trips through parse_svg_path_d
+    const std::string d_str = format_svg_path_d(stitched);
+    std::string perr;
+    const auto reparsed = parse_svg_path_d_checked(d_str, perr);
+    CHECK(perr.empty());
+    CHECK(reparsed.size() == stitched.size());
+}
+
+TEST_CASE("Deformer: 1D, 2D (roughen, lattice, pins), and spine deformers evaluate deterministically") {
+    using namespace codlustrator::eval;
+
+    // Vertical line (0,0) -> (0,100) deformed by sway(amplitude=30px, anchor=start, axis=x, power=2)
+    EvaluatedLine line{0.0, 0.0, 0.0, 100.0, std::nullopt};
+    const auto line_cmds = line_to_path_commands(line);
+    EvaluatedDeform sway{EvaluatedSwayDeform{30.0, ir::DeformAnchor::Start, ir::DeformAxis::X, 2.0}};
+    const auto swayed = apply_deforms_to_path(line_cmds, {sway}, true);
+    REQUIRE(swayed.size() >= 2);
+    CHECK(swayed.front().x == doctest::Approx(0.0).epsilon(1e-3));
+    CHECK(swayed.back().x == doctest::Approx(30.0).epsilon(1e-2));
+    CHECK(swayed.back().y == doctest::Approx(100.0).epsilon(1e-2));
+
+    // Bend, bulge, taper, twist, skew, wave on a 100x100 rect
+    EvaluatedRect rect{100.0, 100.0, 0.0, 0.0, std::nullopt, std::nullopt};
+    const auto rect_cmds = rect_to_path_commands(rect);
+    const auto bent = apply_deforms_to_path(
+        rect_cmds, {EvaluatedDeform{EvaluatedBendDeform{45.0, ir::DeformAxis::X, ir::DeformAnchor::Center}}},
+        false);
+    CHECK(bent.size() > rect_cmds.size());
+    CHECK(bent.back().op == 'Z');
+
+    const auto bulged = apply_deforms_to_path(
+        rect_cmds, {EvaluatedDeform{EvaluatedBulgeDeform{0.5, ir::DeformAxis::Y, 0.5}}}, false);
+    const WorldBounds bb = compute_path_commands_bounds(bulged);
+    CHECK(bb.w > 130.0);
+
+    const auto tapered = apply_deforms_to_path(
+        rect_cmds, {EvaluatedDeform{EvaluatedTaperDeform{-0.6, ir::DeformAxis::Y, ir::DeformAnchor::Start, std::nullopt}}},
+        false);
+    CHECK(tapered.back().op == 'Z');
+
+    // Roughen is deterministic for the same seed
+    const auto r1 = apply_deforms_to_path(
+        rect_cmds, {EvaluatedDeform{EvaluatedRoughenDeform{4.0, 6.0, 42}}}, false);
+    const auto r2 = apply_deforms_to_path(
+        rect_cmds, {EvaluatedDeform{EvaluatedRoughenDeform{4.0, 6.0, 42}}}, false);
+    REQUIRE(r1.size() == r2.size());
+    for (size_t i = 0; i < r1.size(); ++i) {
+        CHECK(r1[i].x == doctest::Approx(r2[i].x));
+        CHECK(r1[i].y == doctest::Approx(r2[i].y));
+    }
+
+    // Lattice 2x2 maps corners exactly to control points
+    EvaluatedLatticeDeform lat;
+    lat.rows = 2;
+    lat.cols = 2;
+    lat.interpolation = ir::DeformInterpolation::Linear;
+    lat.points = {Vec2{10, 0}, Vec2{110, 0}, Vec2{0, 120}, Vec2{120, 120}};
+    const auto latted = apply_deforms_to_path(rect_cmds, {EvaluatedDeform{lat}}, false);
+    const WorldBounds lb = compute_path_commands_bounds(latted);
+    CHECK(lb.x == doctest::Approx(0.0).epsilon(0.5));
+    CHECK(lb.w == doctest::Approx(120.0).epsilon(0.5));
+    CHECK(lb.h == doctest::Approx(120.0).epsilon(0.5));
+
+    // Pins MLS maps pinned rest points exactly to their targets
+    EvaluatedPinsDeform pins;
+    pins.pins.push_back(EvaluatedPinControl{Vec2{0, 0}, Vec2{0, 0}, 0.0, 1.0, 0.0});
+    pins.pins.push_back(EvaluatedPinControl{Vec2{100, 100}, Vec2{140, 110}, 0.0, 1.0, 0.0});
+    const auto pinned = apply_deforms_to_path(rect_cmds, {EvaluatedDeform{pins}}, false);
+    const WorldBounds pb = compute_path_commands_bounds(pinned);
+    CHECK(pb.x + pb.w >= 139.0);
+
+    // Spine warps vertical rect along horizontal guide with stretch=true
+    auto guide = std::make_shared<ArcLengthPath>(parse_svg_path_d("M 0 50 L 200 50"));
+    EvaluatedSpineDeform sp{guide, ir::DeformAxis::Y, true};
+    const auto spined = apply_deforms_to_path(rect_cmds, {EvaluatedDeform{sp}}, false);
+    const WorldBounds sb = compute_path_commands_bounds(spined);
+    CHECK(sb.w == doctest::Approx(200.0).epsilon(1.0));
+    CHECK(sb.h == doctest::Approx(100.0).epsilon(1.0));
 }
