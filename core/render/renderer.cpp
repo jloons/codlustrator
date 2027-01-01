@@ -294,9 +294,25 @@ tvg::Picture* build_fitted_image_paint(RenderContext& ctx, const fs::path& src_p
     return pic;
 }
 
-void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedStroke>& stroke) {
+bool is_closed_shape_node(const eval::EvaluatedNode& node) noexcept {
+    if (std::holds_alternative<eval::EvaluatedRect>(node.payload) ||
+        std::holds_alternative<eval::EvaluatedCircle>(node.payload) ||
+        std::holds_alternative<eval::EvaluatedEllipse>(node.payload) ||
+        std::holds_alternative<eval::EvaluatedPolygon>(node.payload)) {
+        return true;
+    }
+    if (const auto* path = std::get_if<eval::EvaluatedPath>(&node.payload)) {
+        for (const auto& cmd : path->commands) {
+            if (cmd.op == 'Z') return true;
+        }
+    }
+    return false;
+}
+
+void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedStroke>& stroke,
+                        double width_mult = 1.0, bool apply_trim = true) {
     if (!stroke.has_value() || stroke->width <= 0.0) return;
-    shape->strokeWidth(static_cast<float>(stroke->width));
+    shape->strokeWidth(static_cast<float>(stroke->width * width_mult));
     if (const auto* sc = stroke->color.as_solid()) {
         shape->strokeFill(sc->r, sc->g, sc->b, sc->a);
     } else if (tvg::Fill* sf = build_tvg_fill(stroke->color)) {
@@ -304,6 +320,7 @@ void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedSt
     }
     shape->strokeCap(to_tvg_cap(stroke->cap));
     shape->strokeJoin(to_tvg_join(stroke->join));
+    shape->strokeMiterlimit(static_cast<float>(std::max(0.0, stroke->miter_limit)));
     if (!stroke->dash.empty()) {
         std::vector<float> dashes;
         dashes.reserve(stroke->dash.size());
@@ -312,6 +329,10 @@ void apply_shape_stroke(tvg::Shape* shape, const std::optional<eval::EvaluatedSt
         }
         shape->strokeDash(dashes.data(), static_cast<uint32_t>(dashes.size()),
                           static_cast<float>(stroke->dash_offset));
+    }
+    if (apply_trim && (stroke->trim_start > 1e-6 || stroke->trim_end < 1.0 - 1e-6)) {
+        shape->trimpath(static_cast<float>(std::clamp(stroke->trim_start, 0.0, 1.0)),
+                        static_cast<float>(std::clamp(stroke->trim_end, 0.0, 1.0)), true);
     }
 }
 
@@ -378,6 +399,13 @@ tvg::Shape* build_shape_geometry(const eval::EvaluatedNode& node) {
         shape->appendCircle(rx, ry, rx, ry);
         return shape;
     }
+    if (const auto* l = std::get_if<eval::EvaluatedLine>(&node.payload)) {
+        auto* shape = tvg::Shape::gen();
+        if (!shape) return nullptr;
+        shape->moveTo(static_cast<float>(l->x1), static_cast<float>(l->y1));
+        shape->lineTo(static_cast<float>(l->x2), static_cast<float>(l->y2));
+        return shape;
+    }
     if (const auto* poly = std::get_if<eval::EvaluatedPolygon>(&node.payload)) {
         if (poly->points.empty()) return nullptr;
         auto* shape = tvg::Shape::gen();
@@ -401,55 +429,144 @@ tvg::Paint* build_vector_shape_paint(RenderContext& ctx, const eval::EvaluatedNo
                                      const std::optional<eval::EvaluatedPaint>& fill,
                                      const std::optional<eval::EvaluatedStroke>& stroke) {
     const bool is_image_fill = fill.has_value() && fill->is_image_fill();
-    if (fill.has_value() && (fill->is_raster_gradient() || is_image_fill)) {
-        auto* outer = tvg::Scene::gen();
-        if (!outer) return nullptr;
+    const bool is_raster_fill = fill.has_value() && (fill->is_raster_gradient() || is_image_fill);
+    const bool has_stroke = stroke.has_value() && stroke->width > 0.0 &&
+                            (stroke->trim_end > stroke->trim_start + 1e-6);
+    const bool is_trimmed =
+        has_stroke && (stroke->trim_start > 1e-6 || stroke->trim_end < 1.0 - 1e-6);
+    const bool is_closed = is_closed_shape_node(node);
+    const bool needs_split =
+        is_raster_fill ||
+        (has_stroke && (stroke->has_expanded_path || (is_trimmed && fill.has_value()) ||
+                        (is_closed && (stroke->align == ir::StrokeAlign::Inside ||
+                                       stroke->align == ir::StrokeAlign::Outside))));
 
-        tvg::Picture* pic = nullptr;
-        if (is_image_fill) {
-            const auto& imgf = std::get<eval::EvaluatedImageFill>(fill->value);
-            pic = build_fitted_image_paint(ctx, imgf.src_path, imgf.natural_w, imgf.natural_h,
-                                           node.local_bounds, imgf.fit, imgf.align_x, imgf.align_y,
-                                           imgf.offset_x, imgf.offset_y, imgf.scale,
-                                           imgf.rotate_deg, imgf.filter);
-        } else {
-            pic = build_raster_gradient_picture(ctx, *fill, node.local_bounds,
-                                                matrix_max_scale(node.world_transform));
+    if (!needs_split) {
+        tvg::Shape* shape = build_shape_geometry(node);
+        if (!shape) return nullptr;
+        if (fill.has_value()) {
+            apply_shape_paint(shape, fill, std::nullopt);
         }
-        if (pic) {
-            auto* fill_scene = tvg::Scene::gen();
-            if (fill_scene) {
-                if (fill_scene->add(pic) != tvg::Result::Success) {
+        if (has_stroke) {
+            apply_shape_stroke(shape, stroke, 1.0, true);
+            shape->order(stroke->order == ir::StrokeOrder::Under);
+        }
+        return shape;
+    }
+
+    auto* outer = tvg::Scene::gen();
+    if (!outer) return nullptr;
+
+    tvg::Paint* fill_paint = nullptr;
+    if (fill.has_value()) {
+        if (is_raster_fill) {
+            tvg::Picture* pic = nullptr;
+            if (is_image_fill) {
+                const auto& imgf = std::get<eval::EvaluatedImageFill>(fill->value);
+                pic = build_fitted_image_paint(ctx, imgf.src_path, imgf.natural_w, imgf.natural_h,
+                                               node.local_bounds, imgf.fit, imgf.align_x,
+                                               imgf.align_y, imgf.offset_x, imgf.offset_y,
+                                               imgf.scale, imgf.rotate_deg, imgf.filter);
+            } else {
+                pic = build_raster_gradient_picture(ctx, *fill, node.local_bounds,
+                                                    matrix_max_scale(node.world_transform));
+            }
+            if (pic) {
+                auto* fill_scene = tvg::Scene::gen();
+                if (fill_scene) {
+                    if (fill_scene->add(pic) != tvg::Result::Success) {
+                        tvg::Paint::rel(pic);
+                    }
+                    if (tvg::Shape* clipper = build_shape_geometry(node)) {
+                        if (fill_scene->clip(clipper) != tvg::Result::Success) {
+                            tvg::Paint::rel(clipper);
+                        }
+                    }
+                    fill_paint = fill_scene;
+                } else {
                     tvg::Paint::rel(pic);
                 }
+            }
+        } else {
+            if (tvg::Shape* fshape = build_shape_geometry(node)) {
+                apply_shape_paint(fshape, fill, std::nullopt);
+                fill_paint = fshape;
+            }
+        }
+    }
+
+    bool stroke_first = has_stroke && (stroke->order == ir::StrokeOrder::Under);
+    tvg::Paint* stroke_paint = nullptr;
+    if (has_stroke) {
+        if (stroke->has_expanded_path) {
+            if (tvg::Shape* eshape = build_path_shape(stroke->expanded_commands)) {
+                apply_shape_paint(eshape, stroke->color, std::nullopt);
+                stroke_paint = eshape;
+            }
+        } else if (is_closed && stroke->align == ir::StrokeAlign::Inside) {
+            if (auto* sscene = tvg::Scene::gen()) {
+                if (tvg::Shape* s = build_shape_geometry(node)) {
+                    apply_shape_stroke(s, stroke, 2.0, true);
+                    if (sscene->add(s) != tvg::Result::Success) {
+                        tvg::Paint::rel(s);
+                    }
+                }
                 if (tvg::Shape* clipper = build_shape_geometry(node)) {
-                    if (fill_scene->clip(clipper) != tvg::Result::Success) {
+                    if (sscene->clip(clipper) != tvg::Result::Success) {
                         tvg::Paint::rel(clipper);
                     }
                 }
-                if (outer->add(fill_scene) != tvg::Result::Success) {
-                    tvg::Paint::rel(fill_scene);
+                stroke_paint = sscene;
+            }
+        } else if (is_closed && stroke->align == ir::StrokeAlign::Outside) {
+            const bool opaque_solid_fill =
+                fill.has_value() && fill->is_solid() && fill->as_solid()->a == 255;
+            if (opaque_solid_fill) {
+                if (tvg::Shape* s = build_shape_geometry(node)) {
+                    apply_shape_stroke(s, stroke, 2.0, true);
+                    stroke_paint = s;
+                    stroke_first = true;
                 }
             } else {
-                tvg::Paint::rel(pic);
-            }
-        }
-
-        if (stroke.has_value() && stroke->width > 0.0) {
-            if (tvg::Shape* stroke_shape = build_shape_geometry(node)) {
-                apply_shape_stroke(stroke_shape, stroke);
-                if (outer->add(stroke_shape) != tvg::Result::Success) {
-                    tvg::Paint::rel(stroke_shape);
+                if (auto* sscene = tvg::Scene::gen()) {
+                    if (tvg::Shape* s = build_shape_geometry(node)) {
+                        apply_shape_stroke(s, stroke, 2.0, true);
+                        if (sscene->add(s) != tvg::Result::Success) {
+                            tvg::Paint::rel(s);
+                        }
+                    }
+                    if (tvg::Shape* inv_mask = build_shape_geometry(node)) {
+                        inv_mask->fill(255, 255, 255, 255);
+                        if (sscene->mask(inv_mask, tvg::MaskMethod::InvAlpha) !=
+                            tvg::Result::Success) {
+                            tvg::Paint::rel(inv_mask);
+                        }
+                    }
+                    stroke_paint = sscene;
                 }
             }
+        } else {
+            if (tvg::Shape* s = build_shape_geometry(node)) {
+                apply_shape_stroke(s, stroke, 1.0, true);
+                stroke_paint = s;
+            }
         }
-        return outer;
     }
 
-    tvg::Shape* shape = build_shape_geometry(node);
-    if (!shape) return nullptr;
-    apply_shape_paint(shape, fill, stroke);
-    return shape;
+    auto add_child = [&](tvg::Paint* p) {
+        if (!p) return;
+        if (outer->add(p) != tvg::Result::Success) {
+            tvg::Paint::rel(p);
+        }
+    };
+    if (stroke_first) {
+        add_child(stroke_paint);
+        add_child(fill_paint);
+    } else {
+        add_child(fill_paint);
+        add_child(stroke_paint);
+    }
+    return outer;
 }
 
 tvg::Paint* apply_inner_effect(tvg::Paint* current, const eval::WorldBounds& lb,
@@ -617,12 +734,7 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
     } else if (const auto* e = std::get_if<eval::EvaluatedEllipse>(&node.payload)) {
         paint = build_vector_shape_paint(ctx, node, e->fill, e->stroke);
     } else if (const auto* l = std::get_if<eval::EvaluatedLine>(&node.payload)) {
-        auto* shape = tvg::Shape::gen();
-        if (!shape) return nullptr;
-        shape->moveTo(static_cast<float>(l->x1), static_cast<float>(l->y1));
-        shape->lineTo(static_cast<float>(l->x2), static_cast<float>(l->y2));
-        apply_shape_paint(shape, std::nullopt, l->stroke);
-        paint = shape;
+        paint = build_vector_shape_paint(ctx, node, std::nullopt, l->stroke);
     } else if (const auto* poly = std::get_if<eval::EvaluatedPolygon>(&node.payload)) {
         paint = build_vector_shape_paint(ctx, node, poly->fill, poly->stroke);
     } else if (const auto* path = std::get_if<eval::EvaluatedPath>(&node.payload)) {
