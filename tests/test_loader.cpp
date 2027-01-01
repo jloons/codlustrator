@@ -1095,3 +1095,161 @@ nodes:
     expect_e222("bad_text_baseline",
                 "  - type: text\n    content: \"x\"\n    text_baseline: hanging\n");
 }
+
+TEST_CASE("Stage 19 loader parses extended stroke fields, brushes/, collections, and brush_group") {
+    TempDir tmp("stage19_brushes_ok");
+    tmp.write_file("project.toon", R"TOON(
+name: stage19_loader
+paths:
+  brushes: brushes
+)TOON");
+    tmp.write_file("styles/ink.toon", R"TOON(
+kind: style
+stroke.color: #111111
+stroke.width: 3px
+stroke.miter_limit: 2.5
+stroke.order: under
+stroke.align: outside
+stroke.trim_start: 10%
+stroke.trim_end: 90%
+stroke.brush: @std/brushes/gpen
+stroke.brush_seed: 42
+stroke.brush_variant: "floor($time * 8)"
+stroke.brush_index: "$i % 2"
+)TOON");
+    tmp.write_file("brushes/ink/hero_pen.toon", R"TOON(
+kind: brush
+type: width_profile
+medium: pen
+custom_tags: [studio-ink]
+tags: [manga, tapered, studio-ink]
+recommended_width: [1.5, 6.0]
+description: Custom hero G-pen
+variants:
+  - interpolation: smooth
+    profile[3]{t,width}:
+      0,0.1
+      0.5,1.0
+      1,0.05
+  - profile[3]{t,left,right}:
+      0,0.05,0.05
+      0.5,0.6,0.4
+      1,0.05,0.05
+)TOON");
+    tmp.write_file("brushes/pack.toon", R"TOON(
+kind: brush_collection
+custom_tags: [pack-special]
+brushes:
+  nib:
+    type: calligraphic
+    medium: ink
+    tags: [calligraphy, pack-special]
+    nib_angle: 40deg
+    roundness: 0.25
+  dry:
+    type: art_brush
+    medium: charcoal
+    tags: [sketch, textured]
+    body_mode: repeat
+    cap_start: 0.1
+    cap_end: 0.1
+    grain_scale: 0.9
+    silhouette: "M 0 0 L 0.2 0.9 L 0.8 0.9 L 1 0 L 0.8 -0.9 L 0.2 -0.9 Z"
+)TOON");
+    tmp.write_file("brushes/mix.toon", R"TOON(
+kind: brush_group
+medium: ink
+tags: [comic, textured]
+recommended_width: [2, 10]
+brushes: [@std/brushes/ink_rough, @brushes/ink/hero_pen]
+)TOON");
+    tmp.write_file("art/main.toon", R"TOON(
+kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: s1
+    type: rect
+    width: 100px
+    height: 60px
+    stroke:
+      color: #000000
+      width: 4px
+      miter_limit: 3
+      order: under
+      align: inside
+      trim_start: 5%
+      trim_end: 95%
+      brush: @brushes/ink/hero_pen
+      brush_seed: 7
+      brush_variant: "$i % 2"
+      brush_index: 0
+)TOON");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto& p = res.value();
+    const auto* st = p.find_style("ink");
+    REQUIRE(st != nullptr);
+    REQUIRE(st->stroke.has_value());
+    CHECK(st->stroke->order == ir::StrokeOrder::Under);
+    CHECK(st->stroke->align == ir::StrokeAlign::Outside);
+    CHECK(st->stroke->miter_limit.has_value());
+    CHECK(st->stroke->trim_start.has_value());
+    CHECK(st->stroke->trim_end.has_value());
+    CHECK(st->stroke->brush.has_value());
+
+    const auto* hero = p.find_brush("ink/hero_pen");
+    REQUIRE(hero != nullptr);
+    CHECK(hero->type == ir::BrushType::WidthProfile);
+    CHECK(hero->medium == ir::BrushMedium::Pen);
+    CHECK(hero->variants.size() == 2);
+    REQUIRE(hero->recommended_width.has_value());
+    CHECK(hero->recommended_width->first == doctest::Approx(1.5));
+    CHECK(hero->recommended_width->second == doctest::Approx(6.0));
+
+    const auto* nib = p.find_brush("pack.nib");
+    REQUIRE(nib != nullptr);
+    CHECK(nib->type == ir::BrushType::Calligraphic);
+    CHECK(nib->variants.size() == 1);
+    CHECK(nib->variants[0].nib_angle_deg == doctest::Approx(40.0));
+
+    const auto* dry = p.find_brush("pack.dry");
+    REQUIRE(dry != nullptr);
+    CHECK(dry->type == ir::BrushType::ArtBrush);
+    CHECK(dry->variants[0].body_mode == ir::ArtBrushBodyMode::Repeat);
+
+    const auto* mix = p.find_brush_group("mix");
+    REQUIRE(mix != nullptr);
+    CHECK(mix->brushes.size() == 2);
+}
+
+TEST_CASE("Stage 19 loader rejects invalid brush mediums, tags, duplicates, and geometry") {
+    auto expect_code = [](const std::string& tag, const std::string& brush_toon,
+                          const std::string& code) {
+        TempDir bad("stage19_bad_" + tag);
+        bad.write_file("project.toon", "name: bad\n");
+        bad.write_file("brushes/b.toon", brush_toon);
+        auto res = loader::load_project(bad.path);
+        INFO("case: " << tag << "\n" << res.diagnostics().format_all());
+        CHECK_FALSE(res.ok());
+        CHECK(res.diagnostics().format_all().find(code) != std::string::npos);
+    };
+
+    expect_code("bad_medium",
+                "kind: brush\ntype: calligraphic\nmedium: crayon\n", "E221");
+    expect_code("bad_tag",
+                "kind: brush\ntype: calligraphic\nmedium: ink\ntags: [unknown_tag]\n", "E221");
+    expect_code("bad_roundness",
+                "kind: brush\ntype: calligraphic\nmedium: ink\nroundness: 0.01\n", "E221");
+    expect_code("bad_silhouette",
+                "kind: brush\ntype: art_brush\nmedium: ink\nsilhouette: \"Q 1 2\"\n", "E221");
+    expect_code("bad_caps",
+                "kind: brush\ntype: art_brush\nmedium: ink\ncap_start: 0.6\ncap_end: 0.5\nsilhouette: \"M 0 0 L 1 0 L 1 1 Z\"\n",
+                "E221");
+    expect_code("empty_group",
+                "kind: brush_group\nbrushes: []\n", "E221");
+}

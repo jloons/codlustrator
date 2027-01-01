@@ -1,5 +1,7 @@
 #include "loader/project_loader.h"
 
+#include "eval/path_utils.h"
+#include "ir/brush_catalog.h"
 #include "ir/schema_registry.h"
 #include "toon/parser.h"
 
@@ -195,6 +197,9 @@ std::optional<ir::ParamType> parse_param_type(std::string_view sv) noexcept {
     if (sv == "Style") {
         return ir::ParamType::Style;
     }
+    if (sv == "Brush") {
+        return ir::ParamType::Brush;
+    }
     return std::nullopt;
 }
 
@@ -247,6 +252,7 @@ public:
 
         load_palettes(root_dir_ / project.manifest.paths.palettes, project);
         load_styles(root_dir_ / project.manifest.paths.styles, project);
+        load_brushes(root_dir_ / project.manifest.paths.brushes, project);
         load_fonts(root_dir_ / project.manifest.paths.fonts, project);
         load_graphics(root_dir_ / project.manifest.paths.art, project);
 
@@ -290,6 +296,9 @@ private:
                 }
                 if (const auto* v = paths->get("styles"); v && v->is_string()) {
                     manifest.paths.styles = v->as_string();
+                }
+                if (const auto* v = paths->get("brushes"); v && v->is_string()) {
+                    manifest.paths.brushes = v->as_string();
                 }
                 if (const auto* v = paths->get("fonts"); v && v->is_string()) {
                     manifest.paths.fonts = v->as_string();
@@ -1317,6 +1326,42 @@ private:
         return std::nullopt;
     }
 
+    std::optional<ir::StrokeOrder> parse_stroke_order(const toon::DocNode& node) {
+        if (!node.is_string()) {
+            diags_.add_error("E221", "stroke 'order' must be 'over' or 'under'", node.span);
+            return std::nullopt;
+        }
+        const std::string& s = node.as_string();
+        if (s == "over") return ir::StrokeOrder::Over;
+        if (s == "under") return ir::StrokeOrder::Under;
+        diags_.add_error("E221",
+                         "unknown stroke order '" + s + "' (expected 'over' or 'under')",
+                         node.span);
+        return std::nullopt;
+    }
+
+    std::optional<ir::StrokeAlign> parse_stroke_align(const toon::DocNode& node) {
+        if (!node.is_string()) {
+            diags_.add_error(
+                "E221",
+                "stroke 'align' must be 'center', 'inside', 'outside', 'left', or 'right'",
+                node.span);
+            return std::nullopt;
+        }
+        const std::string& s = node.as_string();
+        if (s == "center") return ir::StrokeAlign::Center;
+        if (s == "inside") return ir::StrokeAlign::Inside;
+        if (s == "outside") return ir::StrokeAlign::Outside;
+        if (s == "left") return ir::StrokeAlign::Left;
+        if (s == "right") return ir::StrokeAlign::Right;
+        diags_.add_error(
+            "E221",
+            "unknown stroke align '" + s +
+                "' (expected 'center', 'inside', 'outside', 'left', or 'right')",
+            node.span);
+        return std::nullopt;
+    }
+
     ir::StrokeIR parse_stroke(const toon::DocNode& node) {
         ir::StrokeIR stroke;
         stroke.span = node.span;
@@ -1354,7 +1399,87 @@ private:
         if (const auto* doff = node.get("dash_offset")) {
             stroke.dash_offset = parse_length_prop(*doff);
         }
+        if (const auto* ml = node.get("miter_limit")) {
+            stroke.miter_limit = parse_number_prop(*ml);
+            if (ml->is_number() && ml->as_number() < 0.0) {
+                diags_.add_error("E221", "stroke 'miter_limit' must be >= 0", ml->span);
+            }
+        }
+        if (const auto* ord = node.get("order")) {
+            stroke.order = parse_stroke_order(*ord);
+        }
+        if (const auto* al = node.get("align")) {
+            stroke.align = parse_stroke_align(*al);
+        }
+        if (const auto* ts = node.get("trim_start")) {
+            stroke.trim_start = parse_length_prop(*ts);
+        }
+        if (const auto* te = node.get("trim_end")) {
+            stroke.trim_end = parse_length_prop(*te);
+        }
+        if (const auto* br = node.get("brush")) {
+            stroke.brush = parse_string_prop(*br);
+        }
+        if (const auto* bs = node.get("brush_seed")) {
+            stroke.brush_seed = parse_number_prop(*bs);
+        }
+        if (const auto* bv = node.get("brush_variant")) {
+            stroke.brush_variant = parse_number_prop(*bv);
+        }
+        if (const auto* bi = node.get("brush_index")) {
+            stroke.brush_index = parse_number_prop(*bi);
+        }
         return stroke;
+    }
+
+    ir::StrokeIR parse_flat_stroke_fields(const toon::DocNode& obj, bool& out_has_flat) {
+        ir::StrokeIR st;
+        st.span = obj.span;
+        const auto* fc = obj.get("stroke.color");
+        const auto* fw = obj.get("stroke.width");
+        const auto* fcap = obj.get("stroke.cap");
+        const auto* fjoin = obj.get("stroke.join");
+        const auto* fdoff = obj.get("stroke.dash_offset");
+        const auto* fml = obj.get("stroke.miter_limit");
+        const auto* ford = obj.get("stroke.order");
+        const auto* fal = obj.get("stroke.align");
+        const auto* fts = obj.get("stroke.trim_start");
+        const auto* fte = obj.get("stroke.trim_end");
+        const auto* fbr = obj.get("stroke.brush");
+        const auto* fbs = obj.get("stroke.brush_seed");
+        const auto* fbv = obj.get("stroke.brush_variant");
+        const auto* fbi = obj.get("stroke.brush_index");
+
+        out_has_flat = fc || fw || fcap || fjoin || fdoff || fml || ford || fal || fts || fte ||
+                       fbr || fbs || fbv || fbi;
+        if (!out_has_flat) return st;
+
+        if (fc) {
+            if (fc->is_string() && fc->as_string() == "fill") {
+                st.color_from_fill = true;
+            } else {
+                st.color = parse_paint_prop(*fc, false);
+            }
+        }
+        if (fw) st.width = parse_length_prop(*fw);
+        if (fcap && fcap->is_string()) st.cap = fcap->as_string();
+        if (fjoin && fjoin->is_string()) st.join = fjoin->as_string();
+        if (fdoff) st.dash_offset = parse_length_prop(*fdoff);
+        if (fml) {
+            st.miter_limit = parse_number_prop(*fml);
+            if (fml->is_number() && fml->as_number() < 0.0) {
+                diags_.add_error("E221", "stroke 'miter_limit' must be >= 0", fml->span);
+            }
+        }
+        if (ford) st.order = parse_stroke_order(*ford);
+        if (fal) st.align = parse_stroke_align(*fal);
+        if (fts) st.trim_start = parse_length_prop(*fts);
+        if (fte) st.trim_end = parse_length_prop(*fte);
+        if (fbr) st.brush = parse_string_prop(*fbr);
+        if (fbs) st.brush_seed = parse_number_prop(*fbs);
+        if (fbv) st.brush_variant = parse_number_prop(*fbv);
+        if (fbi) st.brush_index = parse_number_prop(*fbi);
+        return st;
     }
 
     void load_palettes(const fs::path& dir, ir::ProjectIR& project) {
@@ -1429,13 +1554,8 @@ private:
         }
 
         const auto* nested_stroke = obj.get("stroke");
-        const auto* flat_color = obj.get("stroke.color");
-        const auto* flat_width = obj.get("stroke.width");
-        const auto* flat_cap = obj.get("stroke.cap");
-        const auto* flat_join = obj.get("stroke.join");
-        const auto* flat_dash_off = obj.get("stroke.dash_offset");
-        const bool has_flat_stroke =
-            flat_color || flat_width || flat_cap || flat_join || flat_dash_off;
+        bool has_flat_stroke = false;
+        ir::StrokeIR flat_stroke = parse_flat_stroke_fields(obj, has_flat_stroke);
 
         if (nested_stroke && has_flat_stroke) {
             diags_.add_error("E203",
@@ -1444,20 +1564,7 @@ private:
         } else if (nested_stroke) {
             style.stroke = parse_stroke(*nested_stroke);
         } else if (has_flat_stroke) {
-            ir::StrokeIR st;
-            st.span = obj.span;
-            if (flat_color) {
-                if (flat_color->is_string() && flat_color->as_string() == "fill") {
-                    st.color_from_fill = true;
-                } else {
-                    st.color = parse_paint_prop(*flat_color, false);
-                }
-            }
-            if (flat_width) st.width = parse_length_prop(*flat_width);
-            if (flat_cap && flat_cap->is_string()) st.cap = flat_cap->as_string();
-            if (flat_join && flat_join->is_string()) st.join = flat_join->as_string();
-            if (flat_dash_off) st.dash_offset = parse_length_prop(*flat_dash_off);
-            style.stroke = std::move(st);
+            style.stroke = std::move(flat_stroke);
         }
 
         if (const auto* opacity = obj.get("opacity")) {
@@ -1553,6 +1660,496 @@ private:
                 }
             } else {
                 diags_.add_error("E203", "unknown style file kind '" + kind->as_string() + "'",
+                                 kind->span);
+            }
+        }
+    }
+
+    static std::optional<double> parse_angle_deg_literal(const toon::DocNode& n) {
+        if (n.is_number()) return n.as_number();
+        if (!n.is_string()) return std::nullopt;
+        std::string_view sv = n.as_string();
+        while (!sv.empty() && sv.front() == ' ') sv.remove_prefix(1);
+        while (!sv.empty() && sv.back() == ' ') sv.remove_suffix(1);
+        double mult = 1.0;
+        if (sv.size() > 3 && sv.ends_with("deg")) {
+            sv.remove_suffix(3);
+        } else if (sv.size() > 3 && sv.ends_with("rad")) {
+            mult = 180.0 / 3.14159265358979323846;
+            sv.remove_suffix(3);
+        }
+        std::string tmp(sv);
+        char* end = nullptr;
+        const double val = std::strtod(tmp.c_str(), &end);
+        if (end != tmp.c_str() + tmp.size() || !std::isfinite(val)) return std::nullopt;
+        return val * mult;
+    }
+
+    std::vector<std::string> parse_string_list(const toon::DocNode& node,
+                                               std::string_view field_name) {
+        std::vector<std::string> out;
+        if (!node.is_array()) {
+            diags_.add_error("E221", "'" + std::string(field_name) + "' must be an array of strings",
+                             node.span);
+            return out;
+        }
+        for (const auto& item : node.as_array()) {
+            if (!item.is_string() || item.as_string().empty()) {
+                diags_.add_error("E221",
+                                 "'" + std::string(field_name) +
+                                     "' entries must be non-empty strings",
+                                 item.span);
+                continue;
+            }
+            out.push_back(item.as_string());
+        }
+        return out;
+    }
+
+    std::optional<std::pair<double, double>> parse_recommended_width(const toon::DocNode& node) {
+        if (!node.is_array() || node.as_array().size() != 2 || !node.as_array()[0].is_number() ||
+            !node.as_array()[1].is_number()) {
+            diags_.add_error("E221", "'recommended_width' must be a 2-number array [min, max]",
+                             node.span);
+            return std::nullopt;
+        }
+        const double mn = node.as_array()[0].as_number();
+        const double mx = node.as_array()[1].as_number();
+        if (mn <= 0.0 || mx < mn) {
+            diags_.add_error("E221", "'recommended_width' requires 0 < min <= max", node.span);
+            return std::nullopt;
+        }
+        return std::make_pair(mn, mx);
+    }
+
+    std::optional<ir::BrushInterpolation> parse_brush_interpolation(const toon::DocNode& node) {
+        if (!node.is_string()) {
+            diags_.add_error("E221", "brush 'interpolation' must be 'smooth' or 'linear'",
+                             node.span);
+            return std::nullopt;
+        }
+        const std::string& s = node.as_string();
+        if (s == "smooth") return ir::BrushInterpolation::Smooth;
+        if (s == "linear") return ir::BrushInterpolation::Linear;
+        diags_.add_error(
+            "E221", "unknown brush interpolation '" + s + "' (expected 'smooth' or 'linear')",
+            node.span);
+        return std::nullopt;
+    }
+
+    std::optional<ir::ArtBrushBodyMode> parse_art_brush_body_mode(const toon::DocNode& node) {
+        if (!node.is_string()) {
+            diags_.add_error("E221", "art brush 'body_mode' must be 'stretch' or 'repeat'",
+                             node.span);
+            return std::nullopt;
+        }
+        const std::string& s = node.as_string();
+        if (s == "stretch") return ir::ArtBrushBodyMode::Stretch;
+        if (s == "repeat") return ir::ArtBrushBodyMode::Repeat;
+        diags_.add_error(
+            "E221", "unknown art brush body_mode '" + s + "' (expected 'stretch' or 'repeat')",
+            node.span);
+        return std::nullopt;
+    }
+
+    bool parse_brush_variant_fields(const toon::DocNode& obj, ir::BrushType btype,
+                                    ir::BrushVariantIR& var) {
+        var.span = obj.span;
+        bool ok = true;
+
+        if (const auto* interp = obj.get("interpolation")) {
+            if (auto pi = parse_brush_interpolation(*interp)) var.interpolation = *pi;
+            else ok = false;
+        }
+        if (const auto* bm = obj.get("body_mode")) {
+            if (auto pb = parse_art_brush_body_mode(*bm)) var.body_mode = *pb;
+            else ok = false;
+        }
+        if (const auto* cs = obj.get("cap_start")) {
+            if (!cs->is_number() || cs->as_number() < 0.0) {
+                diags_.add_error("E221", "art brush 'cap_start' must be a number >= 0", cs->span);
+                ok = false;
+            } else {
+                var.cap_start = cs->as_number();
+            }
+        }
+        if (const auto* ce = obj.get("cap_end")) {
+            if (!ce->is_number() || ce->as_number() < 0.0) {
+                diags_.add_error("E221", "art brush 'cap_end' must be a number >= 0", ce->span);
+                ok = false;
+            } else {
+                var.cap_end = ce->as_number();
+            }
+        }
+        if (var.cap_start + var.cap_end >= 0.95) {
+            diags_.add_error("E221", "art brush 'cap_start + cap_end' must be < 0.95", obj.span);
+            ok = false;
+        }
+        if (const auto* gs = obj.get("grain_scale")) {
+            if (!gs->is_number() || gs->as_number() <= 0.0) {
+                diags_.add_error("E221", "art brush 'grain_scale' must be > 0", gs->span);
+                ok = false;
+            } else {
+                var.grain_scale = gs->as_number();
+            }
+        }
+
+        if (btype == ir::BrushType::WidthProfile) {
+            const auto* prof = obj.get("profile");
+            if (!prof || !prof->is_array() || prof->as_array().size() < 2) {
+                diags_.add_error("E221",
+                                 "width_profile brush requires 'profile' table with at least 2 rows",
+                                 prof ? prof->span : obj.span);
+                return false;
+            }
+            double prev_t = -1.0;
+            var.profile.clear();
+            var.profile.reserve(prof->as_array().size());
+            for (const auto& row : prof->as_array()) {
+                if (!row.is_object()) {
+                    diags_.add_error("E221", "brush profile row must be an object", row.span);
+                    ok = false;
+                    continue;
+                }
+                ir::validate_object_keys(row, ir::brush_profile_row_schema(), diags_);
+                const auto* tn = row.get("t");
+                if (!tn || !tn->is_number() || tn->as_number() < 0.0 || tn->as_number() > 1.0) {
+                    diags_.add_error("E221", "brush profile 't' must be a number in [0, 1]",
+                                     tn ? tn->span : row.span);
+                    ok = false;
+                    continue;
+                }
+                const double tval = tn->as_number();
+                if (tval < prev_t - 1e-9) {
+                    diags_.add_error("E221", "brush profile 't' values must be non-decreasing",
+                                     tn->span);
+                    ok = false;
+                }
+                prev_t = tval;
+
+                ir::WidthProfileSampleIR sample;
+                sample.t = tval;
+                sample.span = row.span;
+                const auto* wn = row.get("width");
+                const auto* ln = row.get("left");
+                const auto* rn = row.get("right");
+                if (wn && (ln || rn)) {
+                    diags_.add_error(
+                        "E221",
+                        "brush profile row cannot mix 'width' with asymmetric 'left'/'right'",
+                        row.span);
+                    ok = false;
+                } else if (wn) {
+                    if (!wn->is_number() || wn->as_number() < 0.0) {
+                        diags_.add_error("E221", "brush profile 'width' must be >= 0", wn->span);
+                        ok = false;
+                    } else {
+                        sample.width = wn->as_number();
+                    }
+                } else if (ln || rn) {
+                    if (ln) {
+                        if (!ln->is_number() || ln->as_number() < 0.0) {
+                            diags_.add_error("E221", "brush profile 'left' must be >= 0", ln->span);
+                            ok = false;
+                        } else {
+                            sample.left = ln->as_number();
+                        }
+                    }
+                    if (rn) {
+                        if (!rn->is_number() || rn->as_number() < 0.0) {
+                            diags_.add_error("E221", "brush profile 'right' must be >= 0",
+                                             rn->span);
+                            ok = false;
+                        } else {
+                            sample.right = rn->as_number();
+                        }
+                    }
+                } else {
+                    diags_.add_error(
+                        "E221", "brush profile row requires 'width' or 'left'/'right'", row.span);
+                    ok = false;
+                }
+                var.profile.push_back(std::move(sample));
+            }
+        } else if (btype == ir::BrushType::Calligraphic) {
+            if (const auto* ang = obj.get("nib_angle")) {
+                if (auto deg = parse_angle_deg_literal(*ang)) {
+                    var.nib_angle_deg = *deg;
+                } else {
+                    diags_.add_error("E221", "calligraphic 'nib_angle' must be an angle or number",
+                                     ang->span);
+                    ok = false;
+                }
+            }
+            if (const auto* rnd = obj.get("roundness")) {
+                if (!rnd->is_number() || rnd->as_number() < 0.05 || rnd->as_number() > 1.0) {
+                    diags_.add_error("E221",
+                                     "calligraphic 'roundness' must be a number in [0.05, 1.0]",
+                                     rnd->span);
+                    ok = false;
+                } else {
+                    var.roundness = rnd->as_number();
+                }
+            }
+        } else if (btype == ir::BrushType::ArtBrush) {
+            const auto* sil = obj.get("silhouette");
+            if (!sil || !sil->is_string() || sil->as_string().empty()) {
+                diags_.add_error("E221", "art_brush requires non-empty 'silhouette' SVG path d",
+                                 sil ? sil->span : obj.span);
+                return false;
+            }
+            std::string perr;
+            auto cmds = eval::parse_svg_path_d_checked(sil->as_string(), perr);
+            if (!perr.empty() || cmds.empty()) {
+                diags_.add_error("E221",
+                                 "invalid art_brush 'silhouette' path: " +
+                                     (perr.empty() ? "empty path" : perr),
+                                 sil->span);
+                return false;
+            }
+            var.silhouette_d = sil->as_string();
+        }
+        return ok;
+    }
+
+    void validate_brush_tags(const std::vector<std::string>& tags,
+                             const std::unordered_set<std::string>& allowed_custom,
+                             const SourceSpan& span) {
+        for (const auto& t : tags) {
+            if (!ir::is_canonical_brush_tag(t) && allowed_custom.count(t) == 0) {
+                std::string msg = "unknown brush tag '" + t +
+                                  "' (use a canonical tag or declare it in 'custom_tags: [";
+                msg += t + "]')";
+                diags_.add_error("E221", std::move(msg), span);
+            }
+        }
+    }
+
+    std::optional<ir::BrushIR> parse_brush_obj(std::string id, const toon::DocNode& obj,
+                                               const ir::ObjectSchema& schema,
+                                               const std::unordered_set<std::string>& parent_custom) {
+        if (!obj.is_object()) {
+            diags_.add_error("E203", "brush entry must be an object", obj.span);
+            return std::nullopt;
+        }
+        ir::validate_object_keys(obj, schema, diags_);
+
+        ir::BrushIR brush;
+        brush.id = std::move(id);
+        brush.span = obj.span;
+
+        const auto* tn = obj.get("type");
+        if (!tn || !tn->is_string()) {
+            diags_.add_error("E203", "brush '" + brush.id + "' requires 'type'", obj.span);
+            return std::nullopt;
+        }
+        const std::string& tstr = tn->as_string();
+        if (tstr == "width_profile") brush.type = ir::BrushType::WidthProfile;
+        else if (tstr == "calligraphic") brush.type = ir::BrushType::Calligraphic;
+        else if (tstr == "art_brush") brush.type = ir::BrushType::ArtBrush;
+        else {
+            diags_.add_error("E221",
+                             "unknown brush type '" + tstr +
+                                 "' (expected 'width_profile', 'calligraphic', or 'art_brush')",
+                             tn->span);
+            return std::nullopt;
+        }
+
+        const auto* mn = obj.get("medium");
+        if (!mn || !mn->is_string()) {
+            diags_.add_error("E203", "brush '" + brush.id + "' requires 'medium'", obj.span);
+            return std::nullopt;
+        }
+        if (auto med = ir::parse_brush_medium(mn->as_string())) {
+            brush.medium = *med;
+        } else {
+            diags_.add_error(
+                "E221",
+                "unknown brush medium '" + mn->as_string() +
+                    "' (expected ink, pen, marker, pencil, charcoal, paint, pastel, or geometric)",
+                mn->span);
+        }
+
+        std::unordered_set<std::string> allowed_custom = parent_custom;
+        if (const auto* ct = obj.get("custom_tags")) {
+            brush.custom_tags = parse_string_list(*ct, "custom_tags");
+            for (const auto& t : brush.custom_tags) allowed_custom.insert(t);
+        }
+        if (const auto* tg = obj.get("tags")) {
+            brush.tags = parse_string_list(*tg, "tags");
+            validate_brush_tags(brush.tags, allowed_custom, tg->span);
+        }
+        if (const auto* rw = obj.get("recommended_width")) {
+            brush.recommended_width = parse_recommended_width(*rw);
+        }
+        if (const auto* desc = obj.get("description"); desc && desc->is_string()) {
+            brush.description = desc->as_string();
+        }
+
+        ir::BrushVariantIR defaults;
+        if (const auto* interp = obj.get("interpolation")) {
+            if (auto pi = parse_brush_interpolation(*interp)) defaults.interpolation = *pi;
+        }
+        if (const auto* bm = obj.get("body_mode")) {
+            if (auto pb = parse_art_brush_body_mode(*bm)) defaults.body_mode = *pb;
+        }
+        if (const auto* cs = obj.get("cap_start"); cs && cs->is_number() && cs->as_number() >= 0.0) {
+            defaults.cap_start = cs->as_number();
+        }
+        if (const auto* ce = obj.get("cap_end"); ce && ce->is_number() && ce->as_number() >= 0.0) {
+            defaults.cap_end = ce->as_number();
+        }
+        if (const auto* gs = obj.get("grain_scale"); gs && gs->is_number() && gs->as_number() > 0.0) {
+            defaults.grain_scale = gs->as_number();
+        }
+
+        const auto* variants = obj.get("variants");
+        const bool has_top_geom =
+            obj.get("profile") != nullptr || obj.get("silhouette") != nullptr;
+        if (variants && has_top_geom) {
+            diags_.add_error(
+                "E221",
+                "brush '" + brush.id +
+                    "' cannot mix top-level 'profile'/'silhouette' with 'variants'",
+                variants->span);
+            return std::nullopt;
+        }
+        if (variants) {
+            if (!variants->is_array() || variants->as_array().empty()) {
+                diags_.add_error("E221",
+                                 "brush '" + brush.id + "' 'variants' must be a non-empty list",
+                                 variants->span);
+                return std::nullopt;
+            }
+            for (const auto& vnode : variants->as_array()) {
+                if (!vnode.is_object()) {
+                    diags_.add_error("E221", "brush variant must be an object", vnode.span);
+                    continue;
+                }
+                ir::validate_object_keys(vnode, ir::brush_variant_schema(), diags_);
+                ir::BrushVariantIR var = defaults;
+                if (parse_brush_variant_fields(vnode, brush.type, var)) {
+                    brush.variants.push_back(std::move(var));
+                }
+            }
+        } else {
+            ir::BrushVariantIR single = defaults;
+            if (parse_brush_variant_fields(obj, brush.type, single)) {
+                brush.variants.push_back(std::move(single));
+            }
+        }
+
+        return brush;
+    }
+
+    void load_brushes(const fs::path& dir, ir::ProjectIR& project) {
+        std::unordered_map<std::string, SourceSpan> seen;
+        auto check_dup = [&](const std::string& id, const SourceSpan& span) -> bool {
+            if (auto it = seen.find(id); it != seen.end()) {
+                diags_.add_error("E202", "duplicate brush id '" + id + "'", span,
+                                 {DiagnosticNote{"first defined here", it->second}});
+                return false;
+            }
+            seen.emplace(id, span);
+            return true;
+        };
+
+        for (const auto& file : collect_toon_files(dir, true)) {
+            auto doc_res = toon::parse_file(file);
+            diags_.append(doc_res.take_diagnostics());
+            if (!doc_res.has_value()) continue;
+
+            const auto& root = doc_res.value();
+            std::error_code ec;
+            fs::path rel = fs::relative(file, dir, ec);
+            if (ec || rel.empty()) rel = file.filename();
+            rel.replace_extension("");
+            const std::string stem = rel.generic_string();
+
+            const auto* kind = root.get("kind");
+            if (!kind || !kind->is_string()) {
+                diags_.add_error(
+                    "E203",
+                    "brush file must declare 'kind: brush', 'brush_collection', or 'brush_group'",
+                    root.span);
+                continue;
+            }
+
+            if (kind->as_string() == "brush") {
+                if (auto b = parse_brush_obj(stem, root, ir::brush_schema(), {})) {
+                    if (check_dup(b->id, b->span)) {
+                        project.brushes.push_back(std::move(*b));
+                    }
+                }
+            } else if (kind->as_string() == "brush_collection") {
+                ir::validate_object_keys(root, ir::brush_collection_schema(), diags_);
+                std::unordered_set<std::string> shared_custom;
+                if (const auto* ct = root.get("custom_tags")) {
+                    for (const auto& t : parse_string_list(*ct, "custom_tags")) {
+                        shared_custom.insert(t);
+                    }
+                }
+                const auto* brushes = root.get("brushes");
+                if (!brushes || !brushes->is_object()) {
+                    diags_.add_error("E203", "brush_collection requires object 'brushes'",
+                                     brushes ? brushes->span : root.span);
+                    continue;
+                }
+                for (const auto& f : brushes->as_object()) {
+                    if (auto b = parse_brush_obj(stem + "." + f.key, f.value,
+                                                 ir::brush_entry_schema(), shared_custom)) {
+                        if (check_dup(b->id, b->span)) {
+                            project.brushes.push_back(std::move(*b));
+                        }
+                    }
+                }
+            } else if (kind->as_string() == "brush_group") {
+                ir::validate_object_keys(root, ir::brush_group_schema(), diags_);
+                ir::BrushGroupIR grp;
+                grp.id = stem;
+                grp.span = root.span;
+
+                const auto* members = root.get("brushes");
+                if (!members) {
+                    diags_.add_error("E203", "brush_group '" + stem + "' requires 'brushes'",
+                                     root.span);
+                    continue;
+                }
+                grp.brushes = parse_string_list(*members, "brushes");
+                if (grp.brushes.empty()) {
+                    diags_.add_error("E221",
+                                     "brush_group '" + stem + "' 'brushes' list cannot be empty",
+                                     members->span);
+                    continue;
+                }
+                if (const auto* mn = root.get("medium"); mn && mn->is_string()) {
+                    if (auto med = ir::parse_brush_medium(mn->as_string())) {
+                        grp.medium = *med;
+                    } else {
+                        diags_.add_error("E221", "unknown brush medium '" + mn->as_string() + "'",
+                                         mn->span);
+                    }
+                }
+                std::unordered_set<std::string> allowed_custom;
+                if (const auto* ct = root.get("custom_tags")) {
+                    grp.custom_tags = parse_string_list(*ct, "custom_tags");
+                    for (const auto& t : grp.custom_tags) allowed_custom.insert(t);
+                }
+                if (const auto* tg = root.get("tags")) {
+                    grp.tags = parse_string_list(*tg, "tags");
+                    validate_brush_tags(grp.tags, allowed_custom, tg->span);
+                }
+                if (const auto* rw = root.get("recommended_width")) {
+                    grp.recommended_width = parse_recommended_width(*rw);
+                }
+                if (const auto* desc = root.get("description"); desc && desc->is_string()) {
+                    grp.description = desc->as_string();
+                }
+                if (check_dup(grp.id, grp.span)) {
+                    project.brush_groups.push_back(std::move(grp));
+                }
+            } else {
+                diags_.add_error("E203", "unknown brush file kind '" + kind->as_string() + "'",
                                  kind->span);
             }
         }
@@ -2786,12 +3383,8 @@ private:
                 if (const auto* op = frow.get("opacity")) face.opacity = parse_number_prop(*op);
 
                 const auto* nested_st = frow.get("stroke");
-                const auto* fc = frow.get("stroke.color");
-                const auto* fw = frow.get("stroke.width");
-                const auto* fcap = frow.get("stroke.cap");
-                const auto* fjoin = frow.get("stroke.join");
-                const auto* fdoff = frow.get("stroke.dash_offset");
-                const bool has_flat_st = fc || fw || fcap || fjoin || fdoff;
+                bool has_flat_st = false;
+                ir::StrokeIR flat_st = parse_flat_stroke_fields(frow, has_flat_st);
                 if (nested_st && has_flat_st) {
                     diags_.add_error(
                         "E203",
@@ -2800,20 +3393,7 @@ private:
                 } else if (nested_st) {
                     face.stroke = parse_stroke(*nested_st);
                 } else if (has_flat_st) {
-                    ir::StrokeIR st;
-                    st.span = frow.span;
-                    if (fc) {
-                        if (fc->is_string() && fc->as_string() == "fill") {
-                            st.color_from_fill = true;
-                        } else {
-                            st.color = parse_paint_prop(*fc, false);
-                        }
-                    }
-                    if (fw) st.width = parse_length_prop(*fw);
-                    if (fcap && fcap->is_string()) st.cap = fcap->as_string();
-                    if (fjoin && fjoin->is_string()) st.join = fjoin->as_string();
-                    if (fdoff) st.dash_offset = parse_length_prop(*fdoff);
-                    face.stroke = std::move(st);
+                    face.stroke = std::move(flat_st);
                 }
                 pm.faces.push_back(std::move(face));
             }
