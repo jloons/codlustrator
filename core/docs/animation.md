@@ -38,16 +38,16 @@ timeline:
 ### Animatable Properties
 
 <!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
-| Category | Target Properties | Interpolation |
+| Category | Target Properties (Timeline Tracks) | Interpolation |
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
 | Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
-| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
-| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 

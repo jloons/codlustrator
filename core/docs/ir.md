@@ -63,4 +63,4 @@ Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::
 | `E217` | Malformed `timeline`, `tracks`, `keyframes`, or easing specification |
 | `E220` | Unknown property key on any `.toon` object (validated against `SchemaRegistry` with suggestions) |
 | `E221` | Invalid paint, gradient, image fill, stroke dash, `clip:`, `mask:`, `blend:`, or `effects:` schema (e.g., unknown type/mode, `< 2` stops/points, `rows * cols != points.size()`, non-shape `clip:`, or raster fill on `stroke.color`) |
-| `E222` | Invalid typography enum (`text_align`, `wrap`, `side`, `path_overflow`), `pattern` schema (`mode`, missing mode-specific fields, `skip`, `overrides`), or `polymesh` schema (duplicate/unknown vertex IDs, `< 3` face vertices) |
+| `E222` | Invalid typography enum (`text_align`, `wrap`, `side`, `path_overflow`), `pattern` schema (`mode`, missing or mode-incompatible fields, `skip`, `overrides`), `polymesh` schema (duplicate/unknown vertex IDs with space-separator hint, `< 3` face vertices), or invalid/empty SVG path strings |

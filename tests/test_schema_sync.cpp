@@ -381,3 +381,26 @@ TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and val
         }
     }
 }
+
+TEST_CASE("Schema CLI suggests singular/closest topics and emits semantic Notes") {
+    std::string out, err;
+    const int rc = invoke_cli({"schema", "fonts"}, out, err);
+    CHECK(rc == 2);
+    CHECK(err.find("did you mean 'font'?") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"schema", "circle"}, out, err) == 0);
+    CHECK(out.find("Top-left") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"schema", "text"}, out, err) == 0);
+    CHECK(out.find("NOT additive") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"schema", "polymesh"}, out, err) == 0);
+    CHECK(out.find("Space-separated vertex IDs") != std::string::npos);
+    CHECK(out.find("top left right") != std::string::npos);
+}

@@ -33,10 +33,11 @@ Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define e
 - **Relative `%` & fractions:**
   - `x`, `width`, `rx` -> `%` of reference container `width`.
   - `y`, `height`, `ry` -> `%` of reference container `height`.
-  - `r`, `stroke.width` -> `%` of normalized diagonal `sqrt(w^2 + h^2) / sqrt(2)`.
+  - `r`, `stroke.width` -> `%` of normalized diagonal `sqrt(w^2 + h^2) / sqrt(2)` (so `radial.r: 50%` equals the center-to-edge radius).
   - Inside `anchors:` -> `%` of the element's own local bounding box.
+  - **Shape positioning:** `(x, y)` on `rect`, `circle`, and `ellipse` specifies the **top-left** of the node's bounding box (`2r×2r` for `circle`, `2rx×2ry` for `ellipse`); use `pin: { self: center, ... }` or `x: cx - r` to center circles/ellipses.
   - **Exceptions:** Root `artboard` dimensions cannot use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), and `${...}` string interpolation.
+- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs, and `${...}` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
 
 ---
 
@@ -48,17 +49,18 @@ Supported node `type` values across three tiers:
 - **Compound / Generative Nodes:** `pattern`, `polymesh`.
 
 **Parametric Patterns (`type: pattern`):**
-- Modes: `linear` (`count`, `step: [dx, dy]`), `polar` (`count`, `radius`, `start_angle`, `sweep`, `align_rotation`), `grid` (`rows`, `cols`, `step: [dx, dy]`), `path` (`count`, `path`, `start_offset`, `end_offset`, `align_rotation`), and data-driven `items` (`items[N]{...}:` binding `$item.<col>`).
+- Modes: `linear` (`count`, `step: [dx, dy]`), `polar` (`count`, `radius`, `start_angle`, `sweep`, `align_rotation`), `grid` (`rows`, `cols`, `step: [dx, dy]`), `path` (`count`, `path`, `start_offset`, `end_offset`, `align_rotation`), and data-driven `items` (`items[N]{...}:` binding `$item.<col>`). Mode-incompatible fields are rejected with `E222`.
+- In `mode: path`, `end_offset` is an **absolute distance from the path start** (supporting `%` of arc length, e.g. `90%` or `"100% - 24px"`); `end_offset <= start_offset` with `count > 1` emits `W411`. `align_rotation` uses `0deg = +X` (tangent on `path`, `angle + 90deg` on `polar`).
 - Per-instance variables: `$i`, `$count`, `$t`, `$step_x`, `$step_y`, `$angle`, `$row`, `$col`, `$item.*`.
 - Generates real child nodes (`<pattern_id>.0`, `<pattern_id>.1`, ...) visible in `inspect --anchors`, targetable by `pin`/`attach` and `timeline.tracks`, supporting `skip: [...]`, `overrides: { ... }`, and capped at `4096` instances (`E407`).
 
 **Indexed Polygon Mesh (`type: polymesh`):**
-- Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` (`>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting `style:` (including `stroke.color: fill`) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
+- Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` with **space-separated** vertex IDs (`"v1 v2 v3"`, `>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting node-level `style:` onto all faces (e.g. `stroke: { color: fill, width: 0.4px }` to seal anti-aliasing seams) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
 
-A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50 50 0 0 1 100 0 Z"`, supporting `M/L/H/V/C/S/Q/T/A/Z` absolute & relative) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50 50 0 0 1 100 0 Z"`, supporting `M/L/H/V/C/S/Q/T/A/Z` absolute & relative, `$var`, and `"${expr}"`; invalid/empty paths emit `E222`) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
 
 **Typography & Curved Text-on-Path (`type: text` & `styles/`):**
-- Multi-line layout: `text_align: left | center | right`, `max_width`, `max_height`, `wrap: none | word | character | smart | ellipsis` (defaults to `word` when `max_width` is set), `line_height`, `letter_spacing`, and `italic` (`true`/`false` or shear in `[0.0, 0.5]`), reusable via `styles/`.
+- Multi-line layout: `text_align: left | center | right`, `max_width`, `max_height`, `wrap: none | word | character | smart | ellipsis` (defaults to `word` when `max_width` is set), `line_height` (multiplier on font native `hhea` line advance, default `1.0`), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), and `italic` (`true`/`false` or shear in `[0.0, 0.5]`), reusable via `styles/`.
 - Curved text (`path:`): places glyphs along any SVG path `d` string (including `A`/`a` arcs) with animatable `start_offset` (`%` of arc length or `px`), `text_align`, `side: left | right`, and `path_overflow: clip | wrap | extend` (`clip` default for open paths, `wrap` default for closed `Z` paths).
 
 **Transform Origin, Uniform Scale & Self-Fill Stroke:**
@@ -98,7 +100,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 ## 5. Composition, Templates, Slots & Theming
 
 - **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
-- **`vars:`** declares sequential graphic-local computed constants (scalars and `[x, y]` points) after `params:` and `artboard`/`bounds`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
+- **`vars:`** declares sequential graphic-local computed constants (scalars and `[x, y]` points). Parameter-derived `vars:` are evaluated before `artboard:`/`bounds:` (so `bounds: { width: $d }` works), while `%` and `$artboard.*`-dependent `vars:` resolve right after `artboard:`/`bounds:`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
 - **`use:` / `with:` / `slots:`** instantiates components or templates (either as a top-level scene delegating to a template or via a `type: use` node), passing parameter overrides and injecting child nodes into named `type: slot` placeholders.
 - **Imports:** `@palettes/<id>`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
 
@@ -119,16 +121,16 @@ Every node provides 10 built-in anchors (`origin`, `top-left`, `top-center`, `to
 A `kind: scene` or `kind: template` file may include a `timeline:` block specifying `duration` (`s`/`ms`), `loop` (`true`/`false`), and `tracks` targeting `<node_id>.<property>` with `keyframes[N]{time,value,ease}:` tables (`linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, or `"cubic(x1, y1, x2, y2)"`). Invalid timeline definitions emit `E217`; unknown targets or unsupported properties emit `E218`.
 
 <!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
-| Category | Target Properties | Interpolation |
+| Category | Target Properties (Timeline Tracks) | Interpolation |
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
 | Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
-| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
-| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 

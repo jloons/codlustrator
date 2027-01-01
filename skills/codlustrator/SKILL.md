@@ -121,21 +121,22 @@ entries:
 ## Coordinates, Units & Pure Expressions
 
 - **Origin:** top-left `(0, 0)`, `+X` right, `+Y` down. Canonical unit: `px`.
+  - **Circles & ellipses:** `(x, y)` is the **top-left of the bounding box** (`2r×2r` / `2rx×2ry`), NOT the center. To center a circle at `(cx, cy)`, use `x: "cx - r", y: "cy - r"` or `pin: { self: center, target: artboard.center }`.
 - **Physical units (converted via `dpi`):** `mm`, `cm`, `in`, `pt`.
-- **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal; `anchors:` -> element's own bounding box.
+- **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal (so `radial.r: 50%` = center-to-edge radius); `anchors:` -> element's own bounding box.
   - **Rule:** Root `artboard` `width`/`height` CANNOT use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Expressions:** `+`, `-`, `*`, `/`, `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), string interpolation `"${title}"`.
+- **Expressions:** `+`, `-`, `*`, `/`, `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs and `"${expr}"` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
 
 ## Primitives & Dual `path`
 
 Node `type` values across three tiers:
 - **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
 - **Structural Nodes:** `group`, `use`, `slot`.
-- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items` with `$i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides`, cap `4096` `E407`, real children `<id>.0`, ...) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:`, `E222`, animatable `vertices.<vid>.x/y`).
+- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items` with `$i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides`, cap `4096` `E407`, real children `<id>.0`, ...; in `mode: path`, `end_offset` is absolute from path start and supports `%` like `90%` or `"100% - 24px"`; `align_rotation` uses `0deg = +X`, path tangent, or polar `angle + 90deg`) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:` with **space-separated** vertex IDs `"v1 v2 v3"`, `E222`, inherits node-level `style:` onto all faces e.g. `stroke: { color: fill, width: 0.4px }` to seal AA seams, animatable `vertices.<vid>.x/y`).
 
-- `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`, `$var`, and `"${expr}"`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
 - **Typography & Curved Text (`type: text` & `styles/`):**
-  - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height`, `wrap: none|word|character|smart|ellipsis`, `line_height`, `letter_spacing`, `italic` (`true`/`false` or `0.0..0.5`).
+  - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height`, `wrap: none|word|character|smart|ellipsis`, `line_height` (multiplier on font native `hhea` line advance, default `1.0`), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), `italic` (`true`/`false` or `0.0..0.5`).
   - Curved `text_path`: `path: "M ... A ..."`, `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`.
 - **Transforms & Strokes:** `origin: center | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale`; `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color.
 - **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
@@ -182,16 +183,16 @@ timeline:
 ```
 
 <!-- BEGIN GENERATED: ANIMATABLE_REFERENCE -->
-| Category | Target Properties | Interpolation |
+| Category | Target Properties (Timeline Tracks) | Interpolation |
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
 | Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
-| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
-| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 

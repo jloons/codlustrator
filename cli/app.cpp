@@ -851,8 +851,12 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             out << *formatted;
             return 0;
         }
-        err << "error: unknown schema topic '" << topic
-            << "' (run 'codlustrator schema' to list valid topics)\n";
+        std::string suggestion = ir::suggest_schema_topic(topic);
+        err << "error: unknown schema topic '" << topic << "'";
+        if (!suggestion.empty()) {
+            err << " (did you mean '" << suggestion << "'?)";
+        }
+        err << " (run 'codlustrator schema' to list valid topics)\n";
         return 2;
     }
 

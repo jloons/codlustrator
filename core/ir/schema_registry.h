@@ -18,6 +18,7 @@ struct FieldSpec {
     std::string_view type_desc;
     bool required = false;
     bool animatable = false;
+    std::string_view notes = "";
 };
 
 struct ObjectSchema {
@@ -147,6 +148,7 @@ const ObjectSchema* schema_by_topic(std::string_view topic) noexcept;
 
 std::string format_schema_overview();
 std::optional<std::string> format_schema_topic(std::string_view topic);
+std::string suggest_schema_topic(std::string_view unknown_topic);
 std::string format_schema_markdown_reference();
 std::string format_animatable_markdown_reference();
 

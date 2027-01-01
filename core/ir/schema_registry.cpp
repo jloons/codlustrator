@@ -241,13 +241,13 @@ constexpr std::array<FieldSpec, 6> kLinearGradientFields = {{
 }};
 
 constexpr std::array<FieldSpec, 7> kRadialGradientFields = {{
-    {"type", "String", true, false},
-    {"center", "Vec2", false, false},
-    {"r", "Length", false, true},
-    {"focal", "Vec2", false, false},
-    {"fr", "Length", false, true},
-    {"spread", "String", false, false},
-    {"stops", "Table", true, false},
+    {"type", "String", true, false, "'radial'"},
+    {"center", "Vec2", false, false, "Gradient center (default [50%, 50%])"},
+    {"r", "Length", false, true, "% resolves against normalized diagonal (50% = center-to-edge radius)"},
+    {"focal", "Vec2", false, false, "Optional focal point [fx, fy]"},
+    {"fr", "Length", false, true, "Focal radius (default 0px)"},
+    {"spread", "String", false, false, "pad | reflect | repeat"},
+    {"stops", "Table", true, false, "stops[N]{offset,color}:"},
 }};
 
 constexpr std::array<FieldSpec, 4> kConicGradientFields = {{
@@ -292,14 +292,14 @@ constexpr std::array<FieldSpec, 3> kMeshPointRowFields = {{
 }};
 
 constexpr std::array<FieldSpec, 8> kImageFillFields = {{
-    {"type", "String", true, false},
-    {"src", "String", true, false},
-    {"fit", "ImageFit", false, false},
-    {"align", "Anchor|Vec2", false, false},
-    {"offset", "Vec2", false, false},
-    {"scale", "Number", false, true},
-    {"rotate", "Angle", false, true},
-    {"filter", "ImageFilter", false, false},
+    {"type", "String", true, false, "'image'"},
+    {"src", "String", true, false, "@assets/... or @<dep>/assets/..."},
+    {"fit", "ImageFit", false, false, "cover | contain | stretch (default cover)"},
+    {"align", "Anchor|Vec2", false, false, "Default center ([50%, 50%])"},
+    {"offset", "Vec2", false, false, "Static [dx, dy] (animate via fill.offset_x / fill.offset_y)"},
+    {"scale", "Number", false, true, "Default 1.0"},
+    {"rotate", "Angle", false, true, "Default 0deg"},
+    {"filter", "ImageFilter", false, false, "bilinear | nearest"},
 }};
 
 constexpr std::array<FieldSpec, 2> kMaskFields = {{
@@ -308,25 +308,25 @@ constexpr std::array<FieldSpec, 2> kMaskFields = {{
 }};
 
 constexpr std::array<FieldSpec, 8> kDropShadowEffectFields = {{
-    {"type", "String", true, false},
-    {"color", "Color", false, true},
-    {"opacity", "Number", false, true},
-    {"offset", "Vec2", false, false},
-    {"angle", "Angle", false, true},
-    {"distance", "Length", false, true},
-    {"blur", "Length", false, true},
-    {"quality", "Int", false, false},
+    {"type", "String", true, false, "'drop_shadow'"},
+    {"color", "Color", false, true, "Default #000000"},
+    {"opacity", "Number", false, true, "Default 0.5"},
+    {"offset", "Vec2", false, false, "Static [dx, dy] (animate via effects[i].offset_x / offset_y)"},
+    {"angle", "Angle", false, true, "Polar alternative to offset"},
+    {"distance", "Length", false, true, "Polar alternative to offset"},
+    {"blur", "Length", false, true, "Default 12px"},
+    {"quality", "Int", false, false, "0..100 (default 50)"},
 }};
 
 constexpr std::array<FieldSpec, 8> kInnerShadowEffectFields = {{
-    {"type", "String", true, false},
-    {"color", "Color", false, true},
-    {"opacity", "Number", false, true},
-    {"offset", "Vec2", false, false},
-    {"angle", "Angle", false, true},
-    {"distance", "Length", false, true},
-    {"blur", "Length", false, true},
-    {"quality", "Int", false, false},
+    {"type", "String", true, false, "'inner_shadow'"},
+    {"color", "Color", false, true, "Default #000000"},
+    {"opacity", "Number", false, true, "Default 0.5"},
+    {"offset", "Vec2", false, false, "Static [dx, dy] (animate via effects[i].offset_x / offset_y)"},
+    {"angle", "Angle", false, true, "Polar alternative to offset"},
+    {"distance", "Length", false, true, "Polar alternative to offset"},
+    {"blur", "Length", false, true, "Default 10px"},
+    {"quality", "Int", false, false, "0..100 (default 50)"},
 }};
 
 constexpr std::array<FieldSpec, 5> kOuterGlowEffectFields = {{
@@ -370,25 +370,25 @@ constexpr std::array<FieldSpec, 3> kPolyMeshVertexRowFields = {{
 }};
 
 constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
-    {"vertices", "String", true, false},
+    {"vertices", "String", true, false, "Space-separated vertex IDs (e.g. \"v1 v2 v3\", >= 3)"},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
-    {"stroke.color", "Paint", false, false},
+    {"stroke.color", "Paint", false, false, "Supports 'fill' to inherit face solid fill"},
     {"stroke.width", "Length", false, false},
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
     {"stroke.dash_offset", "Length", false, false},
     {"opacity", "Number", false, false},
-    {"style", "StyleRef", false, false},
-    {"id", "String", false, false},
+    {"style", "StyleRef", false, false, "Overrides polymesh-level inherited style"},
+    {"id", "String", false, false, "Default face_0, face_1, ..."},
 }};
 
 // Per-node schemas (19 common fields + payload-specific fields).
-#define CODLUSTRATOR_COMMON_NODE_FIELDS                                                            \
+#define CODLUSTRATOR_COMMON_NODE_FIELDS_EX(X_NOTE, Y_NOTE, STYLE_NOTE)                             \
     {"id", "String", false, false},                                                                \
     {"type", "String", true, false},                                                               \
-    {"x", "Length", false, true},                                                                  \
-    {"y", "Length", false, true},                                                                  \
+    {"x", "Length", false, true, X_NOTE},                                                          \
+    {"y", "Length", false, true, Y_NOTE},                                                          \
     {"origin", "Anchor|Vec2", false, false},                                                       \
     {"rotate", "Angle", false, true},                                                              \
     {"scale", "Number", false, true},                                                              \
@@ -396,7 +396,7 @@ constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
     {"scale_y", "Number", false, true},                                                            \
     {"opacity", "Number", false, true},                                                            \
     {"visible", "Bool", false, false},                                                             \
-    {"style", "StyleRef", false, false},                                                           \
+    {"style", "StyleRef", false, false, STYLE_NOTE},                                               \
     {"clip", "Bool|Node", false, false},                                                           \
     {"mask", "Mask", false, false},                                                                \
     {"effects", "EffectList", false, false},                                                       \
@@ -404,6 +404,8 @@ constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
     {"anchors", "Object", false, false},                                                           \
     {"pin", "AnchorLink", false, false},                                                           \
     {"attach", "AnchorLink", false, false}
+
+#define CODLUSTRATOR_COMMON_NODE_FIELDS CODLUSTRATOR_COMMON_NODE_FIELDS_EX("", "", "")
 
 constexpr std::array<FieldSpec, 25> kRectNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
@@ -416,14 +418,18 @@ constexpr std::array<FieldSpec, 25> kRectNodeFields = {{
 }};
 
 constexpr std::array<FieldSpec, 22> kCircleNodeFields = {{
-    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
+        "Top-left X of 2r x 2r box (center is x+r; use pin: { self: center, ... } to center)",
+        "Top-left Y of 2r x 2r box (center is y+r; use pin: { self: center, ... } to center)", ""),
     {"r", "Length", true, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
 }};
 
 constexpr std::array<FieldSpec, 23> kEllipseNodeFields = {{
-    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
+        "Top-left X of 2rx x 2ry box (center is x+rx; use pin: { self: center, ... } to center)",
+        "Top-left Y of 2rx x 2ry box (center is y+ry; use pin: { self: center, ... } to center)", ""),
     {"rx", "Length", true, true},
     {"ry", "Length", true, true},
     {"fill", "Paint", false, true},
@@ -456,22 +462,22 @@ constexpr std::array<FieldSpec, 23> kPathNodeFields = {{
 
 constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
-    {"content", "String", true, false},
+    {"content", "String", true, false, "Supports $var and \"${expr}\" interpolation"},
     {"font", "FontRef", false, false},
-    {"size", "Length", false, false},
+    {"size", "Length", false, false, "Default 16px"},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
-    {"text_align", "TextAlign", false, false},
-    {"max_width", "Length", false, false},
+    {"text_align", "TextAlign", false, false, "left | center | right (default left)"},
+    {"max_width", "Length", false, false, "Enables word wrapping by default"},
     {"max_height", "Length", false, false},
-    {"wrap", "TextWrap", false, false},
-    {"line_height", "Number", false, true},
-    {"letter_spacing", "Number", false, true},
-    {"italic", "Bool|Number", false, false},
-    {"path", "String", false, false},
-    {"start_offset", "Length", false, true},
-    {"side", "TextPathSide", false, false},
-    {"path_overflow", "TextPathOverflow", false, false},
+    {"wrap", "TextWrap", false, false, "none | word | character | smart | ellipsis"},
+    {"line_height", "Number", false, true, "Multiplier on font native hhea line advance (default 1.0)"},
+    {"letter_spacing", "Number", false, true, "Advance multiplier (default 1.0 = normal, NOT additive)"},
+    {"italic", "Bool|Number", false, false, "true/false or shear 0.0..0.5"},
+    {"path", "String", false, false, "SVG path string (supports $var and \"${expr}\")"},
+    {"start_offset", "Length", false, true, "Distance along path (% resolves to path arc length)"},
+    {"side", "TextPathSide", false, false, "left | right"},
+    {"path_overflow", "TextPathOverflow", false, false, "clip | wrap | extend"},
 }};
 
 constexpr std::array<FieldSpec, 25> kImageNodeFields = {{
@@ -508,31 +514,33 @@ constexpr std::array<FieldSpec, 21> kSlotNodeFields = {{
 
 constexpr std::array<FieldSpec, 35> kPatternNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
-    {"mode", "PatternMode", true, false},
-    {"count", "Int", false, false},
-    {"step", "Vec2", false, false},
-    {"radius", "Length", false, true},
-    {"start_angle", "Angle", false, true},
-    {"sweep", "Angle", false, true},
-    {"rows", "Int", false, false},
-    {"cols", "Int", false, false},
-    {"path", "String", false, false},
-    {"start_offset", "Length", false, true},
-    {"end_offset", "Length", false, true},
-    {"align_rotation", "Bool", false, false},
-    {"items", "Table", false, false},
-    {"skip", "IntList", false, false},
-    {"overrides", "Object", false, false},
-    {"node", "Node", true, false},
+    {"mode", "PatternMode", true, false, "linear | polar | grid | path | items"},
+    {"count", "Int", false, false, "Required for linear, polar, path (max 4096)"},
+    {"step", "Vec2", false, false, "Static [dx, dy] for linear/grid (animate via step_x / step_y)"},
+    {"radius", "Length", false, true, "Required for polar"},
+    {"start_angle", "Angle", false, true, "Polar start angle (default 0deg = +X)"},
+    {"sweep", "Angle", false, true, "Polar sweep angle (default 360deg)"},
+    {"rows", "Int", false, false, "Required for grid"},
+    {"cols", "Int", false, false, "Required for grid"},
+    {"path", "String", false, false, "Required for path (supports $var and \"${expr}\")"},
+    {"start_offset", "Length", false, true, "Path start distance from 0 (supports %)"},
+    {"end_offset", "Length", false, true, "Absolute distance from path start, NOT end margin (supports %, e.g. 90% or \"100% - 24px\")"},
+    {"align_rotation", "Bool", false, false, "0deg = +X; path aligns to tangent, polar adds angle + 90deg"},
+    {"items", "Table", false, false, "Required for items (binds $item.<col>)"},
+    {"skip", "IntList", false, false, "0-based indices to omit"},
+    {"overrides", "Object", false, false, "Per-index overrides keyed by 0-based index"},
+    {"node", "Node", true, false, "Prototype node instantiated per item"},
 }};
 
 constexpr std::array<FieldSpec, 21> kPolyMeshNodeFields = {{
-    CODLUSTRATOR_COMMON_NODE_FIELDS,
-    {"vertices", "Table", true, false},
-    {"faces", "Table", true, false},
+    CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
+        "", "", "Inherited by all faces (e.g. stroke: { color: fill, width: 0.4px } to seal AA seams)"),
+    {"vertices", "Table", true, false, "vertices[M]{id,x,y}:"},
+    {"faces", "Table", true, false, "faces[N]{vertices,fill,...}: (space-separated vertex IDs)"},
 }};
 
 #undef CODLUSTRATOR_COMMON_NODE_FIELDS
+#undef CODLUSTRATOR_COMMON_NODE_FIELDS_EX
 
 constexpr ObjectSchema kManifestSchema{"project.toon", kManifestFields};
 constexpr ObjectSchema kManifestPathsSchema{"project.toon 'paths'", kManifestPathsFields};
@@ -942,13 +950,30 @@ std::string join_csv(const std::vector<std::string_view>& items) {
 }
 
 std::string format_object_schema_table(const ObjectSchema& s) {
+    bool has_notes = false;
+    for (const auto& f : s.fields) {
+        if (!f.notes.empty()) {
+            has_notes = true;
+            break;
+        }
+    }
     std::string out;
     out += "### `" + std::string(s.context_name) + "`\n\n";
-    out += "| Field | Type | Required | Animatable |\n";
-    out += "| --- | --- | --- | --- |\n";
-    for (const auto& f : s.fields) {
-        out += "| `" + std::string(f.name) + "` | `" + std::string(f.type_desc) + "` | " +
-               (f.required ? "yes" : "no") + " | " + (f.animatable ? "yes" : "no") + " |\n";
+    if (has_notes) {
+        out += "| Field | Type | Required | Animatable | Notes |\n";
+        out += "| --- | --- | --- | --- | --- |\n";
+        for (const auto& f : s.fields) {
+            out += "| `" + std::string(f.name) + "` | `" + std::string(f.type_desc) + "` | " +
+                   (f.required ? "yes" : "no") + " | " + (f.animatable ? "yes" : "no") + " | " +
+                   (f.notes.empty() ? "—" : std::string(f.notes)) + " |\n";
+        }
+    } else {
+        out += "| Field | Type | Required | Animatable |\n";
+        out += "| --- | --- | --- | --- |\n";
+        for (const auto& f : s.fields) {
+            out += "| `" + std::string(f.name) + "` | `" + std::string(f.type_desc) + "` | " +
+                   (f.required ? "yes" : "no") + " | " + (f.animatable ? "yes" : "no") + " |\n";
+        }
     }
     return out;
 }
@@ -1102,7 +1127,21 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     if (topic == "polymesh") {
         std::string out = format_object_schema_table(*node_schema("polymesh")) + "\n";
         out += format_object_schema_table(polymesh_vertex_row_schema()) + "\n";
-        out += format_object_schema_table(polymesh_face_row_schema());
+        out += format_object_schema_table(polymesh_face_row_schema()) + "\n";
+        out += "Example (note space-separated vertex IDs and inherited `style:` for seam sealing):\n";
+        out += "```toon\n";
+        out += "- id: gem\n";
+        out += "  type: polymesh\n";
+        out += "  style: @styles/seam_fix // e.g. stroke: { color: fill, width: 0.4px }\n";
+        out += "  vertices[4]{id,x,y}:\n";
+        out += "    top,200px,40px\n";
+        out += "    left,120px,160px\n";
+        out += "    right,280px,160px\n";
+        out += "    bot,200px,280px\n";
+        out += "  faces[2]{vertices,fill}:\n";
+        out += "    \"top left right\",#ff4488\n";
+        out += "    \"left bot right\",#8822ff\n";
+        out += "```\n";
         return out;
     }
     if (topic == "timeline") {
@@ -1157,18 +1196,39 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     return std::nullopt;
 }
 
+std::string suggest_schema_topic(std::string_view unknown_topic) {
+    const auto topics = all_schema_topics();
+    // Exact singular match for common plural queries (e.g., 'fonts' -> 'font', 'palettes' -> 'palette').
+    if (unknown_topic.size() > 1 && unknown_topic.back() == 's') {
+        const std::string_view singular = unknown_topic.substr(0, unknown_topic.size() - 1);
+        for (std::string_view t : topics) {
+            if (t == singular) return std::string(t);
+        }
+    }
+    std::string_view best;
+    size_t best_dist = 3;
+    for (std::string_view t : topics) {
+        const size_t d = levenshtein_distance(unknown_topic, t);
+        if (d < best_dist) {
+            best_dist = d;
+            best = t;
+        }
+    }
+    return std::string(best);
+}
+
 std::string format_animatable_markdown_reference() {
     std::string out;
-    out += "| Category | Target Properties | Interpolation |\n";
+    out += "| Category | Target Properties (Timeline Tracks) | Interpolation |\n";
     out += "| --- | --- | --- |\n";
     out += "| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |\n";
     out += "| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |\n";
     out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |\n";
     out += "| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
     out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
-    out += "| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
-    out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";
-    out += "| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |\n";
+    out += "| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
+    out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";
+    out += "| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |\n";
     out += "| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |\n";
     return out;
 }
