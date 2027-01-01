@@ -161,3 +161,27 @@ TEST_CASE("Expr: read-only $time and $progress variables") {
     REQUIRE(r_len.ok());
     CHECK(r_len.value() == doctest::Approx(20.0));
 }
+
+TEST_CASE("Expr: strip_length_unit interpolation and descriptive E302 hints") {
+    ExprContext ctx;
+    ctx.lookup_var = [](std::string_view name) -> std::optional<ExprValue> {
+        if (name == "r") return ExprValue::length(100.0, LengthUnit::Px);
+        return std::nullopt;
+    };
+
+    auto with_unit = eval_interpolated_string("M ${$r} 0", {}, ctx);
+    REQUIRE(with_unit.ok());
+    CHECK(with_unit.value() == "M 100px 0");
+
+    auto no_unit = eval_interpolated_string("M ${$r} 0", {}, ctx, true);
+    REQUIRE(no_unit.ok());
+    CHECK(no_unit.value() == "M 100 0");
+
+    auto bad_zero = eval_expression("0 - $r", {}, ctx);
+    CHECK_FALSE(bad_zero.ok());
+    REQUIRE_FALSE(bad_zero.diagnostics().items().empty());
+    CHECK(bad_zero.diagnostics().items()[0].code == "E302");
+    CHECK(bad_zero.diagnostics().items()[0].message.find("Number") != std::string::npos);
+    CHECK(bad_zero.diagnostics().items()[0].message.find("Length") != std::string::npos);
+    CHECK(bad_zero.diagnostics().items()[0].message.find("0px") != std::string::npos);
+}

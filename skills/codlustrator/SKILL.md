@@ -73,7 +73,7 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | `brushes` | `codlustrator brushes [options]` | `--tag`, `--medium`, `--project`, `--format` | Discover @std/brushes/*, local brushes/, and deps brushes |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
-| `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
+| `schema` | `codlustrator schema [topic]` | — | List schema topics (no args) or print live field tables |
 <!-- END GENERATED: CLI_REFERENCE -->
 
 Exit codes: `0` success, `1` project/schema/eval/render error (`file:line:col` on `stderr`), `2` CLI usage error.
@@ -118,7 +118,7 @@ entries:
 - **Comments:** `//` at line start (after indentation) or preceded by a space outside double quotes. Never conflicts with `#RRGGBB` hex colors or `https://...` URLs.
 - **Tabular arrays:** `colors[3]{id,value}:` followed by exactly `3` comma-separated rows (quote cells containing commas).
 - **Inline arrays & objects:** `[50%, 100%]`, `[0px, -12mm]`, `{ color: $palette.accent, width: 2px }`, `{ socket_name: [50%, 50%] }`.
-- **Sequence lists:** `- id: card` followed by aligned sibling fields.
+- **Sequence lists:** `- id: card` followed by aligned sibling fields; block lists under a key (e.g. `effects:`) must be indented deeper than that key.
 - **Strict validation:** Unknown property keys in any `.toon` file fail `check` with `E220` (with suggestions). Unknown `style:` refs (`E311`), unknown `with:` params (`E406`), and invalid `timeline.tracks` targets (`E218`) also fail `check`.
 
 ## Coordinates, Units & Pure Expressions
@@ -128,16 +128,16 @@ entries:
 - **Physical units (converted via `dpi`):** `mm`, `cm`, `in`, `pt`.
 - **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal (so `radial.r: 50%` = center-to-edge radius); `anchors:` -> element's own bounding box.
   - **Rule:** Root `artboard` `width`/`height` CANNOT use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Expressions:** `+`, `-`, `*`, `/`, `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs and `"${expr}"` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
+- **Expressions:** `+`, `-`, `*`, `/`, `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`). Use bare `$var` as a full-value ref (e.g. `d: $my_path`); inside strings (`text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`), embed expressions with `"${expr}"` (single-variable `"${var}"` omits `$`, compound expressions require `$` like `"${$w * 2}"`; `Length` values automatically strip `px` inside SVG path strings).
 
 ## Primitives & Dual `path`
 
 Node `type` values across three tiers:
 - **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
 - **Structural Nodes:** `group`, `use`, `slot`.
-- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items`, plus hybrids `items`+`path` with `t`/`offset` columns and `polar`+`items`, with `$i`/`$kept_i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides` including `origin`/`scale_x`/`scale_y`/`ref`, `align_origin`/`anchor`, cap `4096` `E407`, real children `<id>.0`, ...; in `mode: path`, specify exactly one of `count`, scalar `step: <Length>`, or explicit `offsets: [...]`, optional `spacing_ease:` for `count`/`step`; `end_offset` is absolute from path start and supports `%` like `90%` or `"100% - 24px"`; `align_rotation` uses `0deg = +X`, path tangent, or polar `angle + 90deg`) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:` with **space-separated** vertex IDs `"v1 v2 v3"`, `E222`, inherits node-level `style:` onto all faces e.g. `stroke: { color: fill, width: 0.4px }` to seal AA seams, animatable `vertices.<vid>.x/y`).
+- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items`, plus hybrids `items`+`path` with `t`/`offset` columns and `polar`+`items`, with `$i`/`$kept_i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides` including `origin`/`scale_x`/`scale_y`/`ref`, `align_origin`/`anchor`, cap `4096` `E407`, real children `<id>.0`, ...; in `mode: path`, specify exactly one of `count`, scalar `step: <Length>`, or explicit `offsets: [...]`, optional `spacing_ease:` for `count`/`step`; `end_offset` is absolute from path start and supports `%` like `90%` or `"100% - 24px"`; `align_rotation` uses `0deg = +X`, path tangent, or polar `angle + 90deg`) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:` with **space-separated** vertex IDs `"v1 v2 v3"`, `E222`, inherits node-level `style:` onto all faces e.g. `stroke: { color: fill, width: 1.0px }` to seal AA seams — increase slightly on dark backgrounds, animatable `vertices.<vid>.x/y`).
 
-- `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`, `$var`, and `"${expr}"`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
+- `path` accepts **either** `d: "M 0 0 A 50 50 0 0 1 100 0 Z"` (including SVG elliptical arcs `A`/`a`, full-value `$var`, and embedded `"${expr}"` where `Length` values auto-strip `px`) **or** `commands[N]{op,x1,y1,x2,y2,x,y}:` (never both).
 - **Typography & Curved Text (`type: text` & `styles/`):**
   - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height` (`--check-bounds` flags overflows as `W412` / `E412` under `--strict`), `wrap: none|word|character|smart|ellipsis`, `line_height` (multiplier on font native `hhea` line advance, default `1.0`), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), `italic` (`true`/`false` or `0.0..0.5`).
   - Curved `text_path`: `path: "M ... A ..."` (or live `#path_id`), `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`, `text_baseline: alphabetic|middle|top|bottom` (default `alphabetic`), and animatable `baseline_offset: <Length>` (`+` shifts upward above path; `%` resolves to font size; both inheritable via `styles/`).
@@ -198,13 +198,13 @@ Node `type` values across three tiers:
   - **Time variables:** read-only `$time` (seconds) and `$progress` (`0..1` timeline phase) are available in all expressions.
   - **`deform:` stack** (on `path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polymesh`, `group`, `use`): `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice` (`rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{id,x,y}:`), `pins` (MLS Puppet Warp `pins[N]{id,rest_x,rest_y,x,y,radius,weight,rotate}:`), and `spine` (`guide: #path_id`, `rest_axis: x|y`, `stretch: true|false`). All parameters & control points/pins are animatable via `deform[i].*`.
   - **Non-destructive baking:** `codlustrator bake [entry] [--node <qualified_id>] [--time <t>] -o <out.toon>` writes a standalone `kind: scene` or `kind: component` with deformed/parametric shapes flattened to compact cubic `type: path` (`d:`) and `deform:` stripped (never mutates source files).
-- Fonts (`fonts/*.toon`): `source: file` (`path: assets/font.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
+- Fonts (`fonts/*.toon`): `source: file` (`path:` relative to project root, e.g. `fonts/MyFont.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
 
 ## Composition, Templates & Named Anchors
 
 - Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`, `Brush`) with optional `default:`, and private sequential constants under `vars:` (scalars, `[x, y]` points usable via `$pt`/`$pt.x`/`$pt.y`, and quoted static or interpolated strings such as reusable SVG paths `"M 0 ${$y0} ..."` usable via `$var` in `path.d`, `pattern.path`, `text.path`, `text.content`).
-- Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`).
-- Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }`.
+- Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`). On `use` nodes, `(x, y)` is the unscaled bounding-box top-left and `origin: center` sets only the `rotate`/`scale` pivot (use `pin:` to center at a point).
+- Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }` (on `component`, `[x, y]` resolves relative to `local_bounds` top-left — use `[50%, 50%]` for center).
 - **Global cross-subtree anchors:** `artboard.<anchor>` works at any depth; targets resolve lexically upward (`backdrop.floor_center`) or via qualified paths (`cat.body.neck_socket`).
 - **`pin`** (position-only layout): aligns `self` anchor to `<target>.<anchor>` + optional `offset: [dx, dy]` without inheriting target rotation/scale.
 - **`attach`** (rigid joint): inherits target's full translation, rotation, and scale at `<target>.<anchor>`.

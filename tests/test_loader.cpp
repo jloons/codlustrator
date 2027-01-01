@@ -1431,3 +1431,61 @@ nodes:
 )",
                "E221");
 }
+
+TEST_CASE("Loader: style_collection null cells and duplicate timeline tracks") {
+    using namespace codlustrator::loader;
+
+    SUBCASE("style_collection skips null optional cells cleanly") {
+        TempDir tmp("style_null_cells");
+        tmp.write_file("project.toon", "name: test\nentries:\n  default: @art/main\n");
+        tmp.write_file("styles/text.toon", R"(kind: style_collection
+styles[2]{id,fill,size,stroke,effects}:
+  title,#112233,24px,null,null
+  body,#334455,14px,null,null
+)");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    style: @styles/text.title
+)");
+        auto loaded = load_project(tmp.path);
+        REQUIRE(loaded.ok());
+    }
+
+    SUBCASE("timeline rejects duplicate track target with note") {
+        TempDir tmp("dup_timeline_track");
+        tmp.write_file("project.toon", "name: test\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: box
+    type: rect
+    width: 20px
+    height: 20px
+timeline:
+  duration: 2.0s
+  tracks:
+    - target: box.x
+      keyframes[2]{time,value}:
+        0s,0px
+        2s,50px
+    - target: box.x
+      keyframes[2]{time,value}:
+        0s,10px
+        2s,80px
+)");
+        auto loaded = load_project(tmp.path);
+        CHECK_FALSE(loaded.ok());
+        bool found_dup = false;
+        for (const auto& d : loaded.diagnostics().items()) {
+            if (d.code == "E217" && d.message.find("duplicate timeline track target") != std::string::npos) {
+                found_dup = true;
+                CHECK_FALSE(d.notes.empty());
+            }
+        }
+        CHECK(found_dup);
+    }
+}

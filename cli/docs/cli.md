@@ -102,7 +102,7 @@ Prints the live `.toon` schema and CLI reference compiled into the binary direct
 | `brushes` | `codlustrator brushes [options]` | `--tag`, `--medium`, `--project`, `--format` | Discover @std/brushes/*, local brushes/, and deps brushes |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
-| `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
+| `schema` | `codlustrator schema [topic]` | — | List schema topics (no args) or print live field tables |
 <!-- END GENERATED: CLI_REFERENCE -->
 
 ---

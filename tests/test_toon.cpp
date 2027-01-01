@@ -234,4 +234,18 @@ nested: { outer: { inner: true, "quoted.key": 42 } }
         CHECK(r.value().get("b")->was_quoted == false);
         CHECK(r.value().get("c")->was_quoted == false);
     }
+
+    SUBCASE("E102 emits hints for hash comments and unindented block list items") {
+        auto r_hash = parse_string("# heading comment\nkind: scene\n", "hash.toon");
+        CHECK_FALSE(r_hash.ok());
+        REQUIRE_FALSE(r_hash.diagnostics().items().empty());
+        CHECK(r_hash.diagnostics().items()[0].code == "E102");
+        CHECK(r_hash.diagnostics().items()[0].message.find("//") != std::string::npos);
+
+        auto r_list = parse_string("effects:\n- type: blur\n", "indent.toon");
+        CHECK_FALSE(r_list.ok());
+        REQUIRE_FALSE(r_list.diagnostics().items().empty());
+        CHECK(r_list.diagnostics().items()[0].code == "E102");
+        CHECK(r_list.diagnostics().items()[0].message.find("indent") != std::string::npos);
+    }
 }

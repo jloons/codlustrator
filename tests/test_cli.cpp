@@ -654,3 +654,31 @@ nodes:
     err.clear();
     CHECK(invoke_cli({"check", "-p", baked_dir.string()}, out, err) == 0);
 }
+
+TEST_CASE("CLI: unknown --param fails with E406 and suggestion") {
+    TempDir tmp("param_typo");
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream pf(tmp.path / "project.toon", std::ios::binary);
+        pf << "name: cli_param_typo\nentries:\n  default: @art/main\n";
+    }
+    {
+        std::ofstream sf(tmp.path / "art" / "main.toon", std::ios::binary);
+        sf << R"(kind: scene
+params:
+  bloom_scale: { type: Number, default: 1.0 }
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: "20px * $bloom_scale"
+    height: 20px
+    fill: #ff0000
+)";
+    }
+    std::string out, err;
+    const int rc =
+        invoke_cli({"check", "-p", tmp.path.string(), "--param", "bloom_scal=1.5"}, out, err);
+    CHECK(rc != 0);
+    CHECK(err.find("E406") != std::string::npos);
+    CHECK(err.find("bloom_scale") != std::string::npos);
+}

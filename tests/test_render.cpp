@@ -2,6 +2,7 @@
 #include "eval/evaluator.h"
 #include "fonts/font_resolver.h"
 #include "loader/project_loader.h"
+#include "render/gradient_rasterizer.h"
 #include "render/renderer.h"
 #include "render/session.h"
 
@@ -10,6 +11,7 @@
 #include <doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <tuple>
 
 using namespace codlustrator;
 
@@ -2051,4 +2053,106 @@ nodes:
     CHECK(mul_darker);
 
     std::filesystem::remove_all(tmp_dir, ec);
+}
+
+TEST_CASE("Render: warped mesh boundary edge clamping and exact GIF centisecond timing") {
+    using namespace codlustrator::eval;
+    using namespace codlustrator::render;
+
+    SUBCASE("Warped 3x3 mesh smoothly interpolates pixels outside pulled-in perimeter edge") {
+        EvaluatedMeshGradient mg;
+        mg.rows = 3;
+        mg.cols = 3;
+        mg.interpolation = codlustrator::ir::MeshInterpolation::Linear;
+        // Pull top-center (50, 0) down to (50, 30) so (50, 5) lies outside the warped boundary.
+        mg.points = {
+            {0.0, 0.0, {255, 0, 0, 255}},   {50.0, 30.0, {0, 255, 0, 255}}, {100.0, 0.0, {0, 0, 255, 255}},
+            {0.0, 50.0, {255, 0, 0, 255}},  {50.0, 50.0, {0, 255, 0, 255}}, {100.0, 50.0, {0, 0, 255, 255}},
+            {0.0, 100.0, {255, 0, 0, 255}}, {50.0, 100.0, {0, 255, 0, 255}},{100.0, 100.0, {0, 0, 255, 255}},
+        };
+        auto rg = rasterize_mesh_gradient(mg, WorldBounds{0.0, 0.0, 100.0, 100.0}, 1.0);
+        REQUIRE(rg.width == 100);
+        REQUIRE(rg.height == 100);
+
+        auto sample_rgb = [&](int x, int y) {
+            const uint32_t px = rg.pixels[static_cast<size_t>(y) * rg.width + static_cast<size_t>(x)];
+            return std::tuple<int, int, int>{static_cast<int>(px & 0xFFu),
+                                             static_cast<int>((px >> 8) & 0xFFu),
+                                             static_cast<int>((px >> 16) & 0xFFu)};
+        };
+
+        // At (25, 5), nearest edge is (0,0)->(50,30) at t ~ 0.43 -> blended red+green (not pure vertex color).
+        const auto [r_left, g_left, b_left] = sample_rgb(25, 5);
+        CHECK(r_left > 80);
+        CHECK(g_left > 60);
+        CHECK(b_left < 20);
+        // At (75, 5), nearest edge is (50,30)->(100,0) -> blended green+blue.
+        const auto [r_right, g_right, b_right] = sample_rgb(75, 5);
+        CHECK(b_right > 80);
+        CHECK(g_right > 60);
+        CHECK(r_right < 20);
+    }
+
+    SUBCASE("GIF export diffuses centisecond delays to match 6.0s @ 12fps exactly") {
+        std::error_code ec;
+        const auto tmp_dir =
+            std::filesystem::temp_directory_path(ec) / "codlustrator_test_gif_timing";
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir / "art", ec);
+        {
+            std::ofstream f(tmp_dir / "project.toon", std::ios::binary);
+            f << "name: gif_timing\nentries:\n  default: @art/main\n";
+        }
+        {
+            std::ofstream f(tmp_dir / "art" / "main.toon", std::ios::binary);
+            f << R"(kind: scene
+artboard: { width: 32px, height: 32px, background: #102030 }
+nodes:
+  - id: dot
+    type: rect
+    x: 4px
+    y: 4px
+    width: 8px
+    height: 8px
+    fill: #ff5588
+timeline:
+  duration: 6.0s
+  loop: true
+  tracks:
+    - target: dot.x
+      keyframes[2]{time,value}:
+        0s,4px
+        6s,20px
+)";
+        }
+        auto loaded = codlustrator::loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+        RenderSession session;
+        REQUIRE(session.is_ready());
+        const auto gif_path = tmp_dir / "out.gif";
+        AnimationExportOptions aopts;
+        aopts.fps = 12.0;
+        auto res = render_animation_to_gif(session, loaded.value(), {}, gif_path, aopts);
+        REQUIRE(res.ok());
+        CHECK(res.value() == 72u);
+
+        std::ifstream gf(gif_path, std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(gf)),
+                                   std::istreambuf_iterator<char>());
+        uint32_t total_cs = 0;
+        uint32_t gce_count = 0;
+        for (size_t i = 0; i + 7 < bytes.size(); ++i) {
+            if (bytes[i] == 0x21 && bytes[i + 1] == 0xF9 && bytes[i + 2] == 0x04 &&
+                bytes[i + 7] == 0x00) {
+                const uint32_t d = static_cast<uint32_t>(bytes[i + 4]) |
+                                   (static_cast<uint32_t>(bytes[i + 5]) << 8);
+                total_cs += d;
+                ++gce_count;
+            }
+        }
+        CHECK(gce_count == 72u);
+        CHECK(total_cs == 600u);
+
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
 }

@@ -15,7 +15,7 @@ This repository is a declarative vector illustration project built with **codlus
 
 ## Workflow for AI Agents
 
-1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide`, `codlustrator brushes`, and `codlustrator schema [topic]`) for exact `.toon` syntax, fields, units, expressions, and CLI flags.
+1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator schema` with no args to list all topics, `codlustrator schema <topic>` for exact field tables, `codlustrator brushes`, or `codlustrator guide`) for `.toon` syntax, fields, units, expressions, and CLI flags.
 2. Make targeted edits to `.toon` files (spaces only, `//` line comments).
 3. Run `codlustrator check --all --check-bounds` to verify strict schemas (`E220`), imports, parameters, bounds, and anchor graphs.
 4. Run `codlustrator inspect --summary --anchors --details` (or `--depth <N>` / `--filter <glob>`) to check computed bounding boxes, transforms, and catch text overflow or misalignment without flooding context on large `pattern`/`polymesh` scenes.

@@ -2432,3 +2432,121 @@ nodes:
 )",
                      "E404");
 }
+
+TEST_CASE("Eval: v0.2.1 bugfixes — path Length interpolation and CLI --param validation") {
+    using namespace codlustrator::loader;
+    using namespace codlustrator::eval;
+
+    SUBCASE("path.d interpolates Length without px suffix and tolerates px in string vars") {
+        TempProject tmp("path_len_interp");
+        tmp.write_file("project.toon", "name: test\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  r: { type: Length, default: 20px }
+vars:
+  d_expr: "M ${$r} 0 L 80 0 L 80 60 Z"
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: direct
+    type: path
+    d: "M ${$r} 0 L 80 0 L 80 60 Z"
+    fill: #ff0000
+  - id: from_var
+    type: path
+    d: $d_expr
+    fill: #00ff00
+)");
+        auto loaded = load_project(tmp.path);
+        REQUIRE(loaded.ok());
+        auto ev = evaluate_project(loaded.value(), {});
+        REQUIRE(ev.ok());
+        REQUIRE(ev.value().nodes.size() == 2);
+        const auto* p0 = std::get_if<EvaluatedPath>(&ev.value().nodes[0].payload);
+        const auto* p1 = std::get_if<EvaluatedPath>(&ev.value().nodes[1].payload);
+        REQUIRE(p0 != nullptr);
+        REQUIRE(p1 != nullptr);
+        REQUIRE_FALSE(p0->commands.empty());
+        REQUIRE_FALSE(p1->commands.empty());
+        CHECK(p0->commands[0].x == doctest::Approx(20.0));
+        CHECK(p1->commands[0].x == doctest::Approx(20.0));
+    }
+
+    SUBCASE("CLI --param normalizes unitless Length, rejects unknown keys, and suppresses E301 cascades") {
+        TempProject tmp("cli_param_fixes");
+        tmp.write_file("project.toon", "name: test\ndefaults:\n  palette: @palettes/p\nentries:\n  default: @art/main\n");
+        tmp.write_file("palettes/p.toon", "kind: palette\ncolors[1]{id,value}:\n  ink,#112233\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  size: { type: Length, default: 40px }
+  show_box: { type: Bool, default: true }
+vars:
+  s: "$size / 1px"
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: b1
+    type: rect
+    width: $size
+    height: "$s * 1px"
+    fill: $palette.ink
+    visible: $show_box
+  - id: b2
+    type: rect
+    width: 10px
+    height: 10px
+    fill: $palette.ink
+)");
+        auto loaded = load_project(tmp.path);
+        REQUIRE(loaded.ok());
+
+        // Unitless Length normalizes cleanly to px.
+        EvalOptions ok_opts;
+        ok_opts.param_overrides.push_back({"size", "24"});
+        auto ok_ev = evaluate_project(loaded.value(), ok_opts);
+        REQUIRE(ok_ev.ok());
+        CHECK(ok_ev.value().nodes[0].local_bounds.w == doctest::Approx(24.0));
+        CHECK(ok_ev.value().nodes[0].local_bounds.h == doctest::Approx(24.0));
+
+        // Unknown --param emits E406 with <cli> span and suggestion.
+        EvalOptions typo_opts;
+        typo_opts.param_overrides.push_back({"siz", "24px"});
+        auto typo_ev = evaluate_project(loaded.value(), typo_opts);
+        CHECK_FALSE(typo_ev.ok());
+        bool found_e406 = false;
+        for (const auto& d : typo_ev.diagnostics().items()) {
+            if (d.code == "E406") {
+                found_e406 = true;
+                CHECK(d.span.file == "<cli>");
+                CHECK(d.message.find("size") != std::string::npos);
+            }
+        }
+        CHECK(found_e406);
+
+        // Invalid Bool --param reports <cli> span and does not cascade E301.
+        EvalOptions bad_bool;
+        bad_bool.param_overrides.push_back({"show_box", "maybe"});
+        auto bad_ev = evaluate_project(loaded.value(), bad_bool);
+        CHECK_FALSE(bad_ev.ok());
+        int e301_count = 0;
+        bool has_cli_e402 = false;
+        for (const auto& d : bad_ev.diagnostics().items()) {
+            if (d.code == "E301") ++e301_count;
+            if (d.code == "E402" && d.span.file == "<cli>") has_cli_e402 = true;
+        }
+        CHECK(has_cli_e402);
+        CHECK(e301_count == 0);
+
+        // Missing --palette emits E320 without cascading E301s.
+        EvalOptions bad_pal;
+        bad_pal.palette_override = "@palettes/missing";
+        auto pal_ev = evaluate_project(loaded.value(), bad_pal);
+        CHECK_FALSE(pal_ev.ok());
+        int pal_e320 = 0;
+        int pal_e301 = 0;
+        for (const auto& d : pal_ev.diagnostics().items()) {
+            if (d.code == "E320") ++pal_e320;
+            if (d.code == "E301") ++pal_e301;
+        }
+        CHECK(pal_e320 == 1);
+        CHECK(pal_e301 == 0);
+    }
+}
