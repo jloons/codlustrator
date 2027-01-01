@@ -504,3 +504,63 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 16: check_project_bounds reports W412/E412 text max_height overflow even with artboard.clip") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage16_w412";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: w412\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+  clip: true
+nodes:
+  - id: tall_copy
+    type: text
+    content: "Line one\nLine two\nLine three\nLine four"
+    size: 20px
+    max_width: 200px
+    max_height: 40px
+    wrap: word
+  - id: hidden_copy
+    type: text
+    visible: false
+    content: "Line one\nLine two\nLine three"
+    size: 20px
+    max_width: 200px
+    max_height: 20px
+    wrap: word
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    eval::EvalOptions eopts;
+    auto ev = eval::evaluate_project(loaded.value(), eopts);
+    REQUIRE(ev.ok());
+
+    Diagnostics wdiags;
+    inspect::check_project_bounds(loaded.value(), eopts, ev.value(), wdiags, /*strict=*/false);
+    const std::string wmsg = wdiags.format_all();
+    CHECK_FALSE(wdiags.has_errors());
+    CHECK(wmsg.find("W412") != std::string::npos);
+    CHECK(wmsg.find("tall_copy") != std::string::npos);
+    CHECK(wmsg.find("hidden_copy") == std::string::npos);
+
+    Diagnostics ediags;
+    inspect::check_scene_bounds(ev.value(), ediags, /*strict=*/true);
+    const std::string emsg = ediags.format_all();
+    CHECK(ediags.has_errors());
+    CHECK(emsg.find("E412") != std::string::npos);
+    CHECK(emsg.find("tall_copy") != std::string::npos);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

@@ -1745,3 +1745,329 @@ nodes:
     CHECK_FALSE(miss_res.ok());
     CHECK(miss_res.diagnostics().format_all().find("E405") != std::string::npos);
 }
+
+TEST_CASE("Stage 16: variable path patterns, hybrids, align_origin/anchor, $kept_i, overrides, and text_baseline") {
+    TempProject tmp("stage16_eval");
+    tmp.write_file("project.toon", "name: stage16\nentries:\n  default: @art/main\n");
+    tmp.write_file("styles/base_txt.toon", R"(kind: style
+text_baseline: middle
+baseline_offset: 25%
+)");
+    tmp.write_file("art/comp_a.toon", R"(kind: component
+bounds:
+  width: 20px
+  height: 10px
+anchors:
+  tip: [20px, 5px]
+nodes:
+  - id: body
+    type: rect
+    width: 20px
+    height: 10px
+    fill: #2266aa
+)");
+    tmp.write_file("art/comp_b.toon", R"(kind: component
+bounds:
+  width: 40px
+  height: 10px
+nodes:
+  - id: body
+    type: rect
+    width: 40px
+    height: 10px
+    fill: #dd4422
+)");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: track
+    type: path
+    d: "M 0 50 L 200 50"
+    stroke: { color: #333333, width: 2px }
+  - id: p_step
+    type: pattern
+    mode: path
+    step: 50px
+    path: #track
+    node: { type: circle, r: 4px }
+  - id: p_offsets
+    type: pattern
+    mode: path
+    offsets: [10%, 50%, 180px]
+    path: #track
+    node:
+      type: rect
+      width: 10px
+      height: 10px
+      opacity: "$t"
+  - id: p_ease
+    type: pattern
+    mode: path
+    count: 3
+    spacing_ease: ease-in
+    path: "M 0 100 L 100 100"
+    node: { type: circle, r: 3px }
+  - id: p_items_t
+    type: pattern
+    mode: items
+    path: #track
+    start_offset: 20px
+    end_offset: 180px
+    align_rotation: true
+    items[2]{t,lbl}:
+      0.25,first
+      75%,second
+    node: { type: text, content: "$item.lbl" }
+  - id: p_items_off
+    type: pattern
+    mode: items
+    path: "M 0 200 L 200 200"
+    items[2]{offset,lbl}:
+      20px,a
+      50%,b
+    node: { type: text, content: "$item.lbl" }
+  - id: p_polar_items
+    type: pattern
+    mode: polar
+    radius: 50px
+    start_angle: 0deg
+    sweep: 360deg
+    items[4]{lbl}:
+      N
+      E
+      S
+      W
+    node: { type: text, content: "$item.lbl" }
+  - id: p_kept
+    type: pattern
+    mode: linear
+    count: 5
+    step: [20px, 0px]
+    skip: [1, 3]
+    node:
+      type: rect
+      width: 10px
+      height: 10px
+      y: "pow(-1, $kept_i) * 10px"
+  - id: p_align_orig
+    type: pattern
+    mode: linear
+    count: 1
+    x: 100px
+    y: 120px
+    step: [10px, 0px]
+    align_origin: true
+    node:
+      type: rect
+      width: 40px
+      height: 20px
+      origin: center
+      rotate: 90deg
+      scale_x: 2.0
+  - id: p_align_anchor
+    type: pattern
+    mode: linear
+    count: 1
+    x: 200px
+    y: 220px
+    step: [10px, 0px]
+    anchor: tip
+    node:
+      type: use
+      ref: @art/comp_a
+      rotate: 45deg
+      scale: 1.5
+  - id: p_ov
+    type: pattern
+    mode: linear
+    count: 2
+    step: [60px, 0px]
+    overrides:
+      1:
+        ref: @art/comp_b
+        scale_x: 1.5
+        scale_y: 0.5
+        origin: center
+    node:
+      type: use
+      ref: @art/comp_a
+  - id: curved_style
+    type: text
+    content: "AB"
+    size: 20px
+    style: @styles/base_txt
+    path: #track
+  - id: curved_top
+    type: text
+    content: "AB"
+    size: 20px
+    path: "M 0 50 L 200 50"
+    text_baseline: top
+  - id: curved_bot
+    type: text
+    content: "AB"
+    size: 20px
+    path: "M 0 50 L 200 50"
+    text_baseline: bottom
+  - id: curved_anim
+    type: text
+    content: "AB"
+    size: 20px
+    path: #track
+    text_baseline: alphabetic
+    baseline_offset: 2px
+timeline:
+  duration: 1s
+  tracks:
+    - target: curved_anim.baseline_offset
+      keyframes[2]{time,value,ease}:
+        0s,"$base",linear
+        1s,"$base + 10px",linear
+)TOON");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0;
+    o0.time_sec = 0.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(r0.diagnostics().format_all());
+    REQUIRE(r0.ok());
+    const auto& s0 = r0.value();
+
+    // step: 50px along 200px -> 5 instances at x = 0, 50, 100, 150, 200
+    const auto* p_step_g = std::get_if<eval::EvaluatedGroup>(&s0.find_by_id("p_step")->payload);
+    REQUIRE(p_step_g != nullptr);
+    REQUIRE(p_step_g->children.size() == 5);
+    CHECK(p_step_g->children[2].path_sample->local_point.x == doctest::Approx(100.0));
+    CHECK(p_step_g->children[4].path_sample->local_point.x == doctest::Approx(200.0));
+
+    // offsets: [10%, 50%, 180px] on 200px -> s = 20, 100, 180; $t = 0.1, 0.5, 0.9
+    const auto* p_off_0 = s0.find_by_id("p_offsets.0");
+    const auto* p_off_1 = s0.find_by_id("p_offsets.1");
+    const auto* p_off_2 = s0.find_by_id("p_offsets.2");
+    REQUIRE(p_off_0 != nullptr);
+    REQUIRE(p_off_1 != nullptr);
+    REQUIRE(p_off_2 != nullptr);
+    CHECK(p_off_0->path_sample->local_point.x == doctest::Approx(20.0));
+    CHECK(p_off_0->opacity == doctest::Approx(0.1));
+    CHECK(p_off_1->path_sample->local_point.x == doctest::Approx(100.0));
+    CHECK(p_off_1->opacity == doctest::Approx(0.5));
+    CHECK(p_off_2->path_sample->local_point.x == doctest::Approx(180.0));
+    CHECK(p_off_2->opacity == doctest::Approx(0.9));
+
+    // spacing_ease: ease-in moves middle instance (u=0.5) left of linear midpoint (50px)
+    const auto* p_ease_1 = s0.find_by_id("p_ease.1");
+    REQUIRE(p_ease_1 != nullptr);
+    CHECK(p_ease_1->path_sample->local_point.x < 40.0);
+
+    // items + #track with `t`: start=20, end=180 -> t=0.25 -> 60, t=75% -> 140
+    const auto* pit0 = s0.find_by_id("p_items_t.0");
+    const auto* pit1 = s0.find_by_id("p_items_t.1");
+    REQUIRE(pit0 != nullptr);
+    REQUIRE(pit1 != nullptr);
+    CHECK(pit0->path_sample->local_point.x == doctest::Approx(60.0));
+    CHECK(pit1->path_sample->local_point.x == doctest::Approx(140.0));
+    CHECK(std::get<eval::EvaluatedText>(pit0->payload).content == "first");
+    CHECK(std::get<eval::EvaluatedText>(pit1->payload).content == "second");
+
+    // items + inline path with `offset`
+    const auto* pio0 = s0.find_by_id("p_items_off.0");
+    const auto* pio1 = s0.find_by_id("p_items_off.1");
+    REQUIRE(pio0 != nullptr);
+    REQUIRE(pio1 != nullptr);
+    CHECK(pio0->path_sample->local_point.x == doctest::Approx(20.0));
+    CHECK(pio1->path_sample->local_point.x == doctest::Approx(100.0));
+
+    // polar + items binds both $angle/$step_x/$step_y and $item.*
+    const auto* ppol0 = s0.find_by_id("p_polar_items.0");
+    const auto* ppol1 = s0.find_by_id("p_polar_items.1");
+    REQUIRE(ppol0 != nullptr);
+    REQUIRE(ppol1 != nullptr);
+    CHECK(std::get<eval::EvaluatedText>(ppol0->payload).content == "N");
+    CHECK(std::get<eval::EvaluatedText>(ppol1->payload).content == "E");
+    CHECK(ppol0->local_transform.e13 == doctest::Approx(50.0));
+    CHECK(ppol1->local_transform.e23 == doctest::Approx(50.0));
+
+    // $kept_i strictly alternates after skip: [1, 3] -> indices 0, 2, 4 -> kept_i = 0, 1, 2
+    const auto* pk0 = s0.find_by_id("p_kept.0");
+    const auto* pk2 = s0.find_by_id("p_kept.2");
+    const auto* pk4 = s0.find_by_id("p_kept.4");
+    REQUIRE(pk0 != nullptr);
+    REQUIRE(pk2 != nullptr);
+    REQUIRE(pk4 != nullptr);
+    CHECK(pk0->local_transform.e23 == doctest::Approx(10.0));
+    CHECK(pk2->local_transform.e23 == doctest::Approx(-10.0));
+    CHECK(pk4->local_transform.e23 == doctest::Approx(10.0));
+
+    // align_origin places rotated/scaled rect center exactly at pattern point (100, 120)
+    const auto* pao = s0.find_by_id("p_align_orig.0");
+    REQUIRE(pao != nullptr);
+    const eval::Vec2 orig_world = pao->world_transform.transform_point(eval::Vec2{20.0, 10.0});
+    CHECK(orig_world.x == doctest::Approx(100.0));
+    CHECK(orig_world.y == doctest::Approx(120.0));
+
+    // anchor: tip places custom anchor (20, 5) of rotated/scaled component at (200, 220)
+    const auto* paa = s0.find_by_id("p_align_anchor.0");
+    REQUIRE(paa != nullptr);
+    const eval::Vec2 tip_world = paa->world_transform.transform_point(eval::Vec2{20.0, 5.0});
+    CHECK(tip_world.x == doctest::Approx(200.0));
+    CHECK(tip_world.y == doctest::Approx(220.0));
+
+    // overrides: ref swap + scale_x/scale_y/origin
+    const auto* pov0 = s0.find_by_id("p_ov.0");
+    const auto* pov1 = s0.find_by_id("p_ov.1");
+    REQUIRE(pov0 != nullptr);
+    REQUIRE(pov1 != nullptr);
+    CHECK(pov0->local_bounds.w == doctest::Approx(20.0));
+    CHECK(pov1->local_bounds.w == doctest::Approx(40.0));
+    CHECK(pov1->world_bounds.w == doctest::Approx(60.0));
+    CHECK(pov1->world_bounds.h == doctest::Approx(5.0));
+
+    // text_baseline + style inheritance (FallbackTextMeasurer: size=20 -> ascent=16, descent=-4)
+    const auto& cs = std::get<eval::EvaluatedText>(s0.find_by_id("curved_style")->payload);
+    const auto& ct = std::get<eval::EvaluatedText>(s0.find_by_id("curved_top")->payload);
+    const auto& cb = std::get<eval::EvaluatedText>(s0.find_by_id("curved_bot")->payload);
+    const auto& ca0 = std::get<eval::EvaluatedText>(s0.find_by_id("curved_anim")->payload);
+    REQUIRE(!cs.placed_glyphs.empty());
+    REQUIRE(!ct.placed_glyphs.empty());
+    REQUIRE(!cb.placed_glyphs.empty());
+    REQUIRE(!ca0.placed_glyphs.empty());
+    CHECK(ct.placed_glyphs[0].baseline_y == doctest::Approx(0.0));
+    CHECK(cb.placed_glyphs[0].baseline_y == doctest::Approx(20.0));
+    CHECK(cs.placed_glyphs[0].baseline_y == doctest::Approx(15.0)); // 0.5*(16+4) + 25%*20
+    CHECK(ca0.placed_glyphs[0].baseline_y == doctest::Approx(18.0)); // 16 + 2
+
+    eval::EvalOptions o1;
+    o1.time_sec = 1.0;
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    REQUIRE(r1.ok());
+    const auto& ca1 = std::get<eval::EvaluatedText>(r1.value().find_by_id("curved_anim")->payload);
+    REQUIRE(!ca1.placed_glyphs.empty());
+    CHECK(ca1.placed_glyphs[0].baseline_y == doctest::Approx(28.0)); // 16 + (2 + 10)
+
+    // Unknown pattern anchor emits E405
+    TempProject bad_anc("stage16_bad_anchor");
+    bad_anc.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+    bad_anc.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: p
+    type: pattern
+    mode: linear
+    count: 1
+    step: [10px, 0px]
+    anchor: nonexistent_socket
+    node: { type: rect, width: 10px, height: 10px }
+)");
+    auto ba_loaded = loader::load_project(bad_anc.path);
+    REQUIRE(ba_loaded.ok());
+    auto ba_res = eval::evaluate_project(ba_loaded.value());
+    CHECK_FALSE(ba_res.ok());
+    CHECK(ba_res.diagnostics().format_all().find("E405") != std::string::npos);
+}

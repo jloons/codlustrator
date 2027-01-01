@@ -940,3 +940,158 @@ nodes:
     CHECK(bmsg.find("E212") != std::string::npos);
     CHECK(bmsg.find("E221") != std::string::npos);
 }
+
+TEST_CASE("Stage 16: loader parses and strictly validates pattern enhancements and text baseline") {
+    TempDir tmp("stage16_loader_ok");
+    tmp.write_file("project.toon", "name: stage16-ok\n");
+    tmp.write_file("styles/curved.toon", R"(kind: style
+text_baseline: middle
+baseline_offset: 25%
+)");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: p_step
+    type: pattern
+    mode: path
+    step: 25px
+    spacing_ease: ease-in-out
+    path: "M 0 0 L 100 0"
+    align_origin: true
+    node: { type: circle, r: 4px }
+  - id: p_off
+    type: pattern
+    mode: path
+    offsets: [10%, 40%, 85%]
+    path: "M 0 0 L 100 0"
+    anchor: center
+    node: { type: rect, width: 10px, height: 10px }
+  - id: p_ip_t
+    type: pattern
+    mode: items
+    path: "M 0 0 L 100 0"
+    align_rotation: true
+    start_offset: 10%
+    end_offset: 90%
+    items[2]{t,label}:
+      0.2,a
+      80%,b
+    node: { type: text, content: "$item.label" }
+  - id: p_ip_off
+    type: pattern
+    mode: items
+    path: "M 0 0 L 100 0"
+    items[2]{offset,label}:
+      15px,x
+      75%,y
+    node: { type: text, content: "$item.label" }
+  - id: p_polar_items
+    type: pattern
+    mode: polar
+    radius: 60px
+    items[3]{num}:
+      12
+      4
+      8
+    node: { type: text, content: "$item.num" }
+  - id: p_ov
+    type: pattern
+    mode: linear
+    count: 2
+    step: [20px, 0px]
+    overrides:
+      1:
+        origin: center
+        scale_x: 1.5
+        scale_y: 0.5
+        ref: @art/alt
+    node: { type: use, ref: @art/base }
+  - id: txt
+    type: text
+    content: "Hi"
+    style: @styles/curved
+    path: "M 0 100 L 200 100"
+    text_baseline: top
+    baseline_offset: -4px
+)TOON");
+
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    const auto* st = res.value().find_style("curved");
+    REQUIRE(st != nullptr);
+    REQUIRE(st->text_baseline.has_value());
+    CHECK(*st->text_baseline == ir::TextBaseline::Middle);
+    CHECK(st->baseline_offset.has_value());
+
+    const auto* g = res.value().find_graphic("main");
+    REQUIRE(g != nullptr);
+    REQUIRE(g->nodes.size() == 7);
+    const auto& p_step = std::get<ir::PatternIR>(g->nodes[0].payload);
+    CHECK(p_step.path_step.has_value());
+    CHECK(p_step.spacing_ease.has_value());
+    CHECK(p_step.align_origin);
+    const auto& p_off = std::get<ir::PatternIR>(g->nodes[1].payload);
+    CHECK(p_off.offsets.size() == 3);
+    REQUIRE(p_off.anchor.has_value());
+    CHECK(*p_off.anchor == "center");
+    const auto& p_ov = std::get<ir::PatternIR>(g->nodes[5].payload);
+    REQUIRE(p_ov.overrides.size() == 1);
+    CHECK(p_ov.overrides[0].origin.has_value());
+    CHECK(p_ov.overrides[0].scale_x.has_value());
+    CHECK(p_ov.overrides[0].scale_y.has_value());
+    REQUIRE(p_ov.overrides[0].ref.has_value());
+    CHECK(*p_ov.overrides[0].ref == "@art/alt");
+    const auto& tnode = std::get<ir::TextIR>(g->nodes[6].payload);
+    REQUIRE(tnode.text_baseline.has_value());
+    CHECK(*tnode.text_baseline == ir::TextBaseline::Top);
+    CHECK(tnode.baseline_offset.has_value());
+
+    // Strict E222 conflict checks
+    auto expect_e222 = [&](const std::string& tag, const std::string& node_yaml) {
+        TempDir bad("stage16_bad_" + tag);
+        bad.write_file("project.toon", "name: bad\n");
+        bad.write_file("art/main.toon",
+                       "kind: scene\nartboard:\n  width: 200px\n  height: 200px\nnodes:\n" +
+                           node_yaml);
+        auto bres = loader::load_project(bad.path);
+        INFO("case: " << tag << "\n" << bres.diagnostics().format_all());
+        CHECK_FALSE(bres.ok());
+        CHECK(bres.diagnostics().format_all().find("E222") != std::string::npos);
+    };
+
+    expect_e222("path_count_and_step",
+                "  - type: pattern\n    mode: path\n    count: 3\n    step: 10px\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_count_and_offsets",
+                "  - type: pattern\n    mode: path\n    count: 3\n    offsets: [10%, 50%]\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_offsets_and_ease",
+                "  - type: pattern\n    mode: path\n    offsets: [10%, 50%]\n    spacing_ease: ease-in\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_offsets_and_start_offset",
+                "  - type: pattern\n    mode: path\n    offsets: [10%, 50%]\n    start_offset: 5px\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_step_vec2",
+                "  - type: pattern\n    mode: path\n    step: [10px, 20px]\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_missing_placement",
+                "  - type: pattern\n    mode: path\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_empty_offsets",
+                "  - type: pattern\n    mode: path\n    offsets: []\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("path_bad_ease",
+                "  - type: pattern\n    mode: path\n    count: 3\n    spacing_ease: bounce\n    path: \"M 0 0 L 100 0\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("items_path_missing_col",
+                "  - type: pattern\n    mode: items\n    path: \"M 0 0 L 100 0\"\n    items[1]{label}:\n      a\n    node: { type: circle, r: 2px }\n");
+    expect_e222("items_path_both_cols",
+                "  - type: pattern\n    mode: items\n    path: \"M 0 0 L 100 0\"\n    items[1]{t,offset}:\n      0.5,10px\n    node: { type: circle, r: 2px }\n");
+    expect_e222("items_align_rot_without_path",
+                "  - type: pattern\n    mode: items\n    align_rotation: true\n    items[1]{label}:\n      a\n    node: { type: circle, r: 2px }\n");
+    expect_e222("polar_count_and_items",
+                "  - type: pattern\n    mode: polar\n    count: 3\n    radius: 40px\n    items[1]{label}:\n      a\n    node: { type: circle, r: 2px }\n");
+    expect_e222("align_origin_and_anchor",
+                "  - type: pattern\n    mode: linear\n    count: 2\n    step: [10px, 0px]\n    align_origin: true\n    anchor: center\n    node: { type: circle, r: 2px }\n");
+    expect_e222("invalid_anchor_name",
+                "  - type: pattern\n    mode: linear\n    count: 2\n    step: [10px, 0px]\n    anchor: \"bad name!\"\n    node: { type: circle, r: 2px }\n");
+    expect_e222("override_ref_on_rect",
+                "  - type: pattern\n    mode: linear\n    count: 2\n    step: [10px, 0px]\n    overrides:\n      0:\n        ref: @art/alt\n    node: { type: rect, width: 10px, height: 10px }\n");
+    expect_e222("bad_text_baseline",
+                "  - type: text\n    content: \"x\"\n    text_baseline: hanging\n");
+}

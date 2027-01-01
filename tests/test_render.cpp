@@ -1410,3 +1410,104 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 16: ThorVG curved text_baseline/baseline_offset pixel shift and real max_height overflow") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage16_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "fonts");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage16-px\nentries:\n  default: @art/main\n");
+    write_f("fonts/sans.toon", "kind: font\nsource: system\nfamily: DejaVu Sans\nweight: 700\n");
+
+    auto render_baseline = [&](const std::string& baseline_props) -> double {
+        write_f("art/main.toon",
+                "kind: scene\nartboard:\n  width: 240px\n  height: 200px\n  background: #000000\n"
+                "nodes:\n  - id: lbl\n    type: text\n    content: \"HELLO\"\n"
+                "    font: @fonts/sans\n    size: 36px\n    fill: #ffffff\n"
+                "    path: \"M 20 100 L 220 100\"\n    text_align: center\n"
+                "    start_offset: 50%\n" +
+                    baseline_props);
+        auto loaded = loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+        eval::EvalOptions eopts;
+        eopts.text_measurer = &session.text_measurer();
+        auto ev = eval::evaluate_project(loaded.value(), eopts);
+        REQUIRE(ev.ok());
+        auto img = render::render_scene(session, ev.value());
+        REQUIRE(img.ok());
+
+        double sum_y = 0.0;
+        double count = 0.0;
+        for (uint32_t y = 0; y < img.value().height; ++y) {
+            for (uint32_t x = 0; x < img.value().width; ++x) {
+                const auto p = sample_pixel(img.value(), x, y);
+                if (p.r > 128) {
+                    sum_y += static_cast<double>(y);
+                    count += 1.0;
+                }
+            }
+        }
+        REQUIRE(count > 50.0);
+        return sum_y / count;
+    };
+
+    const double cy_bottom = render_baseline("    text_baseline: bottom\n");
+    const double cy_alpha = render_baseline("    text_baseline: alphabetic\n");
+    const double cy_middle = render_baseline("    text_baseline: middle\n");
+    const double cy_top = render_baseline("    text_baseline: top\n");
+    const double cy_shift_up =
+        render_baseline("    text_baseline: middle\n    baseline_offset: 18px\n");
+
+    // In screen Y (+down): bottom sits highest (smallest Y), top hangs lowest (largest Y).
+    CHECK(cy_bottom < cy_alpha);
+    CHECK(cy_alpha < cy_middle);
+    CHECK(cy_middle < cy_top);
+    CHECK(cy_shift_up < cy_middle - 14.0);
+
+    // Real ThorVG wrapped text max_height overflow measurement
+    write_f("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 300px
+  height: 300px
+nodes:
+  - id: overflow_txt
+    type: text
+    content: "This is a long wrapped paragraph that definitely exceeds a small max height box."
+    font: @fonts/sans
+    size: 20px
+    max_width: 120px
+    max_height: 30px
+    wrap: word
+  - id: fit_txt
+    type: text
+    content: "Short"
+    font: @fonts/sans
+    size: 20px
+    max_width: 200px
+    max_height: 120px
+    wrap: word
+)TOON");
+    auto loaded_txt = loader::load_project(tmp_dir);
+    REQUIRE(loaded_txt.ok());
+    eval::EvalOptions topts;
+    topts.text_measurer = &session.text_measurer();
+    auto ev_txt = eval::evaluate_project(loaded_txt.value(), topts);
+    REQUIRE(ev_txt.ok());
+    const auto& ov_t = std::get<eval::EvaluatedText>(ev_txt.value().find_by_id("overflow_txt")->payload);
+    const auto& fit_t = std::get<eval::EvaluatedText>(ev_txt.value().find_by_id("fit_txt")->payload);
+    CHECK(ov_t.measured_height > ov_t.max_height);
+    CHECK(fit_t.measured_height <= fit_t.max_height);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

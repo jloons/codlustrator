@@ -493,3 +493,60 @@ timeline:
     }
     REQUIRE(invoke_cli({"check", "--all", "--project", tmp.path.string()}, out, err) == 0);
 }
+
+TEST_CASE("Stage 16 CLI: W412/E412 check-bounds and updated schema pattern/text topics") {
+    TempDir tmp("stage16_cli");
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::filesystem::create_directories((tmp.path / rel).parent_path());
+        std::ofstream f(tmp.path / rel, std::ios::binary);
+        f << content;
+    };
+    write_f("project.toon", "name: s16\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+nodes:
+  - id: body_txt
+    type: text
+    content: "Line 1\nLine 2\nLine 3\nLine 4"
+    size: 20px
+    max_width: 200px
+    max_height: 35px
+    wrap: word
+)");
+
+    std::string out, err;
+    REQUIRE(invoke_cli({"check", "--check-bounds", "--project", tmp.path.string()}, out, err) == 0);
+    CHECK(err.find("W412") != std::string::npos);
+    CHECK(err.find("body_txt") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--check-bounds", "--strict", "--project", tmp.path.string()}, out,
+                     err) == 1);
+    CHECK(err.find("E412") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"inspect", "--check-bounds", "--project", tmp.path.string()}, out, err) ==
+            0);
+    CHECK(err.find("W412") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"schema", "pattern"}, out, err) == 0);
+    CHECK(out.find("`offsets`") != std::string::npos);
+    CHECK(out.find("`spacing_ease`") != std::string::npos);
+    CHECK(out.find("`align_origin`") != std::string::npos);
+    CHECK(out.find("`anchor`") != std::string::npos);
+    CHECK(out.find("`$kept_i`") != std::string::npos);
+    CHECK(out.find("`scale_x`") != std::string::npos);
+    CHECK(out.find("`ref`") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"schema", "text"}, out, err) == 0);
+    CHECK(out.find("`text_baseline`") != std::string::npos);
+    CHECK(out.find("`baseline_offset`") != std::string::npos);
+}
