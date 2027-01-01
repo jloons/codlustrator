@@ -12,6 +12,7 @@ namespace codlustrator::pkg {
 enum class RefKind {
     Palette,
     Style,
+    Brush,
     Font,
     Graphic,
     Asset,

@@ -30,6 +30,10 @@ bool parse_section_kind(std::string_view section, RefKind& out) noexcept {
         out = RefKind::Style;
         return true;
     }
+    if (section == "brushes") {
+        out = RefKind::Brush;
+        return true;
+    }
     if (section == "fonts") {
         out = RefKind::Font;
         return true;
@@ -70,8 +74,24 @@ Result<ParsedRef> parse_at_ref(std::string_view ref_text,
     std::string_view rest = body.substr(slash + 1);
 
     ParsedRef out;
-    if (head == "palettes" || head == "styles" || head == "fonts" || head == "art" ||
-        head == "assets") {
+    if (head == "std") {
+        const size_t slash2 = rest.find('/');
+        if (slash2 == std::string_view::npos || slash2 == 0 || slash2 + 1 >= rest.size()) {
+            return Result<ParsedRef>::err(
+                "E320", "malformed std reference '" + std::string(ref_text) + "'", span);
+        }
+        const std::string_view sec = rest.substr(0, slash2);
+        if (sec != "brushes") {
+            return Result<ParsedRef>::err(
+                "E320",
+                "unknown std namespace '@std/" + std::string(sec) + "' (expected '@std/brushes/<id>')",
+                span);
+        }
+        out.package_alias = "std";
+        out.kind = RefKind::Brush;
+        rest = rest.substr(slash2 + 1);
+    } else if (head == "palettes" || head == "styles" || head == "brushes" || head == "fonts" ||
+               head == "art" || head == "assets") {
         parse_section_kind(head, out.kind);
     } else if (has_alias(known_dep_aliases, head)) {
         out.package_alias = std::string(head);
@@ -81,7 +101,8 @@ Result<ParsedRef> parse_at_ref(std::string_view ref_text,
                 "E320", "malformed package reference '" + std::string(ref_text) + "'", span);
         }
         const std::string_view sec = rest.substr(0, slash2);
-        if (sec == "palettes" || sec == "styles" || sec == "fonts" || sec == "assets") {
+        if (sec == "palettes" || sec == "styles" || sec == "brushes" || sec == "fonts" ||
+            sec == "assets") {
             parse_section_kind(sec, out.kind);
             rest = rest.substr(slash2 + 1);
         } else if (sec == "art") {

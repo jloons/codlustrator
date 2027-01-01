@@ -75,3 +75,40 @@ TEST_CASE("pkg parses @assets/ and @dep/assets/ preserving file extension and gu
     CHECK_FALSE(abs_p.ok());
     CHECK(abs_p.diagnostics().items()[0].code == "E321");
 }
+
+TEST_CASE("pkg parses @std/brushes, @brushes, and @dep/brushes references") {
+    const std::vector<std::string> deps = {"lib"};
+    SourceSpan sp{"art/main.toon", 1, 1, 1};
+
+    auto b_std = parse_at_ref("@std/brushes/gpen", deps, sp);
+    REQUIRE(b_std.ok());
+    CHECK(b_std.value().package_alias == "std");
+    CHECK(b_std.value().kind == RefKind::Brush);
+    CHECK(b_std.value().resource_id == "gpen");
+
+    auto b_local = parse_at_ref("@brushes/ink/custom", deps, sp);
+    REQUIRE(b_local.ok());
+    CHECK(b_local.value().package_alias.empty());
+    CHECK(b_local.value().kind == RefKind::Brush);
+    CHECK(b_local.value().resource_id == "ink/custom");
+
+    auto b_ext = parse_at_ref("@brushes/gpen.toon", deps, sp);
+    REQUIRE(b_ext.ok());
+    CHECK(b_ext.value().package_alias.empty());
+    CHECK(b_ext.value().kind == RefKind::Brush);
+    CHECK(b_ext.value().resource_id == "gpen");
+
+    auto b_dep = parse_at_ref("@lib/brushes/dry_brush", deps, sp);
+    REQUIRE(b_dep.ok());
+    CHECK(b_dep.value().package_alias == "lib");
+    CHECK(b_dep.value().kind == RefKind::Brush);
+    CHECK(b_dep.value().resource_id == "dry_brush");
+
+    auto bad_std_sec = parse_at_ref("@std/styles/foo", deps, sp);
+    CHECK_FALSE(bad_std_sec.ok());
+    CHECK(bad_std_sec.diagnostics().items()[0].code == "E320");
+
+    auto bad_std_empty = parse_at_ref("@std/brushes/", deps, sp);
+    CHECK_FALSE(bad_std_empty.ok());
+    CHECK(bad_std_empty.diagnostics().items()[0].code == "E320");
+}
