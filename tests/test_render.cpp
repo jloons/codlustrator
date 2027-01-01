@@ -1177,3 +1177,119 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 17: visual debug overlays (--debug-grid, --debug-mesh, --debug-anchors) and storyboard") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage17_debug_overlays";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: debug-ov\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 240px
+  height: 180px
+  background: #101420
+nodes:
+  - id: card
+    type: rect
+    x: 20px
+    y: 20px
+    width: 80px
+    height: 60px
+    fill: #203050
+    anchors:
+      pin_mid: [50%, 50%]
+  - id: gem
+    type: polymesh
+    vertices[4]{id,x,y}:
+      top,170px,30px
+      left,130px,90px
+      right,210px,90px
+      bot,170px,150px
+    faces[2]{vertices,fill}:
+      "top left right",#335577
+      "left bot right",#224466
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: card.x
+      keyframes[2]{time,value,ease}:
+        0s,20px,linear
+        1s,60px,linear
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    REQUIRE(ev.ok());
+
+    auto count_diff = [](const render::ImageBuffer& a, const render::ImageBuffer& b) -> size_t {
+        REQUIRE(a.pixels.size() == b.pixels.size());
+        size_t diff = 0;
+        for (size_t i = 0; i < a.pixels.size(); ++i) {
+            if (a.pixels[i] != b.pixels[i]) ++diff;
+        }
+        return diff;
+    };
+
+    auto base = render::render_scene(session, ev.value());
+    REQUIRE(base.ok());
+
+    // 1. --debug-grid
+    render::RenderOptions grid_opts;
+    grid_opts.debug.grid = true;
+    grid_opts.debug.grid_step_px = 50.0;
+    auto with_grid = render::render_scene(session, ev.value(), grid_opts);
+    REQUIRE(with_grid.ok());
+    CHECK(count_diff(base.value(), with_grid.value()) > 500);
+
+    // 2. --debug-mesh
+    render::RenderOptions mesh_opts;
+    mesh_opts.debug.mesh = true;
+    auto with_mesh = render::render_scene(session, ev.value(), mesh_opts);
+    REQUIRE(with_mesh.ok());
+    CHECK(count_diff(base.value(), with_mesh.value()) > 300);
+
+    // 3. --debug-anchors
+    render::RenderOptions anchor_opts;
+    anchor_opts.debug.anchors = true;
+    auto with_anchors = render::render_scene(session, ev.value(), anchor_opts);
+    REQUIRE(with_anchors.ok());
+    CHECK(count_diff(base.value(), with_anchors.value()) > 300);
+
+    // 4. Combined overlays at scale = 2.0
+    render::RenderOptions scaled_opts;
+    scaled_opts.scale = 2.0;
+    scaled_opts.debug.grid = true;
+    scaled_opts.debug.mesh = true;
+    scaled_opts.debug.anchors = true;
+    auto with_all_2x = render::render_scene(session, ev.value(), scaled_opts);
+    REQUIRE(with_all_2x.ok());
+    CHECK(with_all_2x.value().width == 480);
+    CHECK(with_all_2x.value().height == 360);
+
+    // 5. Storyboard with debug overlays
+    const std::filesystem::path sb_png = tmp_dir / "storyboard_debug.png";
+    render::StoryboardOptions sb_opts;
+    sb_opts.cols = 2;
+    sb_opts.rows = 1;
+    sb_opts.debug.grid = true;
+    sb_opts.debug.anchors = true;
+    eval::EvalOptions eopts;
+    auto sb_res = render::render_animation_storyboard(session, loaded.value(), eopts, sb_png, sb_opts);
+    REQUIRE(sb_res.ok());
+    CHECK(sb_res.value() == 2);
+    CHECK(std::filesystem::exists(sb_png));
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

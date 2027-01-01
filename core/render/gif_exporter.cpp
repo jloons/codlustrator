@@ -64,6 +64,7 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
 
     RenderOptions ropts;
     ropts.scale = anim_opts.scale;
+    ropts.debug = anim_opts.debug;
     auto first_img = render_scene(session, first_eval.value(), ropts);
     if (!first_img.ok()) {
         return Result<uint32_t>::err(first_img.take_diagnostics());
@@ -183,6 +184,7 @@ Result<uint32_t> render_animation_to_frames(const RenderSession& session,
 
     RenderOptions ropts;
     ropts.scale = anim_opts.scale;
+    ropts.debug = anim_opts.debug;
     Diagnostics diags;
     diags.append(first_eval.take_diagnostics());
 

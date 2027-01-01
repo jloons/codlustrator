@@ -1,5 +1,6 @@
 #include "render/renderer.h"
 
+#include "render/debug_overlay.h"
 #include "render/gradient_rasterizer.h"
 
 #include <algorithm>
@@ -966,9 +967,21 @@ Result<ImageBuffer> render_scene(const RenderSession& session, const eval::Evalu
         return Result<ImageBuffer>::err(std::move(diags));
     }
 
+    if (options.debug.any()) {
+        if (tvg::Scene* overlay = build_debug_overlay_scene(scene, options.debug, options.scale)) {
+            if (canvas->add(overlay) != tvg::Result::Success) {
+                tvg::Paint::rel(overlay);
+            }
+        }
+    }
+
     if (canvas->draw(true) != tvg::Result::Success || canvas->sync() != tvg::Result::Success) {
         diags.add_error("E501", "ThorVG SwCanvas draw/sync failed", {});
         return Result<ImageBuffer>::err(std::move(diags));
+    }
+
+    if (options.debug.any()) {
+        draw_debug_overlay_labels(out, scene, options.debug, options.scale);
     }
 
     if (diags.has_errors()) {

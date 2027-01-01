@@ -138,6 +138,7 @@ Result<uint32_t> render_animation_storyboard(const RenderSession& session,
 
     RenderOptions ropts;
     ropts.scale = cell_scale;
+    ropts.debug = sb_opts.debug;
 
     auto first_img = render_scene(session, first_eval.value(), ropts);
     if (!first_img.ok()) {

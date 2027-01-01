@@ -12,9 +12,19 @@
 
 namespace codlustrator::render {
 
+struct DebugOverlayOptions {
+    bool anchors = false;
+    bool mesh = false;
+    bool grid = false;
+    double grid_step_px = 50.0;
+
+    bool any() const noexcept { return anchors || mesh || grid; }
+};
+
 struct RenderOptions {
     double scale = 1.0;
     uint32_t png_quality = 100;
+    DebugOverlayOptions debug;
 };
 
 struct ImageBuffer {
@@ -34,6 +44,7 @@ struct AnimationExportOptions {
     double fps = 30.0;
     double scale = 1.0;
     bool transparent_gif = false;
+    DebugOverlayOptions debug;
 };
 
 Result<bool> render_scene_to_png(const RenderSession& session, const eval::EvaluatedScene& scene,
@@ -57,6 +68,7 @@ struct StoryboardOptions {
     uint32_t rows = 2;
     double scale = 1.0;
     bool scale_explicit = false;
+    DebugOverlayOptions debug;
 };
 
 Result<uint32_t> render_animation_storyboard(const RenderSession& session,

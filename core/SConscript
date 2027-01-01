@@ -27,6 +27,7 @@ render_env.Append(
 
 render_objs = render_env.StaticObject(
     source=[
+        "render/debug_overlay.cpp",
         "render/gradient_rasterizer.cpp",
         "render/session.cpp",
         "render/renderer.cpp",
