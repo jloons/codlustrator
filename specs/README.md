@@ -39,9 +39,15 @@ All Milestone 4 stages `19`–`20` (Character Illustration Roadmap: advanced str
 - **Stage 19 (Advanced Strokes & Vector Brushes):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 - **Stage 20 (Character Shading, Procedural Textures & Reference Clipping):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-## Upcoming Stages
+## Upcoming Stages — Milestone 5 (`21`–`23`, `planned`)
 
-All Milestone 1–4 planned stages (`00`–`20`) have been completed and graduated into permanent documentation. New roadmap stages can be added here as numbered `.md` specs.
+Derived from empirical `v0.2.1` standalone agent evaluation rounds (see [feedback/friction-log.md](../feedback/friction-log.md)):
+
+| Stage | Spec | Status | Focus |
+| --- | --- | --- | --- |
+| 21 | [21_expressions_patterns_and_radial_gradients.md](21_expressions_patterns_and_radial_gradients.md) | `planned` | `%`/comparisons/`if()`/`choose()`/literal-`0` identity (`FR-017`), deterministic `pattern` jitter, elliptical `radial` (`rx`/`ry`/`angle`) |
+| 22 | [22_typography_cmap_and_component_ergonomics.md](22_typography_cmap_and_component_ergonomics.md) | `planned` | `line_height` `Length`/`em` (`FR-008`), SFNT `cmap` missing-glyph `W311`, `bounds: auto`, unused-param `W415`, anchor-shadow `W416` |
+| 23 | [23_cli_discovery_and_toon_formatter.md](23_cli_discovery_and_toon_formatter.md) | `planned` | `codlustrator info`, `codlustrator fmt --fix-counts` (`FR-011`), full-timeline exit-bounds sampling |
 
 ## Completion Checklist per Stage
 
