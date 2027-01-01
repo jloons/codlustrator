@@ -143,3 +143,21 @@ TEST_CASE("Expression evaluator supports trig functions, sqrt, pow, atan2, and p
     CHECK_FALSE(r_neg_sqrt.ok());
     CHECK(r_neg_sqrt.diagnostics().items()[0].code == "E303");
 }
+
+TEST_CASE("Expr: read-only $time and $progress variables") {
+    ExprContext ctx;
+    ctx.time_sec = 1.5;
+    ctx.progress = 0.25;
+
+    auto r_t = eval_expression("$time * 2", {}, ctx);
+    REQUIRE(r_t.ok());
+    CHECK(r_t.value().as_number() == doctest::Approx(3.0));
+
+    auto r_p = eval_expression("sin($progress * 2 * pi)", {}, ctx);
+    REQUIRE(r_p.ok());
+    CHECK(r_p.value().as_number() == doctest::Approx(1.0).epsilon(1e-6));
+
+    auto r_len = eval_length_px("10px + $progress * 40px", {}, ctx);
+    REQUIRE(r_len.ok());
+    CHECK(r_len.value() == doctest::Approx(20.0));
+}

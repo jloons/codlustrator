@@ -764,6 +764,8 @@ private:
             if (name == "artboard.h") return ExprValue::length(ctx_.artboard_h, LengthUnit::Px);
             if (name == "parent.w") return ExprValue::length(ctx_.ref_w, LengthUnit::Px);
             if (name == "parent.h") return ExprValue::length(ctx_.ref_h, LengthUnit::Px);
+            if (name == "time") return ExprValue::number(ctx_.time_sec);
+            if (name == "progress") return ExprValue::number(ctx_.progress);
             if (ctx_.lookup_var) {
                 if (auto found = ctx_.lookup_var(name)) {
                     return *found;
