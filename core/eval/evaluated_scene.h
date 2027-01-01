@@ -42,12 +42,16 @@ struct EvaluatedLinearGradient {
 
 struct EvaluatedRadialGradient {
     double cx = 0.0, cy = 0.0, r = 0.0;
+    bool elliptical = false;
+    double rx = 0.0, ry = 0.0;
+    double angle_deg = 0.0;
     double fx = 0.0, fy = 0.0, fr = 0.0;
     ir::GradientSpread spread = ir::GradientSpread::Pad;
     std::vector<EvaluatedColorStop> stops;
 
     bool operator==(const EvaluatedRadialGradient& o) const noexcept {
-        return cx == o.cx && cy == o.cy && r == o.r && fx == o.fx && fy == o.fy && fr == o.fr &&
+        return cx == o.cx && cy == o.cy && r == o.r && elliptical == o.elliptical && rx == o.rx &&
+               ry == o.ry && angle_deg == o.angle_deg && fx == o.fx && fy == o.fy && fr == o.fr &&
                spread == o.spread && stops == o.stops;
     }
 };

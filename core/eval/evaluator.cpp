@@ -33,6 +33,31 @@ namespace {
 
 constexpr int kMaxRecursionDepth = 32;
 
+uint64_t splitmix64(uint64_t x) noexcept {
+    x += 0x9E3779B97F4A7C15ULL;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31);
+}
+
+// Deterministic uniform sample in [-1.0, +1.0] keyed independently by (seed, index, channel).
+double pattern_jitter_sample(int64_t seed, size_t index, uint64_t channel) noexcept {
+    uint64_t h = splitmix64(static_cast<uint64_t>(seed) ^ 0xA5A5A5A55A5A5A5AULL);
+    h = splitmix64(h ^ static_cast<uint64_t>(index));
+    h = splitmix64(h ^ (channel * 0xD6E8FEB86659FD93ULL));
+    constexpr double kInv53 = 1.0 / 9007199254740991.0;
+    const double u01 = static_cast<double>(h >> 11) * kInv53;
+    return u01 * 2.0 - 1.0;
+}
+
+struct PatternJitterConfig {
+    double jx = 0.0;
+    double jy = 0.0;
+    double jrot = 0.0;
+    double jscale = 0.0;
+    int64_t seed = 0;
+};
+
 std::optional<Vec2> builtin_anchor(const WorldBounds& b, std::string_view name) noexcept {
     if (name == "origin") return Vec2{0.0, 0.0};
     if (name == "top-left") return Vec2{b.x, b.y};
@@ -1640,17 +1665,27 @@ private:
 
             const double cx = eval_len_opt_tr(track_for("center.x"), rg->cx, def_cx, hctx);
             const double cy = eval_len_opt_tr(track_for("center.y"), rg->cy, def_cy, vctx);
-            const double r = eval_len_opt_tr(track_for("r"), rg->r, def_r, dctx);
             const double fx = eval_len_opt_tr(track_for("focal.x"), rg->fx, cx, hctx);
             const double fy = eval_len_opt_tr(track_for("focal.y"), rg->fy, cy, vctx);
             const double fr = eval_len_opt_tr(track_for("fr"), rg->fr, 0.0, dctx);
+            const double angle = eval_ang_opt_tr(track_for("angle"), rg->angle, 0.0, hctx);
 
             out.cx = local_bounds.x + cx;
             out.cy = local_bounds.y + cy;
-            out.r = std::max(0.0, r);
+            out.angle_deg = angle;
             out.fx = local_bounds.x + fx;
             out.fy = local_bounds.y + fy;
             out.fr = std::max(0.0, fr);
+
+            if (rg->rx.has_value() || rg->ry.has_value()) {
+                out.elliptical = true;
+                out.rx = std::max(0.0, eval_len_opt_tr(track_for("rx"), rg->rx, def_cx, hctx));
+                out.ry = std::max(0.0, eval_len_opt_tr(track_for("ry"), rg->ry, def_cy, vctx));
+                out.r = std::max(out.rx, out.ry);
+            } else {
+                const double r = eval_len_opt_tr(track_for("r"), rg->r, def_r, dctx);
+                out.r = std::max(0.0, r);
+            }
             return EvaluatedPaint{std::move(out)};
         }
 
@@ -2542,9 +2577,24 @@ private:
                                          " out of range on node '" + node.id + "'",
                                      track.span);
                 }
+            } else if (rg->elliptical && f == ir::GradientTrackField::R) {
+                diags_.add_error(
+                    "E218",
+                    "cannot animate 'r' on elliptical radial gradient on node '" + node.id +
+                        "'; animate 'rx' and 'ry' instead",
+                    track.span);
+            } else if (!rg->elliptical && (f == ir::GradientTrackField::Rx ||
+                                           f == ir::GradientTrackField::Ry)) {
+                diags_.add_error(
+                    "E218",
+                    "cannot animate 'rx'/'ry' on circular radial gradient on node '" + node.id +
+                        "'; declare 'rx' and 'ry' on the radial gradient",
+                    track.span);
             } else if (f != ir::GradientTrackField::CenterX && f != ir::GradientTrackField::CenterY &&
-                       f != ir::GradientTrackField::R && f != ir::GradientTrackField::FocalX &&
-                       f != ir::GradientTrackField::FocalY && f != ir::GradientTrackField::Fr) {
+                       f != ir::GradientTrackField::R && f != ir::GradientTrackField::Rx &&
+                       f != ir::GradientTrackField::Ry && f != ir::GradientTrackField::Angle &&
+                       f != ir::GradientTrackField::FocalX && f != ir::GradientTrackField::FocalY &&
+                       f != ir::GradientTrackField::Fr) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for radial gradient on node '" + node.id + "'",
@@ -3415,6 +3465,48 @@ private:
         out_lb = any_glyph ? lb : WorldBounds{0.0, 0.0, 0.0, et.size_px};
     }
 
+    PatternJitterConfig eval_pattern_jitter_config(const ir::PatternIR& pat,
+                                                   const ScopeFrame& scope) {
+        PatternJitterConfig cfg;
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
+        if (pat.jitter_x) {
+            cfg.jx = eval_length_prop(*pat.jitter_x, hctx).value_or(0.0);
+            if (cfg.jx < 0.0) {
+                diags_.add_error("E407", "pattern 'jitter_x' must be >= 0", pat.jitter_x->span);
+                cfg.jx = 0.0;
+            }
+        }
+        if (pat.jitter_y) {
+            cfg.jy = eval_length_prop(*pat.jitter_y, vctx).value_or(0.0);
+            if (cfg.jy < 0.0) {
+                diags_.add_error("E407", "pattern 'jitter_y' must be >= 0", pat.jitter_y->span);
+                cfg.jy = 0.0;
+            }
+        }
+        if (pat.jitter_rotate) {
+            cfg.jrot = eval_angle_prop(*pat.jitter_rotate, hctx).value_or(0.0);
+            if (cfg.jrot < 0.0) {
+                diags_.add_error("E407", "pattern 'jitter_rotate' must be >= 0",
+                                 pat.jitter_rotate->span);
+                cfg.jrot = 0.0;
+            }
+        }
+        if (pat.jitter_scale) {
+            cfg.jscale = eval_number_prop(*pat.jitter_scale, hctx).value_or(0.0);
+            if (cfg.jscale < 0.0) {
+                diags_.add_error("E407", "pattern 'jitter_scale' must be >= 0",
+                                 pat.jitter_scale->span);
+                cfg.jscale = 0.0;
+            }
+        }
+        if (pat.seed) {
+            cfg.seed = static_cast<int64_t>(
+                std::llround(eval_number_prop(*pat.seed, hctx).value_or(0.0)));
+        }
+        return cfg;
+    }
+
     void evaluate_path_pattern_instances(size_t pat_idx, const ir::PatternIR& pat,
                                          const std::vector<EvaluatedPathCommand>& pcmds,
                                          const ScopeFrame& scope, int pat_depth) {
@@ -3545,6 +3637,7 @@ private:
         std::vector<size_t> ch;
         ch.reserve(total_count);
         size_t kept_index = 0;
+        const PatternJitterConfig jit = eval_pattern_jitter_config(pat, scope);
 
         if (pat.template_node) {
             for (size_t i = 0; i < total_count; ++i) {
@@ -3641,9 +3734,23 @@ private:
                     arena_[cidx].node.path_sample =
                         EvaluatedPathSample{s, ps.pos, ps.pos, ps.angle_deg, ps.angle_deg};
                     if (!arena_[cidx].anchor_link.has_value()) {
-                        arena_[cidx].local_x += ps.pos.x;
-                        arena_[cidx].local_y += ps.pos.y;
-                        arena_[cidx].local_rotate += extra_rot;
+                        const double dx =
+                            (jit.jx > 0.0) ? (pattern_jitter_sample(jit.seed, i, 0) * jit.jx) : 0.0;
+                        const double dy =
+                            (jit.jy > 0.0) ? (pattern_jitter_sample(jit.seed, i, 1) * jit.jy) : 0.0;
+                        const double drot =
+                            (jit.jrot > 0.0) ? (pattern_jitter_sample(jit.seed, i, 2) * jit.jrot)
+                                             : 0.0;
+                        const double smul =
+                            (jit.jscale > 0.0)
+                                ? std::max(0.0, 1.0 + pattern_jitter_sample(jit.seed, i, 3) *
+                                                          jit.jscale)
+                                : 1.0;
+                        arena_[cidx].local_x += ps.pos.x + dx;
+                        arena_[cidx].local_y += ps.pos.y + dy;
+                        arena_[cidx].local_rotate += extra_rot + drot;
+                        arena_[cidx].local_sx *= smul;
+                        arena_[cidx].local_sy *= smul;
                         arena_[cidx].pattern_align_origin = pat.align_origin;
                         arena_[cidx].pattern_align_anchor = pat.anchor;
                         arena_[cidx].pattern_align_span = pat.anchor_span;
@@ -4618,6 +4725,7 @@ private:
                 double linear_cum_x = 0.0;
                 double linear_cum_y = 0.0;
                 size_t kept_index = 0;
+                const PatternJitterConfig jit = eval_pattern_jitter_config(*pat, scope);
 
                 if (pat->template_node) {
                     for (size_t i = 0; i < total_count; ++i) {
@@ -4776,9 +4884,29 @@ private:
                             build_arena_list(single, inst_scope, my_idx, depth + 1);
                         for (size_t cidx : built) {
                             if (!arena_[cidx].anchor_link.has_value()) {
-                                arena_[cidx].local_x += layout_x;
-                                arena_[cidx].local_y += layout_y;
-                                arena_[cidx].local_rotate += extra_rot;
+                                const double dx =
+                                    (jit.jx > 0.0)
+                                        ? (pattern_jitter_sample(jit.seed, i, 0) * jit.jx)
+                                        : 0.0;
+                                const double dy =
+                                    (jit.jy > 0.0)
+                                        ? (pattern_jitter_sample(jit.seed, i, 1) * jit.jy)
+                                        : 0.0;
+                                const double drot =
+                                    (jit.jrot > 0.0)
+                                        ? (pattern_jitter_sample(jit.seed, i, 2) * jit.jrot)
+                                        : 0.0;
+                                const double smul =
+                                    (jit.jscale > 0.0)
+                                        ? std::max(0.0,
+                                                   1.0 + pattern_jitter_sample(jit.seed, i, 3) *
+                                                             jit.jscale)
+                                        : 1.0;
+                                arena_[cidx].local_x += layout_x + dx;
+                                arena_[cidx].local_y += layout_y + dy;
+                                arena_[cidx].local_rotate += extra_rot + drot;
+                                arena_[cidx].local_sx *= smul;
+                                arena_[cidx].local_sy *= smul;
                                 arena_[cidx].pattern_align_origin = pat->align_origin;
                                 arena_[cidx].pattern_align_anchor = pat->anchor;
                                 arena_[cidx].pattern_align_span = pat->anchor_span;
