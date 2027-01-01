@@ -897,3 +897,156 @@ timeline:
     CHECK(nested_err.find("E218") != std::string::npos);
     CHECK(nested_err.find("vine_group.leaves.1") != std::string::npos);
 }
+
+TEST_CASE("Stage 15: additive $base keyframe expressions work across pattern overrides, polymesh, colors, and effects") {
+    TempProject tmp("stage15_base_anim");
+    tmp.write_file("project.toon", "name: s15base\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+nodes:
+  - id: leaves
+    type: pattern
+    mode: path
+    count: 3
+    path: "M 20 100 L 220 100"
+    align_rotation: true
+    overrides:
+      1:
+        rotate: -42deg
+    node:
+      type: rect
+      width: 20px
+      height: 10px
+      rotate: "pow(-1, $i) * 30deg"
+      fill: #336699
+
+  - id: box
+    type: rect
+    x: 40px
+    y: 20px
+    width: 50px
+    height: 30px
+    fill: #404040
+    effects:
+      - type: blur
+        sigma: 4px
+
+  - id: mesh
+    type: polymesh
+    vertices[3]{id,x,y}:
+      top,200px,40px
+      left,160px,120px
+      right,240px,120px
+    faces[1]{vertices,fill}:
+      "top left right",#cc3355
+
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: leaves.0.rotate
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base + 15deg",linear
+    - target: leaves.1.rotate
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base + 12deg",linear
+    - target: box.x
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base + 60px",linear
+    - target: box.fill
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"lighten($base, 0.25)",linear
+    - target: box.effects[0].sigma
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base * 3",linear
+    - target: mesh.vertices.top.y
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,"$base + 30px",linear
+)TOON");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0;
+    o0.time_sec = 0.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(r0.diagnostics().format_all());
+    REQUIRE(r0.ok());
+
+    eval::EvalOptions o1;
+    o1.time_sec = 1.0;
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    INFO(r1.diagnostics().format_all());
+    REQUIRE(r1.ok());
+
+    auto rot_of = [](const eval::EvaluatedNode* n) -> double {
+        REQUIRE(n != nullptr);
+        return std::atan2(n->local_transform.e21, n->local_transform.e11) * 180.0 / 3.14159265358979323846;
+    };
+
+    // leaves.0: prototype rotate = pow(-1, 0) * 30deg = +30deg -> +45deg at t=1
+    CHECK(rot_of(r0.value().find_by_id("leaves.0")) == doctest::Approx(30.0).epsilon(0.05));
+    CHECK(rot_of(r1.value().find_by_id("leaves.0")) == doctest::Approx(45.0).epsilon(0.05));
+
+    // leaves.1: override rotate = -42deg -> -30deg at t=1
+    CHECK(rot_of(r0.value().find_by_id("leaves.1")) == doctest::Approx(-42.0).epsilon(0.05));
+    CHECK(rot_of(r1.value().find_by_id("leaves.1")) == doctest::Approx(-30.0).epsilon(0.05));
+
+    // box.x: 40 -> 100
+    CHECK(r0.value().find_by_id("box")->world_bounds.x == doctest::Approx(40.0));
+    CHECK(r1.value().find_by_id("box")->world_bounds.x == doctest::Approx(100.0));
+
+    // box.fill: #404040 lightened by 0.25 at t=1
+    const auto& bf0 = std::get<eval::EvaluatedRect>(r0.value().find_by_id("box")->payload).fill;
+    const auto& bf1 = std::get<eval::EvaluatedRect>(r1.value().find_by_id("box")->payload).fill;
+    REQUIRE(bf0.has_value());
+    REQUIRE(bf1.has_value());
+    CHECK(bf0->as_solid()->r == 0x40);
+    CHECK(bf1->as_solid()->r > 0x70);
+
+    // box.effects[0].sigma: 4px -> 12px
+    const auto& be0 = std::get<eval::EvaluatedBlur>(r0.value().find_by_id("box")->effects[0].value);
+    const auto& be1 = std::get<eval::EvaluatedBlur>(r1.value().find_by_id("box")->effects[0].value);
+    CHECK(be0.sigma == doctest::Approx(4.0));
+    CHECK(be1.sigma == doctest::Approx(12.0));
+
+    // mesh.vertices.top.y: 40px -> 70px
+    const auto& mf0 = std::get<eval::EvaluatedPolygon>(r0.value().find_by_id("mesh.face_0")->payload);
+    const auto& mf1 = std::get<eval::EvaluatedPolygon>(r1.value().find_by_id("mesh.face_0")->payload);
+    CHECK(mf0.points[0].y == doctest::Approx(40.0));
+    CHECK(mf1.points[0].y == doctest::Approx(70.0));
+
+    // $base on a fill track when node has no solid fill emits E301 cleanly
+    TempProject nobase("stage15_base_missing_fill");
+    nobase.write_file("project.toon", "name: nb\nentries:\n  default: @art/main\n");
+    nobase.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: empty_box
+    type: rect
+    width: 20px
+    height: 20px
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: empty_box.fill
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        1.0s,#ff0000,linear
+)TOON");
+    auto nb_loaded = loader::load_project(nobase.path);
+    REQUIRE(nb_loaded.ok());
+    auto nb_res = eval::evaluate_project(nb_loaded.value());
+    CHECK_FALSE(nb_res.ok());
+    CHECK(nb_res.diagnostics().format_all().find("E301") != std::string::npos);
+}

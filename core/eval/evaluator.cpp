@@ -1042,17 +1042,43 @@ private:
         return it == scope.tracks.end() ? nullptr : it->second;
     }
 
+    static bool track_uses_base(const ir::TrackIR& track) noexcept {
+        for (const auto& kf : track.keyframes) {
+            if (kf.value.text.find("$base") != std::string::npos) return true;
+        }
+        return false;
+    }
+
+    static expr::ExprContext with_base_var(const expr::ExprContext& base_ctx,
+                                           std::optional<expr::ExprValue> base_val) {
+        if (!base_val.has_value()) return base_ctx;
+        expr::ExprContext ctx = base_ctx;
+        auto prev_lookup = base_ctx.lookup_var;
+        expr::ExprValue val = std::move(*base_val);
+        ctx.lookup_var = [prev = std::move(prev_lookup),
+                          val = std::move(val)](std::string_view name)
+            -> std::optional<expr::ExprValue> {
+            if (name == "base") return val;
+            return prev ? prev(name) : std::nullopt;
+        };
+        return ctx;
+    }
+
     std::optional<double> eval_track_length(const ir::TrackIR& track, double sampled_time,
-                                            const expr::ExprContext& ctx) {
+                                            const expr::ExprContext& ctx,
+                                            std::optional<double> base_px = std::nullopt) {
         const KeyframeSample s = find_keyframe_sample(track, sampled_time);
         if (!s.a || !s.b) return std::nullopt;
-        auto ra = expr::eval_length_px(s.a->value.text, s.a->span, ctx);
+        const expr::ExprContext tctx =
+            base_px ? with_base_var(ctx, expr::ExprValue::length(*base_px, expr::LengthUnit::Px))
+                    : ctx;
+        auto ra = expr::eval_length_px(s.a->value.text, s.a->span, tctx);
         if (!ra.ok()) {
             diags_.append(ra.take_diagnostics());
             return std::nullopt;
         }
         if (s.a == s.b || s.eased_t == 0.0) return ra.value();
-        auto rb = expr::eval_length_px(s.b->value.text, s.b->span, ctx);
+        auto rb = expr::eval_length_px(s.b->value.text, s.b->span, tctx);
         if (!rb.ok()) {
             diags_.append(rb.take_diagnostics());
             return std::nullopt;
@@ -1061,16 +1087,19 @@ private:
     }
 
     std::optional<double> eval_track_number(const ir::TrackIR& track, double sampled_time,
-                                            const expr::ExprContext& ctx) {
+                                            const expr::ExprContext& ctx,
+                                            std::optional<double> base_num = std::nullopt) {
         const KeyframeSample s = find_keyframe_sample(track, sampled_time);
         if (!s.a || !s.b) return std::nullopt;
-        auto ra = expr::eval_expression(s.a->value.text, s.a->span, ctx);
+        const expr::ExprContext tctx =
+            base_num ? with_base_var(ctx, expr::ExprValue::number(*base_num)) : ctx;
+        auto ra = expr::eval_expression(s.a->value.text, s.a->span, tctx);
         if (!ra.ok() || !ra.value().is_number()) {
             if (!ra.ok()) diags_.append(ra.take_diagnostics());
             return std::nullopt;
         }
         if (s.a == s.b || s.eased_t == 0.0) return ra.value().as_number();
-        auto rb = expr::eval_expression(s.b->value.text, s.b->span, ctx);
+        auto rb = expr::eval_expression(s.b->value.text, s.b->span, tctx);
         if (!rb.ok() || !rb.value().is_number()) {
             if (!rb.ok()) diags_.append(rb.take_diagnostics());
             return std::nullopt;
@@ -1080,16 +1109,19 @@ private:
     }
 
     std::optional<double> eval_track_angle(const ir::TrackIR& track, double sampled_time,
-                                           const expr::ExprContext& ctx) {
+                                           const expr::ExprContext& ctx,
+                                           std::optional<double> base_deg = std::nullopt) {
         const KeyframeSample s = find_keyframe_sample(track, sampled_time);
         if (!s.a || !s.b) return std::nullopt;
-        auto ra = expr::eval_angle_deg(s.a->value.text, s.a->span, ctx);
+        const expr::ExprContext tctx =
+            base_deg ? with_base_var(ctx, expr::ExprValue::angle(*base_deg)) : ctx;
+        auto ra = expr::eval_angle_deg(s.a->value.text, s.a->span, tctx);
         if (!ra.ok()) {
             diags_.append(ra.take_diagnostics());
             return std::nullopt;
         }
         if (s.a == s.b || s.eased_t == 0.0) return ra.value();
-        auto rb = expr::eval_angle_deg(s.b->value.text, s.b->span, ctx);
+        auto rb = expr::eval_angle_deg(s.b->value.text, s.b->span, tctx);
         if (!rb.ok()) {
             diags_.append(rb.take_diagnostics());
             return std::nullopt;
@@ -1097,17 +1129,20 @@ private:
         return ra.value() + (rb.value() - ra.value()) * s.eased_t;
     }
 
-    std::optional<EvaluatedColor> eval_track_color(const ir::TrackIR& track, double sampled_time,
-                                                   const expr::ExprContext& ctx) {
+    std::optional<EvaluatedColor> eval_track_color(
+        const ir::TrackIR& track, double sampled_time, const expr::ExprContext& ctx,
+        std::optional<EvaluatedColor> base_col = std::nullopt) {
         const KeyframeSample s = find_keyframe_sample(track, sampled_time);
         if (!s.a || !s.b) return std::nullopt;
-        auto ra = expr::eval_color(s.a->value.text, s.a->span, ctx);
+        const expr::ExprContext tctx =
+            base_col ? with_base_var(ctx, expr::ExprValue::color(*base_col)) : ctx;
+        auto ra = expr::eval_color(s.a->value.text, s.a->span, tctx);
         if (!ra.ok()) {
             diags_.append(ra.take_diagnostics());
             return std::nullopt;
         }
         if (s.a == s.b || s.eased_t == 0.0) return ra.value();
-        auto rb = expr::eval_color(s.b->value.text, s.b->span, ctx);
+        auto rb = expr::eval_color(s.b->value.text, s.b->span, tctx);
         if (!rb.ok()) {
             diags_.append(rb.take_diagnostics());
             return std::nullopt;
@@ -1166,13 +1201,16 @@ private:
     }
 
     std::optional<double> eval_track_ratio_01(const ir::TrackIR& track, double sampled_time,
-                                              const expr::ExprContext& ctx) {
+                                              const expr::ExprContext& ctx,
+                                              std::optional<double> base_ratio = std::nullopt) {
         const KeyframeSample s = find_keyframe_sample(track, sampled_time);
         if (!s.a || !s.b) return std::nullopt;
-        auto ra = eval_ratio_01_expr(s.a->value.text, s.a->span, ctx);
+        const expr::ExprContext tctx =
+            base_ratio ? with_base_var(ctx, expr::ExprValue::number(*base_ratio)) : ctx;
+        auto ra = eval_ratio_01_expr(s.a->value.text, s.a->span, tctx);
         if (!ra) return std::nullopt;
         if (s.a == s.b || s.eased_t == 0.0) return *ra;
-        auto rb = eval_ratio_01_expr(s.b->value.text, s.b->span, ctx);
+        auto rb = eval_ratio_01_expr(s.b->value.text, s.b->span, tctx);
         if (!rb) return std::nullopt;
         return std::clamp(*ra + (*rb - *ra) * s.eased_t, 0.0, 1.0);
     }
@@ -1191,7 +1229,9 @@ private:
                                      : (std::string(track_prefix) + ".stops[" + std::to_string(i) +
                                         "].offset");
             if (const auto* tr = off_prop.empty() ? nullptr : find_track(scope, node_id, off_prop)) {
-                off = eval_track_ratio_01(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                std::optional<double> base_off;
+                if (track_uses_base(*tr)) base_off = eval_stop_offset_prop(st.offset, hctx);
+                off = eval_track_ratio_01(*tr, scope.sampled_time_sec, hctx, base_off).value_or(0.0);
             } else {
                 off = eval_stop_offset_prop(st.offset, hctx).value_or(0.0);
             }
@@ -1208,7 +1248,9 @@ private:
                                      : (std::string(track_prefix) + ".stops[" + std::to_string(i) +
                                         "].color");
             if (const auto* tr = col_prop.empty() ? nullptr : find_track(scope, node_id, col_prop)) {
-                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+                std::optional<EvaluatedColor> base_col;
+                if (track_uses_base(*tr)) base_col = eval_color_prop(st.color, hctx);
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, base_col)) col = *c;
             } else {
                 if (auto c = eval_color_prop(st.color, hctx)) col = *c;
             }
@@ -1331,6 +1373,42 @@ private:
             return find_track(scope, node_id, full);
         };
 
+        auto eval_len_opt_tr = [&](const ir::TrackIR* tr,
+                                   const std::optional<ir::LengthProp>& prop, double def_val,
+                                   const expr::ExprContext& ctx) -> double {
+            if (tr) {
+                std::optional<double> base_v;
+                if (track_uses_base(*tr)) {
+                    base_v = prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+                }
+                return eval_track_length(*tr, scope.sampled_time_sec, ctx, base_v).value_or(def_val);
+            }
+            return prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+        };
+        auto eval_ang_opt_tr = [&](const ir::TrackIR* tr, const std::optional<ir::AngleProp>& prop,
+                                   double def_val, const expr::ExprContext& ctx) -> double {
+            if (tr) {
+                std::optional<double> base_v;
+                if (track_uses_base(*tr)) {
+                    base_v = prop ? eval_angle_prop(*prop, ctx).value_or(def_val) : def_val;
+                }
+                return eval_track_angle(*tr, scope.sampled_time_sec, ctx, base_v).value_or(def_val);
+            }
+            return prop ? eval_angle_prop(*prop, ctx).value_or(def_val) : def_val;
+        };
+        auto eval_num_opt_tr = [&](const ir::TrackIR* tr,
+                                   const std::optional<ir::NumberProp>& prop, double def_val,
+                                   const expr::ExprContext& ctx) -> double {
+            if (tr) {
+                std::optional<double> base_v;
+                if (track_uses_base(*tr)) {
+                    base_v = prop ? eval_number_prop(*prop, ctx).value_or(def_val) : def_val;
+                }
+                return eval_track_number(*tr, scope.sampled_time_sec, ctx, base_v).value_or(def_val);
+            }
+            return prop ? eval_number_prop(*prop, ctx).value_or(def_val) : def_val;
+        };
+
         if (const auto* solid = std::get_if<ir::ColorProp>(&paint.value)) {
             if (auto c = eval_color_prop(*solid, hctx)) {
                 return EvaluatedPaint{*c};
@@ -1352,30 +1430,16 @@ private:
                 tr_ty;
 
             if (use_from_to) {
-                const double x1 =
-                    tr_fx ? eval_track_length(*tr_fx, scope.sampled_time_sec, hctx).value_or(0.0)
-                          : (lg->from_x ? eval_length_prop(*lg->from_x, hctx).value_or(0.0) : 0.0);
-                const double y1 =
-                    tr_fy ? eval_track_length(*tr_fy, scope.sampled_time_sec, vctx).value_or(0.0)
-                          : (lg->from_y ? eval_length_prop(*lg->from_y, vctx).value_or(0.0) : 0.0);
-                const double x2 =
-                    tr_tx ? eval_track_length(*tr_tx, scope.sampled_time_sec, hctx).value_or(local_bounds.w)
-                          : (lg->to_x ? eval_length_prop(*lg->to_x, hctx).value_or(local_bounds.w)
-                                      : local_bounds.w);
-                const double y2 =
-                    tr_ty ? eval_track_length(*tr_ty, scope.sampled_time_sec, vctx).value_or(0.0)
-                          : (lg->to_y ? eval_length_prop(*lg->to_y, vctx).value_or(0.0) : 0.0);
+                const double x1 = eval_len_opt_tr(tr_fx, lg->from_x, 0.0, hctx);
+                const double y1 = eval_len_opt_tr(tr_fy, lg->from_y, 0.0, vctx);
+                const double x2 = eval_len_opt_tr(tr_tx, lg->to_x, local_bounds.w, hctx);
+                const double y2 = eval_len_opt_tr(tr_ty, lg->to_y, 0.0, vctx);
                 out.x1 = local_bounds.x + x1;
                 out.y1 = local_bounds.y + y1;
                 out.x2 = local_bounds.x + x2;
                 out.y2 = local_bounds.y + y2;
             } else {
-                double angle_deg = 0.0;
-                if (const auto* tr_a = track_for("angle")) {
-                    angle_deg = eval_track_angle(*tr_a, scope.sampled_time_sec, hctx).value_or(0.0);
-                } else if (lg->angle) {
-                    angle_deg = eval_angle_prop(*lg->angle, hctx).value_or(0.0);
-                }
+                const double angle_deg = eval_ang_opt_tr(track_for("angle"), lg->angle, 0.0, hctx);
                 const double rad = angle_deg * std::numbers::pi / 180.0;
                 const double dx = std::cos(rad);
                 const double dy = std::sin(rad);
@@ -1400,47 +1464,12 @@ private:
             const double def_cy = local_bounds.h * 0.5;
             const double def_r = 0.5 * std::hypot(local_bounds.w, local_bounds.h) / std::sqrt(2.0);
 
-            double cx = def_cx;
-            if (const auto* tr = track_for("center.x")) {
-                cx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(def_cx);
-            } else if (rg->cx) {
-                cx = eval_length_prop(*rg->cx, hctx).value_or(def_cx);
-            }
-
-            double cy = def_cy;
-            if (const auto* tr = track_for("center.y")) {
-                cy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(def_cy);
-            } else if (rg->cy) {
-                cy = eval_length_prop(*rg->cy, vctx).value_or(def_cy);
-            }
-
-            double r = def_r;
-            if (const auto* tr = track_for("r")) {
-                r = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(def_r);
-            } else if (rg->r) {
-                r = eval_length_prop(*rg->r, dctx).value_or(def_r);
-            }
-
-            double fx = cx;
-            if (const auto* tr = track_for("focal.x")) {
-                fx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(cx);
-            } else if (rg->fx) {
-                fx = eval_length_prop(*rg->fx, hctx).value_or(cx);
-            }
-
-            double fy = cy;
-            if (const auto* tr = track_for("focal.y")) {
-                fy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(cy);
-            } else if (rg->fy) {
-                fy = eval_length_prop(*rg->fy, vctx).value_or(cy);
-            }
-
-            double fr = 0.0;
-            if (const auto* tr = track_for("fr")) {
-                fr = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0);
-            } else if (rg->fr) {
-                fr = eval_length_prop(*rg->fr, dctx).value_or(0.0);
-            }
+            const double cx = eval_len_opt_tr(track_for("center.x"), rg->cx, def_cx, hctx);
+            const double cy = eval_len_opt_tr(track_for("center.y"), rg->cy, def_cy, vctx);
+            const double r = eval_len_opt_tr(track_for("r"), rg->r, def_r, dctx);
+            const double fx = eval_len_opt_tr(track_for("focal.x"), rg->fx, cx, hctx);
+            const double fy = eval_len_opt_tr(track_for("focal.y"), rg->fy, cy, vctx);
+            const double fr = eval_len_opt_tr(track_for("fr"), rg->fr, 0.0, dctx);
 
             out.cx = local_bounds.x + cx;
             out.cy = local_bounds.y + cy;
@@ -1457,26 +1486,9 @@ private:
             const double def_cx = local_bounds.w * 0.5;
             const double def_cy = local_bounds.h * 0.5;
 
-            double cx = def_cx;
-            if (const auto* tr = track_for("center.x")) {
-                cx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(def_cx);
-            } else if (cg->cx) {
-                cx = eval_length_prop(*cg->cx, hctx).value_or(def_cx);
-            }
-
-            double cy = def_cy;
-            if (const auto* tr = track_for("center.y")) {
-                cy = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(def_cy);
-            } else if (cg->cy) {
-                cy = eval_length_prop(*cg->cy, vctx).value_or(def_cy);
-            }
-
-            double angle = 0.0;
-            if (const auto* tr = track_for("angle")) {
-                angle = eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
-            } else if (cg->angle) {
-                angle = eval_angle_prop(*cg->angle, hctx).value_or(0.0);
-            }
+            const double cx = eval_len_opt_tr(track_for("center.x"), cg->cx, def_cx, hctx);
+            const double cy = eval_len_opt_tr(track_for("center.y"), cg->cy, def_cy, vctx);
+            const double angle = eval_ang_opt_tr(track_for("angle"), cg->angle, 0.0, hctx);
 
             out.cx = local_bounds.x + cx;
             out.cy = local_bounds.y + cy;
@@ -1503,28 +1515,29 @@ private:
                 const std::string pbase = "points[" + std::to_string(i) + "].";
                 double px = 0.0;
                 if (const auto* tr = track_for(pbase + "x")) {
-                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(pt.x, hctx).value_or(0.0);
+                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else {
                     px = eval_length_prop(pt.x, hctx).value_or(0.0);
                 }
                 double py = 0.0;
                 if (const auto* tr = track_for(pbase + "y")) {
-                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(pt.y, vctx).value_or(0.0);
+                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else {
                     py = eval_length_prop(pt.y, vctx).value_or(0.0);
                 }
                 EvaluatedColor col{};
                 if (const auto* tr = track_for(pbase + "color")) {
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+                    std::optional<EvaluatedColor> bc;
+                    if (track_uses_base(*tr)) bc = eval_color_prop(pt.color, hctx);
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) col = *c;
                 } else {
                     if (auto c = eval_color_prop(pt.color, hctx)) col = *c;
                 }
-                double w = 1.0;
-                if (const auto* tr = track_for(pbase + "weight")) {
-                    w = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
-                } else if (pt.weight) {
-                    w = eval_number_prop(*pt.weight, hctx).value_or(1.0);
-                }
+                const double w = eval_num_opt_tr(track_for(pbase + "weight"), pt.weight, 1.0, hctx);
                 double rad = 0.0;
                 if (pt.radius) {
                     rad = std::max(0.0, eval_length_prop(*pt.radius, dctx).value_or(0.0));
@@ -1546,19 +1559,25 @@ private:
                 const std::string pbase = "points[" + std::to_string(i) + "].";
                 double px = 0.0;
                 if (const auto* tr = track_for(pbase + "x")) {
-                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(pt.x, hctx).value_or(0.0);
+                    px = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else {
                     px = eval_length_prop(pt.x, hctx).value_or(0.0);
                 }
                 double py = 0.0;
                 if (const auto* tr = track_for(pbase + "y")) {
-                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(pt.y, vctx).value_or(0.0);
+                    py = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else {
                     py = eval_length_prop(pt.y, vctx).value_or(0.0);
                 }
                 EvaluatedColor col{};
                 if (const auto* tr = track_for(pbase + "color")) {
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) col = *c;
+                    std::optional<EvaluatedColor> bc;
+                    if (track_uses_base(*tr)) bc = eval_color_prop(pt.color, hctx);
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) col = *c;
                 } else {
                     if (auto c = eval_color_prop(pt.color, hctx)) col = *c;
                 }
@@ -1581,26 +1600,10 @@ private:
             out.align_x = eval_align_ratio(img->align_x, scope, expr::Axis::Horizontal, 0.5);
             out.align_y = eval_align_ratio(img->align_y, scope, expr::Axis::Vertical, 0.5);
 
-            if (const auto* tr = track_for("offset_x")) {
-                out.offset_x = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
-            } else if (img->offset_x) {
-                out.offset_x = eval_length_prop(*img->offset_x, hctx).value_or(0.0);
-            }
-            if (const auto* tr = track_for("offset_y")) {
-                out.offset_y = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
-            } else if (img->offset_y) {
-                out.offset_y = eval_length_prop(*img->offset_y, vctx).value_or(0.0);
-            }
-            if (const auto* tr = track_for("scale")) {
-                out.scale = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
-            } else if (img->scale) {
-                out.scale = eval_number_prop(*img->scale, hctx).value_or(1.0);
-            }
-            if (const auto* tr = track_for("rotate")) {
-                out.rotate_deg = eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
-            } else if (img->rotate) {
-                out.rotate_deg = eval_angle_prop(*img->rotate, hctx).value_or(0.0);
-            }
+            out.offset_x = eval_len_opt_tr(track_for("offset_x"), img->offset_x, 0.0, hctx);
+            out.offset_y = eval_len_opt_tr(track_for("offset_y"), img->offset_y, 0.0, vctx);
+            out.scale = eval_num_opt_tr(track_for("scale"), img->scale, 1.0, hctx);
+            out.rotate_deg = eval_ang_opt_tr(track_for("rotate"), img->rotate, 0.0, hctx);
             return EvaluatedPaint{std::move(out)};
         }
 
@@ -1621,6 +1624,56 @@ private:
                 return find_track(scope, node_id, prefix + std::string(member));
             };
 
+            auto eval_eff_len = [&](const ir::TrackIR* tr,
+                                    const std::optional<ir::LengthProp>& prop, double def_val,
+                                    const expr::ExprContext& ctx) -> double {
+                if (tr) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_length(*tr, scope.sampled_time_sec, ctx, bv).value_or(def_val);
+                }
+                return prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+            };
+            auto eval_eff_num = [&](const ir::TrackIR* tr,
+                                    const std::optional<ir::NumberProp>& prop, double def_val) -> double {
+                if (tr) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_number_prop(*prop, hctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(def_val);
+                }
+                return prop ? eval_number_prop(*prop, hctx).value_or(def_val) : def_val;
+            };
+            auto eval_eff_ang = [&](const ir::TrackIR* tr,
+                                    const std::optional<ir::AngleProp>& prop, double def_val) -> double {
+                if (tr) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_angle_prop(*prop, hctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(def_val);
+                }
+                return prop ? eval_angle_prop(*prop, hctx).value_or(def_val) : def_val;
+            };
+            auto eval_eff_col = [&](const ir::TrackIR* tr,
+                                    const std::optional<ir::ColorProp>& prop,
+                                    EvaluatedColor& target_col) {
+                if (tr) {
+                    std::optional<EvaluatedColor> bc;
+                    if (track_uses_base(*tr)) {
+                        bc = prop ? eval_color_prop(*prop, hctx) : std::optional<EvaluatedColor>{target_col};
+                    }
+                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) {
+                        target_col = *c;
+                    }
+                } else if (prop) {
+                    if (auto c = eval_color_prop(*prop, hctx)) target_col = *c;
+                }
+            };
+
             auto eval_shadow_offset = [&](const auto& s_ir, double def_oy, double& out_ox,
                                           double& out_oy) {
                 const auto* tr_ox = tr_for("offset_x");
@@ -1628,46 +1681,23 @@ private:
                 const auto* tr_ang = tr_for("angle");
                 const auto* tr_dist = tr_for("distance");
                 if (s_ir.angle || s_ir.distance || tr_ang || tr_dist) {
-                    const double ang_deg =
-                        tr_ang ? eval_track_angle(*tr_ang, scope.sampled_time_sec, hctx).value_or(90.0)
-                               : (s_ir.angle ? eval_angle_prop(*s_ir.angle, hctx).value_or(90.0)
-                                             : 90.0);
-                    const double dist =
-                        tr_dist ? eval_track_length(*tr_dist, scope.sampled_time_sec, dctx).value_or(def_oy)
-                                : (s_ir.distance
-                                       ? eval_length_prop(*s_ir.distance, dctx).value_or(def_oy)
-                                       : def_oy);
+                    const double ang_deg = eval_eff_ang(tr_ang, s_ir.angle, 90.0);
+                    const double dist = eval_eff_len(tr_dist, s_ir.distance, def_oy, dctx);
                     const double rad = ang_deg * std::numbers::pi / 180.0;
                     out_ox = dist * std::cos(rad);
                     out_oy = dist * std::sin(rad);
                 } else {
-                    out_ox = tr_ox ? eval_track_length(*tr_ox, scope.sampled_time_sec, hctx).value_or(0.0)
-                                   : (s_ir.offset_x ? eval_length_prop(*s_ir.offset_x, hctx).value_or(0.0)
-                                                    : 0.0);
-                    out_oy = tr_oy ? eval_track_length(*tr_oy, scope.sampled_time_sec, vctx).value_or(def_oy)
-                                   : (s_ir.offset_y ? eval_length_prop(*s_ir.offset_y, vctx).value_or(def_oy)
-                                                    : def_oy);
+                    out_ox = eval_eff_len(tr_ox, s_ir.offset_x, 0.0, hctx);
+                    out_oy = eval_eff_len(tr_oy, s_ir.offset_y, def_oy, vctx);
                 }
             };
 
             if (const auto* ds = std::get_if<ir::DropShadowEffectIR>(&ir_effects[i].value)) {
                 EvaluatedDropShadow e;
-                if (const auto* tr = tr_for("color")) {
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
-                } else if (ds->color) {
-                    if (auto c = eval_color_prop(*ds->color, hctx)) e.color = *c;
-                }
-                if (const auto* tr = tr_for("opacity")) {
-                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.5);
-                } else if (ds->opacity) {
-                    e.opacity = eval_number_prop(*ds->opacity, hctx).value_or(0.5);
-                }
+                eval_eff_col(tr_for("color"), ds->color, e.color);
+                e.opacity = eval_eff_num(tr_for("opacity"), ds->opacity, 0.5);
                 eval_shadow_offset(*ds, 8.0, e.offset_x, e.offset_y);
-                if (const auto* tr = tr_for("blur")) {
-                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(12.0));
-                } else if (ds->blur) {
-                    e.blur = std::max(0.0, eval_length_prop(*ds->blur, dctx).value_or(12.0));
-                }
+                e.blur = std::max(0.0, eval_eff_len(tr_for("blur"), ds->blur, 12.0, dctx));
                 if (ds->quality) {
                     e.quality = std::clamp(
                         static_cast<int>(std::lround(eval_number_prop(*ds->quality, hctx).value_or(50.0))),
@@ -1676,22 +1706,10 @@ private:
                 out.push_back(EvaluatedEffect{e});
             } else if (const auto* is = std::get_if<ir::InnerShadowEffectIR>(&ir_effects[i].value)) {
                 EvaluatedInnerShadow e;
-                if (const auto* tr = tr_for("color")) {
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
-                } else if (is->color) {
-                    if (auto c = eval_color_prop(*is->color, hctx)) e.color = *c;
-                }
-                if (const auto* tr = tr_for("opacity")) {
-                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.5);
-                } else if (is->opacity) {
-                    e.opacity = eval_number_prop(*is->opacity, hctx).value_or(0.5);
-                }
+                eval_eff_col(tr_for("color"), is->color, e.color);
+                e.opacity = eval_eff_num(tr_for("opacity"), is->opacity, 0.5);
                 eval_shadow_offset(*is, 4.0, e.offset_x, e.offset_y);
-                if (const auto* tr = tr_for("blur")) {
-                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(10.0));
-                } else if (is->blur) {
-                    e.blur = std::max(0.0, eval_length_prop(*is->blur, dctx).value_or(10.0));
-                }
+                e.blur = std::max(0.0, eval_eff_len(tr_for("blur"), is->blur, 10.0, dctx));
                 if (is->quality) {
                     e.quality = std::clamp(
                         static_cast<int>(std::lround(eval_number_prop(*is->quality, hctx).value_or(50.0))),
@@ -1703,20 +1721,12 @@ private:
                 e.self_color = og->self_color;
                 if (const auto* tr = tr_for("color")) {
                     e.self_color = false;
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
+                    eval_eff_col(tr, og->color, e.color);
                 } else if (!og->self_color && og->color) {
                     if (auto c = eval_color_prop(*og->color, hctx)) e.color = *c;
                 }
-                if (const auto* tr = tr_for("opacity")) {
-                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.8);
-                } else if (og->opacity) {
-                    e.opacity = eval_number_prop(*og->opacity, hctx).value_or(0.8);
-                }
-                if (const auto* tr = tr_for("blur")) {
-                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(16.0));
-                } else if (og->blur) {
-                    e.blur = std::max(0.0, eval_length_prop(*og->blur, dctx).value_or(16.0));
-                }
+                e.opacity = eval_eff_num(tr_for("opacity"), og->opacity, 0.8);
+                e.blur = std::max(0.0, eval_eff_len(tr_for("blur"), og->blur, 16.0, dctx));
                 if (og->quality) {
                     e.quality = std::clamp(
                         static_cast<int>(std::lround(eval_number_prop(*og->quality, hctx).value_or(50.0))),
@@ -1725,21 +1735,9 @@ private:
                 out.push_back(EvaluatedEffect{e});
             } else if (const auto* ig = std::get_if<ir::InnerGlowEffectIR>(&ir_effects[i].value)) {
                 EvaluatedInnerGlow e;
-                if (const auto* tr = tr_for("color")) {
-                    if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) e.color = *c;
-                } else if (ig->color) {
-                    if (auto c = eval_color_prop(*ig->color, hctx)) e.color = *c;
-                }
-                if (const auto* tr = tr_for("opacity")) {
-                    e.opacity = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(0.6);
-                } else if (ig->opacity) {
-                    e.opacity = eval_number_prop(*ig->opacity, hctx).value_or(0.6);
-                }
-                if (const auto* tr = tr_for("blur")) {
-                    e.blur = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(14.0));
-                } else if (ig->blur) {
-                    e.blur = std::max(0.0, eval_length_prop(*ig->blur, dctx).value_or(14.0));
-                }
+                eval_eff_col(tr_for("color"), ig->color, e.color);
+                e.opacity = eval_eff_num(tr_for("opacity"), ig->opacity, 0.6);
+                e.blur = std::max(0.0, eval_eff_len(tr_for("blur"), ig->blur, 14.0, dctx));
                 if (ig->quality) {
                     e.quality = std::clamp(
                         static_cast<int>(std::lround(eval_number_prop(*ig->quality, hctx).value_or(50.0))),
@@ -1749,10 +1747,13 @@ private:
             } else if (const auto* bl = std::get_if<ir::BlurEffectIR>(&ir_effects[i].value)) {
                 EvaluatedBlur e;
                 e.direction = bl->direction;
-                if (const auto* tr = tr_for("sigma")) {
-                    e.sigma = std::max(0.0, eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0));
-                } else if (const auto* trb = tr_for("blur")) {
-                    e.sigma = std::max(0.0, eval_track_length(*trb, scope.sampled_time_sec, dctx).value_or(0.0));
+                const auto* tr_sig = tr_for("sigma");
+                const auto* tr_b = tr_sig ? tr_sig : tr_for("blur");
+                if (tr_b) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr_b)) bv = eval_length_prop(bl->sigma, dctx).value_or(0.0);
+                    e.sigma = std::max(
+                        0.0, eval_track_length(*tr_b, scope.sampled_time_sec, dctx, bv).value_or(0.0));
                 } else {
                     e.sigma = std::max(0.0, eval_length_prop(bl->sigma, dctx).value_or(0.0));
                 }
@@ -1920,7 +1921,18 @@ private:
                                                const ScopeFrame& scope, std::string_view node_id,
                                                const expr::ExprContext& hctx) {
         if (const auto* tr = find_track(scope, node_id, "fill")) {
-            if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx)) {
+            std::optional<EvaluatedColor> base_col;
+            if (track_uses_base(*tr)) {
+                const ir::PaintIR* src_paint =
+                    node_fill ? &(*node_fill)
+                              : ((base_style && base_style->fill) ? &(*base_style->fill) : nullptr);
+                if (src_paint) {
+                    if (const auto* solid = std::get_if<ir::ColorProp>(&src_paint->value)) {
+                        base_col = eval_color_prop(*solid, hctx);
+                    }
+                }
+            }
+            if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, base_col)) {
                 return EvaluatedPaint{*c};
             }
             return std::nullopt;
@@ -1957,7 +1969,28 @@ private:
                            style_stroke->color_from_fill));
 
         if (tr_color) {
-            if (auto c = eval_track_color(*tr_color, scope.sampled_time_sec, hctx)) {
+            std::optional<EvaluatedColor> base_col;
+            if (track_uses_base(*tr_color)) {
+                if ((node_stroke && node_stroke->color_from_fill) ||
+                    (!(node_stroke && node_stroke->color) && style_stroke &&
+                     style_stroke->color_from_fill)) {
+                    if (resolved_fill.has_value() && resolved_fill->is_solid()) {
+                        base_col = *resolved_fill->as_solid();
+                    }
+                } else {
+                    const ir::PaintIR* sp =
+                        (node_stroke && node_stroke->color)
+                            ? &(*node_stroke->color)
+                            : ((style_stroke && style_stroke->color) ? &(*style_stroke->color)
+                                                                     : nullptr);
+                    if (sp) {
+                        if (const auto* solid = std::get_if<ir::ColorProp>(&sp->value)) {
+                            base_col = eval_color_prop(*solid, hctx);
+                        }
+                    }
+                }
+            }
+            if (auto c = eval_track_color(*tr_color, scope.sampled_time_sec, hctx, base_col)) {
                 out.color = EvaluatedPaint{*c};
             }
         } else if (use_fill_color) {
@@ -1985,7 +2018,19 @@ private:
         }
 
         if (tr_width) {
-            if (auto w = eval_track_length(*tr_width, scope.sampled_time_sec, dctx)) out.width = *w;
+            std::optional<double> base_w;
+            if (track_uses_base(*tr_width)) {
+                if (node_stroke && node_stroke->width) {
+                    base_w = eval_length_prop(*node_stroke->width, dctx).value_or(1.0);
+                } else if (style_stroke && style_stroke->width) {
+                    base_w = eval_length_prop(*style_stroke->width, dctx).value_or(1.0);
+                } else {
+                    base_w = 1.0;
+                }
+            }
+            if (auto w = eval_track_length(*tr_width, scope.sampled_time_sec, dctx, base_w)) {
+                out.width = *w;
+            }
         } else if (node_stroke && node_stroke->width) {
             if (auto w = eval_length_prop(*node_stroke->width, dctx)) out.width = *w;
         } else if (style_stroke && style_stroke->width) {
@@ -2009,7 +2054,18 @@ private:
             }
         }
         if (tr_doff) {
-            out.dash_offset = eval_track_length(*tr_doff, scope.sampled_time_sec, dctx).value_or(0.0);
+            std::optional<double> base_doff;
+            if (track_uses_base(*tr_doff)) {
+                if (node_stroke && node_stroke->dash_offset) {
+                    base_doff = eval_length_prop(*node_stroke->dash_offset, dctx).value_or(0.0);
+                } else if (style_stroke && style_stroke->dash_offset) {
+                    base_doff = eval_length_prop(*style_stroke->dash_offset, dctx).value_or(0.0);
+                } else {
+                    base_doff = 0.0;
+                }
+            }
+            out.dash_offset =
+                eval_track_length(*tr_doff, scope.sampled_time_sec, dctx, base_doff).value_or(0.0);
         } else if (node_stroke && node_stroke->dash_offset) {
             out.dash_offset = eval_length_prop(*node_stroke->dash_offset, dctx).value_or(0.0);
         } else if (style_stroke && style_stroke->dash_offset) {
@@ -2231,34 +2287,57 @@ private:
             }
 
             if (const auto* tr = find_track(scope, ir_node.id, "x")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.x ? eval_length_prop(*ir_node.x, hctx).value_or(0.0) : 0.0;
+                }
                 arena_[my_idx].local_x =
-                    eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
             } else if (ir_node.x) {
                 arena_[my_idx].local_x = eval_length_prop(*ir_node.x, hctx).value_or(0.0);
             }
             if (const auto* tr = find_track(scope, ir_node.id, "y")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.y ? eval_length_prop(*ir_node.y, vctx).value_or(0.0) : 0.0;
+                }
                 arena_[my_idx].local_y =
-                    eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
             } else if (ir_node.y) {
                 arena_[my_idx].local_y = eval_length_prop(*ir_node.y, vctx).value_or(0.0);
             }
             if (const auto* tr = find_track(scope, ir_node.id, "rotate")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.rotate ? eval_angle_prop(*ir_node.rotate, hctx).value_or(0.0) : 0.0;
+                }
                 arena_[my_idx].local_rotate =
-                    eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
             } else if (ir_node.rotate) {
                 arena_[my_idx].local_rotate = eval_angle_prop(*ir_node.rotate, hctx).value_or(0.0);
             }
 
             double uniform_scale = 1.0;
             if (const auto* tr = find_track(scope, ir_node.id, "scale")) {
-                uniform_scale = eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.scale ? eval_number_prop(*ir_node.scale, hctx).value_or(1.0) : 1.0;
+                }
+                uniform_scale =
+                    eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(1.0);
             } else if (ir_node.scale) {
                 uniform_scale = eval_number_prop(*ir_node.scale, hctx).value_or(1.0);
             }
 
             if (const auto* tr = find_track(scope, ir_node.id, "scale_x")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.scale_x
+                             ? eval_number_prop(*ir_node.scale_x, hctx).value_or(uniform_scale)
+                             : uniform_scale;
+                }
                 arena_[my_idx].local_sx =
-                    eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(uniform_scale);
+                    eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(uniform_scale);
             } else if (ir_node.scale_x) {
                 arena_[my_idx].local_sx =
                     eval_number_prop(*ir_node.scale_x, hctx).value_or(uniform_scale);
@@ -2266,8 +2345,14 @@ private:
                 arena_[my_idx].local_sx = uniform_scale;
             }
             if (const auto* tr = find_track(scope, ir_node.id, "scale_y")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    bv = ir_node.scale_y
+                             ? eval_number_prop(*ir_node.scale_y, hctx).value_or(uniform_scale)
+                             : uniform_scale;
+                }
                 arena_[my_idx].local_sy =
-                    eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(uniform_scale);
+                    eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(uniform_scale);
             } else if (ir_node.scale_y) {
                 arena_[my_idx].local_sy =
                     eval_number_prop(*ir_node.scale_y, hctx).value_or(uniform_scale);
@@ -2276,8 +2361,18 @@ private:
             }
 
             if (const auto* tr = find_track(scope, ir_node.id, "opacity")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr)) {
+                    if (ir_node.opacity) {
+                        bv = eval_number_prop(*ir_node.opacity, hctx).value_or(1.0);
+                    } else if (base_style && base_style->opacity) {
+                        bv = eval_number_prop(*base_style->opacity, hctx).value_or(1.0);
+                    } else {
+                        bv = 1.0;
+                    }
+                }
                 arena_[my_idx].node.opacity =
-                    eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0);
+                    eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(1.0);
             } else if (ir_node.opacity) {
                 arena_[my_idx].node.opacity = eval_number_prop(*ir_node.opacity, hctx).value_or(1.0);
             } else if (base_style && base_style->opacity) {
@@ -2329,22 +2424,34 @@ private:
                 arena_[my_idx].node.type_name = "rect";
                 EvaluatedRect er;
                 if (const auto* tr = find_track(scope, ir_node.id, "width")) {
-                    er.width = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(r->width, hctx).value_or(0.0);
+                    er.width = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else {
                     er.width = eval_length_prop(r->width, hctx).value_or(0.0);
                 }
                 if (const auto* tr = find_track(scope, ir_node.id, "height")) {
-                    er.height = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(r->height, vctx).value_or(0.0);
+                    er.height = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else {
                     er.height = eval_length_prop(r->height, vctx).value_or(0.0);
                 }
                 if (const auto* tr = find_track(scope, ir_node.id, "rx")) {
-                    er.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = r->rx ? eval_length_prop(*r->rx, hctx).value_or(0.0) : 0.0;
+                    }
+                    er.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else if (r->rx) {
                     er.rx = eval_length_prop(*r->rx, hctx).value_or(0.0);
                 }
                 if (const auto* tr = find_track(scope, ir_node.id, "ry")) {
-                    er.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = r->ry ? eval_length_prop(*r->ry, vctx).value_or(0.0) : 0.0;
+                    }
+                    er.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else if (r->ry) {
                     er.ry = eval_length_prop(*r->ry, vctx).value_or(0.0);
                 }
@@ -2357,7 +2464,9 @@ private:
                 arena_[my_idx].node.type_name = "circle";
                 EvaluatedCircle ec;
                 if (const auto* tr = find_track(scope, ir_node.id, "r")) {
-                    ec.r = eval_track_length(*tr, scope.sampled_time_sec, dctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(c->r, dctx).value_or(0.0);
+                    ec.r = eval_track_length(*tr, scope.sampled_time_sec, dctx, bv).value_or(0.0);
                 } else {
                     ec.r = eval_length_prop(c->r, dctx).value_or(0.0);
                 }
@@ -2370,12 +2479,16 @@ private:
                 arena_[my_idx].node.type_name = "ellipse";
                 EvaluatedEllipse ee;
                 if (const auto* tr = find_track(scope, ir_node.id, "rx")) {
-                    ee.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(e->rx, hctx).value_or(0.0);
+                    ee.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else {
                     ee.rx = eval_length_prop(e->rx, hctx).value_or(0.0);
                 }
                 if (const auto* tr = find_track(scope, ir_node.id, "ry")) {
-                    ee.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) bv = eval_length_prop(e->ry, vctx).value_or(0.0);
+                    ee.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else {
                     ee.ry = eval_length_prop(e->ry, vctx).value_or(0.0);
                 }
@@ -2497,8 +2610,15 @@ private:
                 else et.wrap = ir::TextWrapMode::None;
 
                 if (const auto* tr = find_track(scope, ir_node.id, "line_height")) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        if (txt->line_height) bv = eval_number_prop(*txt->line_height, hctx).value_or(1.0);
+                        else if (base_style && base_style->line_height) {
+                            bv = eval_number_prop(*base_style->line_height, hctx).value_or(1.0);
+                        } else bv = 1.0;
+                    }
                     et.line_height =
-                        std::max(0.0, eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0));
+                        std::max(0.0, eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(1.0));
                 } else if (txt->line_height) {
                     et.line_height = std::max(0.0, eval_number_prop(*txt->line_height, hctx).value_or(1.0));
                 } else if (base_style && base_style->line_height) {
@@ -2507,8 +2627,15 @@ private:
                 }
 
                 if (const auto* tr = find_track(scope, ir_node.id, "letter_spacing")) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        if (txt->letter_spacing) bv = eval_number_prop(*txt->letter_spacing, hctx).value_or(1.0);
+                        else if (base_style && base_style->letter_spacing) {
+                            bv = eval_number_prop(*base_style->letter_spacing, hctx).value_or(1.0);
+                        } else bv = 1.0;
+                    }
                     et.letter_spacing =
-                        std::max(0.0, eval_track_number(*tr, scope.sampled_time_sec, hctx).value_or(1.0));
+                        std::max(0.0, eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(1.0));
                 } else if (txt->letter_spacing) {
                     et.letter_spacing =
                         std::max(0.0, eval_number_prop(*txt->letter_spacing, hctx).value_or(1.0));
@@ -2541,8 +2668,12 @@ private:
                     path_scope.ref_w = arc.total_length();
                     auto pctx = make_expr_ctx(path_scope, expr::Axis::Horizontal, true);
                     if (const auto* tr = find_track(scope, ir_node.id, "start_offset")) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = txt->start_offset ? eval_length_prop(*txt->start_offset, pctx).value_or(0.0) : 0.0;
+                        }
                         et.start_offset_px =
-                            eval_track_length(*tr, scope.sampled_time_sec, pctx).value_or(0.0);
+                            eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
                     } else if (txt->start_offset) {
                         et.start_offset_px = eval_length_prop(*txt->start_offset, pctx).value_or(0.0);
                     }
@@ -2631,12 +2762,28 @@ private:
                 const bool has_w = tr_w || img->width.has_value();
                 const bool has_h = tr_h || img->height.has_value();
                 if (has_w) {
-                    ei.width = tr_w ? eval_track_length(*tr_w, scope.sampled_time_sec, hctx).value_or(0.0)
-                                    : eval_length_prop(*img->width, hctx).value_or(0.0);
+                    if (tr_w) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr_w)) {
+                            bv = img->width ? eval_length_prop(*img->width, hctx).value_or(ei.natural_w)
+                                            : ei.natural_w;
+                        }
+                        ei.width = eval_track_length(*tr_w, scope.sampled_time_sec, hctx, bv).value_or(0.0);
+                    } else {
+                        ei.width = eval_length_prop(*img->width, hctx).value_or(0.0);
+                    }
                 }
                 if (has_h) {
-                    ei.height = tr_h ? eval_track_length(*tr_h, scope.sampled_time_sec, vctx).value_or(0.0)
-                                     : eval_length_prop(*img->height, vctx).value_or(0.0);
+                    if (tr_h) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr_h)) {
+                            bv = img->height ? eval_length_prop(*img->height, vctx).value_or(ei.natural_h)
+                                             : ei.natural_h;
+                        }
+                        ei.height = eval_track_length(*tr_h, scope.sampled_time_sec, vctx, bv).value_or(0.0);
+                    } else {
+                        ei.height = eval_length_prop(*img->height, vctx).value_or(0.0);
+                    }
                 }
                 if (!has_w && !has_h) {
                     ei.width = ei.natural_w;
@@ -2658,24 +2805,44 @@ private:
                 const auto* tr_w = find_track(scope, ir_node.id, "width");
                 const auto* tr_h = find_track(scope, ir_node.id, "height");
                 if ((grp->width || tr_w) && (grp->height || tr_h)) {
-                    explicit_w =
-                        tr_w ? eval_track_length(*tr_w, scope.sampled_time_sec, hctx).value_or(0.0)
-                             : eval_length_prop(*grp->width, hctx).value_or(0.0);
-                    explicit_h =
-                        tr_h ? eval_track_length(*tr_h, scope.sampled_time_sec, vctx).value_or(0.0)
-                             : eval_length_prop(*grp->height, vctx).value_or(0.0);
+                    if (tr_w) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr_w)) {
+                            bv = grp->width ? eval_length_prop(*grp->width, hctx).value_or(0.0) : 0.0;
+                        }
+                        explicit_w = eval_track_length(*tr_w, scope.sampled_time_sec, hctx, bv).value_or(0.0);
+                    } else {
+                        explicit_w = eval_length_prop(*grp->width, hctx).value_or(0.0);
+                    }
+                    if (tr_h) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr_h)) {
+                            bv = grp->height ? eval_length_prop(*grp->height, vctx).value_or(0.0) : 0.0;
+                        }
+                        explicit_h = eval_track_length(*tr_h, scope.sampled_time_sec, vctx, bv).value_or(0.0);
+                    } else {
+                        explicit_h = eval_length_prop(*grp->height, vctx).value_or(0.0);
+                    }
                     child_scope.ref_w = explicit_w;
                     child_scope.ref_h = explicit_h;
                     has_explicit = true;
                 }
                 EvaluatedGroup eg;
                 if (const auto* tr = find_track(scope, ir_node.id, "rx")) {
-                    eg.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = grp->rx ? eval_length_prop(*grp->rx, hctx).value_or(0.0) : 0.0;
+                    }
+                    eg.rx = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                 } else if (grp->rx) {
                     eg.rx = eval_length_prop(*grp->rx, hctx).value_or(0.0);
                 }
                 if (const auto* tr = find_track(scope, ir_node.id, "ry")) {
-                    eg.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx).value_or(0.0);
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = grp->ry ? eval_length_prop(*grp->ry, vctx).value_or(0.0) : 0.0;
+                    }
+                    eg.ry = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                 } else if (grp->ry) {
                     eg.ry = eval_length_prop(*grp->ry, vctx).value_or(0.0);
                 }
@@ -2863,13 +3030,25 @@ private:
                     pscope.ref_w = arc_path->total_length();
                     auto pctx = make_expr_ctx(pscope, expr::Axis::Horizontal, true);
                     if (const auto* tr = find_track(scope, ir_node.id, "start_offset")) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pat->start_offset ? eval_length_prop(*pat->start_offset, pctx).value_or(0.0)
+                                                   : 0.0;
+                        }
                         path_start_off =
-                            eval_track_length(*tr, scope.sampled_time_sec, pctx).value_or(0.0);
+                            eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
                     } else if (pat->start_offset) {
                         path_start_off = eval_length_prop(*pat->start_offset, pctx).value_or(0.0);
                     }
                     if (const auto* tr = find_track(scope, ir_node.id, "end_offset")) {
-                        path_end_off = eval_track_length(*tr, scope.sampled_time_sec, pctx)
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pat->end_offset
+                                     ? eval_length_prop(*pat->end_offset, pctx)
+                                           .value_or(arc_path->total_length())
+                                     : arc_path->total_length();
+                        }
+                        path_end_off = eval_track_length(*tr, scope.sampled_time_sec, pctx, bv)
                                            .value_or(arc_path->total_length());
                     } else if (pat->end_offset) {
                         path_end_off = eval_length_prop(*pat->end_offset, pctx)
@@ -2898,14 +3077,24 @@ private:
                 double polar_sweep_deg = 360.0;
                 if (pat->mode == ir::PatternMode::Polar) {
                     if (const auto* tr = find_track(scope, ir_node.id, "start_angle")) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pat->start_angle ? eval_angle_prop(*pat->start_angle, hctx).value_or(0.0)
+                                                  : 0.0;
+                        }
                         polar_start_deg =
-                            eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(0.0);
+                            eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                     } else if (pat->start_angle) {
                         polar_start_deg = eval_angle_prop(*pat->start_angle, hctx).value_or(0.0);
                     }
                     if (const auto* tr = find_track(scope, ir_node.id, "sweep")) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pat->sweep ? eval_angle_prop(*pat->sweep, hctx).value_or(360.0)
+                                            : 360.0;
+                        }
                         polar_sweep_deg =
-                            eval_track_angle(*tr, scope.sampled_time_sec, hctx).value_or(360.0);
+                            eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(360.0);
                     } else if (pat->sweep) {
                         polar_sweep_deg = eval_angle_prop(*pat->sweep, hctx).value_or(360.0);
                     }
@@ -2954,13 +3143,23 @@ private:
                         if (pat->mode == ir::PatternMode::Linear) {
                             double sx = 0.0, sy = 0.0;
                             if (const auto* tr = find_track(scope, ir_node.id, "step_x")) {
-                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx)
+                                std::optional<double> bv;
+                                if (track_uses_base(*tr)) {
+                                    bv = pat->step_x ? eval_length_prop(*pat->step_x, ihctx).value_or(0.0)
+                                                     : 0.0;
+                                }
+                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx, bv)
                                          .value_or(0.0);
                             } else if (pat->step_x) {
                                 sx = eval_length_prop(*pat->step_x, ihctx).value_or(0.0);
                             }
                             if (const auto* tr = find_track(scope, ir_node.id, "step_y")) {
-                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx)
+                                std::optional<double> bv;
+                                if (track_uses_base(*tr)) {
+                                    bv = pat->step_y ? eval_length_prop(*pat->step_y, ivctx).value_or(0.0)
+                                                     : 0.0;
+                                }
+                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx, bv)
                                          .value_or(0.0);
                             } else if (pat->step_y) {
                                 sy = eval_length_prop(*pat->step_y, ivctx).value_or(0.0);
@@ -2981,7 +3180,12 @@ private:
                                 polar_start_deg + polar_sweep_deg * (static_cast<double>(i) / denom);
                             double rad_px = 0.0;
                             if (const auto* tr = find_track(scope, ir_node.id, "radius")) {
-                                rad_px = eval_track_length(*tr, scope.sampled_time_sec, idctx)
+                                std::optional<double> bv;
+                                if (track_uses_base(*tr)) {
+                                    bv = pat->radius ? eval_length_prop(*pat->radius, idctx).value_or(0.0)
+                                                     : 0.0;
+                                }
+                                rad_px = eval_track_length(*tr, scope.sampled_time_sec, idctx, bv)
                                              .value_or(0.0);
                             } else if (pat->radius) {
                                 rad_px = eval_length_prop(*pat->radius, idctx).value_or(0.0);
@@ -3002,13 +3206,23 @@ private:
                                 expr::ExprValue::number(static_cast<double>(c));
                             double sx = 0.0, sy = 0.0;
                             if (const auto* tr = find_track(scope, ir_node.id, "step_x")) {
-                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx)
+                                std::optional<double> bv;
+                                if (track_uses_base(*tr)) {
+                                    bv = pat->step_x ? eval_length_prop(*pat->step_x, ihctx).value_or(0.0)
+                                                     : 0.0;
+                                }
+                                sx = eval_track_length(*tr, scope.sampled_time_sec, ihctx, bv)
                                          .value_or(0.0);
                             } else if (pat->step_x) {
                                 sx = eval_length_prop(*pat->step_x, ihctx).value_or(0.0);
                             }
                             if (const auto* tr = find_track(scope, ir_node.id, "step_y")) {
-                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx)
+                                std::optional<double> bv;
+                                if (track_uses_base(*tr)) {
+                                    bv = pat->step_y ? eval_length_prop(*pat->step_y, ivctx).value_or(0.0)
+                                                     : 0.0;
+                                }
+                                sy = eval_track_length(*tr, scope.sampled_time_sec, ivctx, bv)
                                          .value_or(0.0);
                             } else if (pat->step_y) {
                                 sy = eval_length_prop(*pat->step_y, ivctx).value_or(0.0);
@@ -3111,13 +3325,17 @@ private:
                     double vx = 0.0;
                     double vy = 0.0;
                     if (const auto* trx = find_track(scope, ir_node.id, "vertices." + v.id + ".x")) {
-                        vx = eval_track_length(*trx, scope.sampled_time_sec, hctx).value_or(0.0);
+                        std::optional<double> bv;
+                        if (track_uses_base(*trx)) bv = eval_length_prop(v.x, hctx).value_or(0.0);
+                        vx = eval_track_length(*trx, scope.sampled_time_sec, hctx, bv).value_or(0.0);
                     } else {
                         vx = eval_length_prop(v.x, hctx).value_or(0.0);
                     }
                     if (const auto* try_ =
                             find_track(scope, ir_node.id, "vertices." + v.id + ".y")) {
-                        vy = eval_track_length(*try_, scope.sampled_time_sec, vctx).value_or(0.0);
+                        std::optional<double> bv;
+                        if (track_uses_base(*try_)) bv = eval_length_prop(v.y, vctx).value_or(0.0);
+                        vy = eval_track_length(*try_, scope.sampled_time_sec, vctx, bv).value_or(0.0);
                     } else {
                         vy = eval_length_prop(v.y, vctx).value_or(0.0);
                     }
