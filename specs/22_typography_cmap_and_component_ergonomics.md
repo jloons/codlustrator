@@ -1,6 +1,6 @@
 # Stage 22 — Typography Metrics, Glyph Validation & Component Ergonomics
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 5  
 **Motivation:** Across `v0.2.0` and `v0.2.1` evaluation rounds (`hx-flyer`, `cfd-flyer`, `apple`), four recurring typography & component ergonomics gaps caused visual misalignment, silent defects, or repeated rework: (1) `line_height` multiplied native font `hhea` metrics, causing `Saira` to overflow cards (`FR-008`, 2 rounds); (2) ThorVG places text `y = 0` at `hhea.ascent`, introducing large empty space above capitals (`22.3%` of em in `Nova Square`, `44.7%` in `Saira`) that shifts titles visually downward when positioned by `x`/`y`; (3) Unicode symbols missing from a font's `cmap` rendered silently as tofu boxes (`▯`) even under `check --strict`; and (4) components lacked `bounds: auto`, unused-parameter diagnostics, and collision warnings for custom anchors differing from built-ins only by `_` vs `-`.
 

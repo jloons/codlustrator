@@ -7,7 +7,7 @@
 ## Supported Types (`libs/expr/value.h`)
 
 - `Number` (`double`)
-- `Length` (`px`, `mm`, `cm`, `in`, `pt`, `%`)
+- `Length` (`px`, `mm`, `cm`, `in`, `pt`, `%`, `em`)
 - `Angle` (`deg`, `rad`)
 - `Color` (`RGBA` `uint8_t`, hex `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`, `transparent`/`none`)
 - `String`, `Bool`, `PaletteRef`
@@ -22,6 +22,7 @@ Relative `%` resolves according to `ExprContext::axis`:
 - `Vertical`: `%` of `ref_h`
 - `Diagonal`: `%` of `sqrt(ref_w^2 + ref_h^2) / sqrt(2)` (SVG convention)
 - When `allow_percent == false` (root artboard dimensions), any `%` emits `E305`.
+- Font-relative `em` resolves as `amount * ExprContext::em_px` (enabled in `line_height`, relative to resolved font `size`); using `em` when `em_px <= 0.0` emits `E305`.
 
 ## Operators & Literal-`0` Identity
 
@@ -46,4 +47,4 @@ Relative `%` resolves according to `ExprContext::axis`:
 | `E302` | Type or unit mismatch (e.g., `10px * 20px` or `10px + #ff0000`) |
 | `E303` | Division or modulo by zero, or math domain error (e.g., `sqrt(-1)`, non-finite `pow`/`choose` index) |
 | `E304` | Unknown function or wrong argument count |
-| `E305` | Percentage unit `%` disallowed in context (e.g., root artboard) |
+| `E305` | Percentage unit `%` disallowed in context (e.g., root artboard) or `em` used outside a font-relative property |

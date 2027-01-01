@@ -33,7 +33,7 @@ Loads and evaluates the project (including real glyph text measurement) without 
 - `--param <key>=<value>`: Override a scene/template parameter (repeatable)
 - `--palette <ref>`: Override active palette (e.g., `@palettes/warm-paper`)
 - `--dpi <number>`: Override DPI for physical units (`mm`, `cm`, `in`, `pt`)
-- `--strict`: Promote portability, bounds, and text overflow warnings (`W310`, `W410`, `W412`) to errors (`E312`, `E410`, `E412`)
+- `--strict`: Promote portability, missing-glyph, bounds, text overflow, unused-param, and shadowed-anchor warnings (`W310`, `W311`, `W410`, `W412`, `W415`, `W416`) to errors (`E312`, `E311`, `E410`, `E412`, `E415`, `E416`)
 - `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
 ### `codlustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>] [--storyboard <cols>x<rows>]`
@@ -55,7 +55,7 @@ Evaluates the entry scene(s) and writes PNG, animated GIF, PNG frame-sequence, o
 Evaluates the scene and writes artboard metadata, dot-qualified hierarchical world bounding boxes, optional transform/paint details, and optional named anchor coordinates cleanly to `stdout` (warnings/errors go to `stderr`).
 - `--format <toon|json>`: Output format (default: `toon`, compact and parseable by `libs/toon/`)
 - `--anchors`: Include the `anchors` table/array with resolved world positions and qualified node IDs
-- `--details`: Include decomposed local `rotate`, `scale_x`, `scale_y`, evaluated `fill`/`stroke` summaries, and `path_sample` (`sample_x`, `sample_y`, `tangent_deg`) on `pattern` (`mode: path`) children
+- `--details`: Include decomposed local `rotate`, `scale_x`, `scale_y`, evaluated `fill`/`stroke` summaries, `path_sample` (`sample_x`, `sample_y`, `tangent_deg`) on `pattern` (`mode: path`) children, `line_advance_px` on `text` nodes, and `path_length`/`path_overflow` (`mode`, `clipped`) on curved `text.path` nodes
 - `--depth <N>`: Limit node tree traversal depth (`1` = top-level scene nodes only)
 - `--filter <glob>`: Filter nodes and anchors by glob (`*`, `?`) or prefix on qualified node IDs
 - `--summary`: Collapse expanded children of `pattern`, `polymesh`, and `use` nodes into their parent row with a `children` count

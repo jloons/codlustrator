@@ -46,7 +46,7 @@ Derived from empirical `v0.2.1` standalone agent evaluation rounds (see [feedbac
 | Stage | Spec | Status | Focus |
 | --- | --- | --- | --- |
 | 21 | [21_expressions_patterns_and_radial_gradients.md](21_expressions_patterns_and_radial_gradients.md) | `done` | `%`/comparisons/`if()`/`choose()`/literal-`0` identity (`FR-017`), deterministic `pattern` jitter, elliptical `radial` (`rx`/`ry`/`angle`) |
-| 22 | [22_typography_cmap_and_component_ergonomics.md](22_typography_cmap_and_component_ergonomics.md) | `planned` | `line_height` `Length`/`em` (`FR-008`), `text_box: cap\|ascent\|tight`, SFNT `cmap` missing-glyph `W311`, `bounds: auto`, unused-param `W415`, anchor-shadow `W416` |
+| 22 | [22_typography_cmap_and_component_ergonomics.md](22_typography_cmap_and_component_ergonomics.md) | `done` | `line_height` `Length`/`em` (`FR-008`), `text_box: cap\|ascent\|tight`, SFNT `cmap` missing-glyph `W311`, `bounds: auto`, unused-param `W415`, anchor-shadow `W416` |
 | 23 | [23_cli_discovery_and_toon_formatter.md](23_cli_discovery_and_toon_formatter.md) | `planned` | `codlustrator info`, `codlustrator fmt --fix-counts` (`FR-011`), full-timeline exit-bounds sampling |
 
 ## Completion Checklist per Stage
