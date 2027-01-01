@@ -1243,6 +1243,25 @@ private:
         return ir::TextPathOverflow::Auto;
     }
 
+    ir::TextBaseline parse_text_baseline(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222",
+                             "'text_baseline' must be 'alphabetic', 'middle', 'top', or 'bottom'",
+                             n.span);
+            return ir::TextBaseline::Alphabetic;
+        }
+        const std::string& s = n.as_string();
+        if (s == "alphabetic") return ir::TextBaseline::Alphabetic;
+        if (s == "middle") return ir::TextBaseline::Middle;
+        if (s == "top") return ir::TextBaseline::Top;
+        if (s == "bottom") return ir::TextBaseline::Bottom;
+        diags_.add_error("E222",
+                         "unknown text_baseline '" + s +
+                             "' (expected 'alphabetic', 'middle', 'top', or 'bottom')",
+                         n.span);
+        return ir::TextBaseline::Alphabetic;
+    }
+
     ir::NumberProp parse_italic_prop(const toon::DocNode& n) {
         if (n.is_bool()) {
             return ir::NumberProp::literal(n.as_bool() ? 0.18 : 0.0, n.span);
@@ -1464,6 +1483,12 @@ private:
         }
         if (const auto* it = obj.get("italic")) {
             style.italic = parse_italic_prop(*it);
+        }
+        if (const auto* tb = obj.get("text_baseline")) {
+            style.text_baseline = parse_text_baseline(*tb);
+        }
+        if (const auto* bo = obj.get("baseline_offset")) {
+            style.baseline_offset = parse_length_prop(*bo);
         }
         if (const auto* effs = obj.get("effects")) {
             style.effects = parse_effects_list(*effs);
@@ -2239,6 +2264,12 @@ private:
             if (const auto* po = obj.get("path_overflow")) {
                 t.path_overflow = parse_text_path_overflow(*po);
             }
+            if (const auto* tb = obj.get("text_baseline")) {
+                t.text_baseline = parse_text_baseline(*tb);
+            }
+            if (const auto* bo = obj.get("baseline_offset")) {
+                t.baseline_offset = parse_length_prop(*bo);
+            }
             node.payload = std::move(t);
         } else if (type == "image") {
             const auto* src = obj.get("src");
@@ -2318,7 +2349,48 @@ private:
 
             if (const auto* cnt = obj.get("count")) pat.count = parse_number_prop(*cnt);
             if (const auto* st = obj.get("step")) {
-                parse_vec2_length(*st, "step", pat.step_x, pat.step_y);
+                if (pat.mode == ir::PatternMode::Path) {
+                    if (st->is_array()) {
+                        diags_.add_error(
+                            "E222",
+                            "path pattern 'step' must be a scalar Length, not [dx, dy]",
+                            st->span);
+                    } else {
+                        pat.path_step = parse_length_prop(*st);
+                    }
+                } else {
+                    parse_vec2_length(*st, "step", pat.step_x, pat.step_y);
+                }
+            }
+            if (const auto* offs = obj.get("offsets")) {
+                if (!offs->is_array() || offs->as_array().empty()) {
+                    diags_.add_error("E222",
+                                     "pattern 'offsets' must be a non-empty array of lengths",
+                                     offs->span);
+                } else {
+                    pat.offsets.reserve(offs->as_array().size());
+                    for (const auto& el : offs->as_array()) {
+                        pat.offsets.push_back(parse_length_prop(el));
+                    }
+                }
+            }
+            if (const auto* se = obj.get("spacing_ease")) {
+                if (!se->is_string()) {
+                    diags_.add_error(
+                        "E222",
+                        "pattern 'spacing_ease' must be an easing string (linear, ease-in, "
+                        "ease-out, ease-in-out, step, or cubic(x1,y1,x2,y2))",
+                        se->span);
+                } else if (auto parsed_ease = parse_easing_spec(se->as_string())) {
+                    pat.spacing_ease = *parsed_ease;
+                } else {
+                    diags_.add_error(
+                        "E222",
+                        "invalid pattern 'spacing_ease' '" + se->as_string() +
+                            "' (expected linear, ease-in, ease-out, ease-in-out, step, or "
+                            "cubic(x1,y1,x2,y2))",
+                        se->span);
+                }
             }
             if (const auto* rad = obj.get("radius")) pat.radius = parse_length_prop(*rad);
             if (const auto* sa = obj.get("start_angle")) pat.start_angle = parse_angle_prop(*sa);
@@ -2337,6 +2409,45 @@ private:
                     diags_.add_error("E222", "pattern 'align_rotation' must be a boolean",
                                      ar->span);
                 }
+            }
+            if (const auto* ao = obj.get("align_origin")) {
+                if (ao->is_bool()) {
+                    pat.align_origin = ao->as_bool();
+                } else {
+                    diags_.add_error("E222", "pattern 'align_origin' must be a boolean", ao->span);
+                }
+            }
+            if (const auto* anc = obj.get("anchor")) {
+                if (!anc->is_string() || anc->as_string().empty()) {
+                    diags_.add_error("E222", "pattern 'anchor' must be a non-empty anchor name",
+                                     anc->span);
+                } else {
+                    const std::string& aname = anc->as_string();
+                    bool valid_name = true;
+                    for (char ch : aname) {
+                        const unsigned char c = static_cast<unsigned char>(ch);
+                        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                              (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+                            valid_name = false;
+                            break;
+                        }
+                    }
+                    if (!valid_name) {
+                        diags_.add_error("E222",
+                                         "invalid pattern 'anchor' name '" + aname +
+                                             "' (expected [A-Za-z0-9_-]+)",
+                                         anc->span);
+                    } else {
+                        pat.anchor = aname;
+                        pat.anchor_span = anc->span;
+                    }
+                }
+            }
+            if (pat.align_origin && pat.anchor.has_value()) {
+                diags_.add_error(
+                    "E222",
+                    "pattern cannot specify both 'align_origin: true' and 'anchor'; use one",
+                    pat.anchor_span);
             }
 
             if (const auto* items = obj.get("items")) {
@@ -2412,8 +2523,15 @@ private:
                         ov.span = f.value.span;
                         if (const auto* v = f.value.get("x")) ov.x = parse_length_prop(*v);
                         if (const auto* v = f.value.get("y")) ov.y = parse_length_prop(*v);
+                        if (const auto* v = f.value.get("origin")) ov.origin = parse_origin(*v);
                         if (const auto* v = f.value.get("rotate")) ov.rotate = parse_angle_prop(*v);
                         if (const auto* v = f.value.get("scale")) ov.scale = parse_number_prop(*v);
+                        if (const auto* v = f.value.get("scale_x")) {
+                            ov.scale_x = parse_number_prop(*v);
+                        }
+                        if (const auto* v = f.value.get("scale_y")) {
+                            ov.scale_y = parse_number_prop(*v);
+                        }
                         if (const auto* v = f.value.get("opacity")) {
                             ov.opacity = parse_number_prop(*v);
                         }
@@ -2421,26 +2539,111 @@ private:
                         if (const auto* v = f.value.get("fill")) {
                             ov.fill = parse_paint_prop(*v, true);
                         }
+                        if (const auto* v = f.value.get("ref")) {
+                            if (!v->is_string() || v->as_string().empty()) {
+                                diags_.add_error(
+                                    "E222",
+                                    "pattern override 'ref' must be a non-empty component ref",
+                                    v->span);
+                            } else {
+                                ov.ref = v->as_string();
+                                ov.ref_span = v->span;
+                            }
+                        }
                         if (const auto* v = f.value.get("with")) ov.with = parse_with_bindings(*v);
                         pat.overrides.push_back(std::move(ov));
                     }
                 }
             }
 
-            // Mode-specific required checks.
+            // Mode-specific required & conflict checks.
+            const bool has_count_key = (obj.get("count") != nullptr);
+            const bool has_step_key = (obj.get("step") != nullptr);
+            const bool has_offsets_key = (obj.get("offsets") != nullptr);
+            const bool has_items_key = (obj.get("items") != nullptr);
             if (pat.mode == ir::PatternMode::Linear && (!pat.count || !pat.step_x)) {
                 diags_.add_error("E222", "linear pattern requires 'count' and 'step'", obj.span);
-            } else if (pat.mode == ir::PatternMode::Polar && (!pat.count || !pat.radius)) {
-                diags_.add_error("E222", "polar pattern requires 'count' and 'radius'", obj.span);
+            } else if (pat.mode == ir::PatternMode::Polar) {
+                if (!pat.radius) {
+                    diags_.add_error("E222", "polar pattern requires 'radius'", obj.span);
+                }
+                if (has_count_key && has_items_key) {
+                    diags_.add_error(
+                        "E222",
+                        "polar pattern cannot specify both 'count' and 'items'; use one",
+                        obj.span);
+                } else if (!has_count_key && !has_items_key) {
+                    diags_.add_error("E222",
+                                     "polar pattern requires either 'count' or 'items'",
+                                     obj.span);
+                } else if (has_items_key && pat.items.empty()) {
+                    diags_.add_error("E222", "polar pattern 'items' must be non-empty",
+                                     obj.get("items")->span);
+                }
             } else if (pat.mode == ir::PatternMode::Grid &&
                        (!pat.rows || !pat.cols || !pat.step_x)) {
                 diags_.add_error("E222", "grid pattern requires 'rows', 'cols', and 'step'",
                                  obj.span);
-            } else if (pat.mode == ir::PatternMode::Path && (!pat.count || !pat.path)) {
-                diags_.add_error("E222", "path pattern requires 'count' and 'path'", obj.span);
-            } else if (pat.mode == ir::PatternMode::Items && pat.items.empty()) {
-                diags_.add_error("E222", "items pattern requires a non-empty 'items' table",
-                                 obj.span);
+            } else if (pat.mode == ir::PatternMode::Path) {
+                if (!pat.path) {
+                    diags_.add_error("E222", "path pattern requires 'path'", obj.span);
+                }
+                const int placement_modes = (has_count_key ? 1 : 0) + (has_step_key ? 1 : 0) +
+                                            (has_offsets_key ? 1 : 0);
+                if (placement_modes != 1) {
+                    diags_.add_error(
+                        "E222",
+                        "path pattern requires exactly one of 'count', 'step', or 'offsets'",
+                        obj.span);
+                }
+                if (has_offsets_key) {
+                    if (const auto* f = obj.get("start_offset")) {
+                        diags_.add_error(
+                            "E222",
+                            "path pattern 'start_offset' cannot be combined with 'offsets'",
+                            f->span);
+                    }
+                    if (const auto* f = obj.get("end_offset")) {
+                        diags_.add_error(
+                            "E222",
+                            "path pattern 'end_offset' cannot be combined with 'offsets'",
+                            f->span);
+                    }
+                    if (const auto* f = obj.get("spacing_ease")) {
+                        diags_.add_error(
+                            "E222",
+                            "path pattern 'spacing_ease' cannot be combined with 'offsets'",
+                            f->span);
+                    }
+                }
+            } else if (pat.mode == ir::PatternMode::Items) {
+                if (pat.items.empty()) {
+                    diags_.add_error("E222", "items pattern requires a non-empty 'items' table",
+                                     obj.span);
+                }
+                if (pat.path.has_value()) {
+                    for (size_t ri = 0; ri < pat.items.size(); ++ri) {
+                        bool has_t = false;
+                        bool has_off = false;
+                        for (const auto& col : pat.items[ri].columns) {
+                            if (col.name == "t") has_t = true;
+                            else if (col.name == "offset") has_off = true;
+                        }
+                        if (has_t && has_off) {
+                            diags_.add_error(
+                                "E222",
+                                "items+path row " + std::to_string(ri) +
+                                    " cannot specify both 't' and 'offset' columns",
+                                pat.items[ri].span);
+                        } else if (!has_t && !has_off) {
+                            diags_.add_error(
+                                "E222",
+                                "items+path row " + std::to_string(ri) +
+                                    " requires either a 't' or 'offset' column",
+                                pat.items[ri].span);
+                        }
+                    }
+                }
             }
 
             // Reject mode-incompatible pattern fields instead of silently ignoring them.
@@ -2457,18 +2660,29 @@ private:
                                           pat.mode == ir::PatternMode::Polar ||
                                           pat.mode == ir::PatternMode::Path);
             check_mode_field("step", pat.mode == ir::PatternMode::Linear ||
-                                         pat.mode == ir::PatternMode::Grid);
+                                         pat.mode == ir::PatternMode::Grid ||
+                                         pat.mode == ir::PatternMode::Path);
+            check_mode_field("offsets", pat.mode == ir::PatternMode::Path);
+            check_mode_field("spacing_ease", pat.mode == ir::PatternMode::Path);
             check_mode_field("radius", pat.mode == ir::PatternMode::Polar);
             check_mode_field("start_angle", pat.mode == ir::PatternMode::Polar);
             check_mode_field("sweep", pat.mode == ir::PatternMode::Polar);
             check_mode_field("rows", pat.mode == ir::PatternMode::Grid);
             check_mode_field("cols", pat.mode == ir::PatternMode::Grid);
-            check_mode_field("path", pat.mode == ir::PatternMode::Path);
-            check_mode_field("start_offset", pat.mode == ir::PatternMode::Path);
-            check_mode_field("end_offset", pat.mode == ir::PatternMode::Path);
-            check_mode_field("align_rotation", pat.mode == ir::PatternMode::Polar ||
-                                                   pat.mode == ir::PatternMode::Path);
-            check_mode_field("items", pat.mode == ir::PatternMode::Items);
+            check_mode_field("path", pat.mode == ir::PatternMode::Path ||
+                                         pat.mode == ir::PatternMode::Items);
+            check_mode_field("start_offset",
+                             pat.mode == ir::PatternMode::Path ||
+                                 (pat.mode == ir::PatternMode::Items && pat.path.has_value()));
+            check_mode_field("end_offset",
+                             pat.mode == ir::PatternMode::Path ||
+                                 (pat.mode == ir::PatternMode::Items && pat.path.has_value()));
+            check_mode_field("align_rotation",
+                             pat.mode == ir::PatternMode::Polar ||
+                                 pat.mode == ir::PatternMode::Path ||
+                                 (pat.mode == ir::PatternMode::Items && pat.path.has_value()));
+            check_mode_field("items", pat.mode == ir::PatternMode::Items ||
+                                          pat.mode == ir::PatternMode::Polar);
 
             const auto* proto = obj.get("node");
             if (!proto || !proto->is_object()) {
@@ -2480,6 +2694,15 @@ private:
                 pat.template_node = std::make_shared<ir::NodeIR>(std::move(*parsed_proto));
             } else {
                 return std::nullopt;
+            }
+            for (const auto& ov : pat.overrides) {
+                if (ov.ref.has_value() &&
+                    !std::holds_alternative<ir::UseIR>(pat.template_node->payload)) {
+                    diags_.add_error(
+                        "E222",
+                        "pattern override 'ref' is only valid when prototype node has 'type: use'",
+                        ov.ref_span);
+                }
             }
             node.payload = std::move(pat);
         } else if (type == "polymesh") {
