@@ -27,13 +27,13 @@ Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore
 Loads and evaluates the project (including real glyph text measurement) without rasterizing pixels. Emits compiler-style diagnostics (`file:line:col: error[E...]: ...`) to `stderr`.
 - `[entry]`: Optional; accepts a short key from `entries:` in `project.toon`, `@art/...`, or a canonical ID (default: `entries.default`).
 - `--all`: Validate all entries declared in `project.toon` plus every `.toon` file in the project (cannot be combined with an explicit `[entry]`).
-- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard. Suppressed when `artboard.clip: true`; animation-aware when `timeline:` is present (emits `N410` note for nodes that animate into view).
+- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard, and warn (`W412`, or `E412` error under `--strict`) when wrapped `text` nodes overflow `max_height` (checked even when `artboard.clip: true`). Out-of-bounds checks are suppressed when `artboard.clip: true` and animation-aware when `timeline:` is present (emits `N410` note for nodes that animate into view).
 - `--time <t>`: Evaluate scene at animation timestamp `t`.
 - `-p, --project <dir>`: Project root directory (default: `.`)
 - `--param <key>=<value>`: Override a scene/template parameter (repeatable)
 - `--palette <ref>`: Override active palette (e.g., `@palettes/warm-paper`)
 - `--dpi <number>`: Override DPI for physical units (`mm`, `cm`, `in`, `pt`)
-- `--strict`: Promote portability & bounds warnings (`W310`, `W410`) to errors (`E312`, `E410`)
+- `--strict`: Promote portability, bounds, and text overflow warnings (`W310`, `W410`, `W412`) to errors (`E312`, `E410`, `E412`)
 - `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
 ### `codlustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>] [--storyboard <cols>x<rows>]`
@@ -59,7 +59,7 @@ Evaluates the scene and writes artboard metadata, dot-qualified hierarchical wor
 - `--depth <N>`: Limit node tree traversal depth (`1` = top-level scene nodes only)
 - `--filter <glob>`: Filter nodes and anchors by glob (`*`, `?`) or prefix on qualified node IDs
 - `--summary`: Collapse expanded children of `pattern`, `polymesh`, and `use` nodes into their parent row with a `children` count
-- `--check-bounds`: Emit `W410` warnings (`E410` errors under `--strict`) for visible unclipped nodes outside the artboard (respects `artboard.clip: true` and timeline animation entrances via `N410`)
+- `--check-bounds`: Emit `W410` warnings (`E410` errors under `--strict`) for visible unclipped nodes outside the artboard (respects `artboard.clip: true` and timeline animation entrances via `N410`) and `W412` warnings (`E412` errors under `--strict`) for wrapped `text` nodes that overflow `max_height` (checked even when `artboard.clip: true`)
 - `--time <t>`: Evaluate scene at animation timestamp `t` (e.g., `0.5s`, `500ms`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
