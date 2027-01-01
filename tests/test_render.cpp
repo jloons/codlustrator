@@ -1069,3 +1069,111 @@ timeline:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer composites translucent blend modes (opacity < 1.0 and alpha() inside effects groups) accurately") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_blend_alpha_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: blend-alpha\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 300px
+  height: 120px
+  background: #FBF8F3
+nodes:
+  // Case 1 (hx-flyer): multiply with opacity 0.65 over light cream #FBF8F3
+  - id: mult_op
+    type: rect
+    x: 10px
+    y: 10px
+    width: 80px
+    height: 80px
+    fill: #FDE7B2
+    opacity: 0.65
+    blend: multiply
+
+  // Case 2 (hanging-vine): alpha(#071c12, 0.24) + multiply inside group with drop_shadow
+  - id: leaf_group
+    type: group
+    x: 110px
+    y: 10px
+    effects:
+      - type: drop_shadow
+        color: #000000
+        opacity: 0.25
+        offset: [2px, 4px]
+        blur: 4px
+    nodes:
+      - id: leaf_base
+        type: rect
+        x: 0px
+        y: 0px
+        width: 80px
+        height: 80px
+        fill: #3d9b64
+      - id: lower_fold
+        type: path
+        d: "M 0 0 L 80 0 L 80 80 L 0 80 Z"
+        fill: "alpha(#071c12, 0.24)"
+        blend: multiply
+
+  // Case 3 (hx-flyer): screen with opacity 0.5 over teal #1A8A9D
+  - id: teal_bg
+    type: rect
+    x: 210px
+    y: 10px
+    width: 80px
+    height: 80px
+    fill: #1A8A9D
+  - id: screen_op
+    type: rect
+    x: 210px
+    y: 10px
+    width: 80px
+    height: 80px
+    fill: #E85D38
+    opacity: 0.5
+    blend: screen
+)TOON");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+    auto rendered = render::render_scene(session, ev.value());
+    INFO(rendered.diagnostics().format_all());
+    REQUIRE(rendered.ok());
+
+    // 1. Expected ~(250, 233, 195), NOT dark brown/olive
+    const auto p1 = sample_pixel(rendered.value(), 50, 50);
+    CHECK(p1.r >= 240);
+    CHECK(p1.g >= 220);
+    CHECK(p1.b >= 180);
+
+    // 2. Expected ~(47, 122, 78) subtle green shading, NOT solid black (#000000)
+    const auto p2 = sample_pixel(rendered.value(), 150, 50);
+    CHECK(p2.g >= 100);
+    CHECK(p2.g <= 145);
+    CHECK(p2.g > p2.r + 40);
+
+    // 3. Expected ~(130, 160, 168) brightened pastel blend, NOT darkened gray
+    const auto p3 = sample_pixel(rendered.value(), 250, 50);
+    CHECK(p3.r >= 110);
+    CHECK(p3.g >= 145);
+    CHECK(p3.b >= 155);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
