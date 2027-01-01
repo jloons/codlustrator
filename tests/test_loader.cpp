@@ -1489,3 +1489,117 @@ timeline:
         CHECK(found_dup);
     }
 }
+
+TEST_CASE("Loader Stage 21: pattern jitter fields and elliptical radial gradient validation") {
+    using namespace codlustrator::loader;
+
+    SUBCASE("pattern jitter fields parse cleanly") {
+        TempDir tmp("s21_pat_jitter");
+        tmp.write_file("project.toon", "name: s21-pat\nversion: 0.1.0\n");
+        tmp.write_file("art/main.toon", R"(
+kind: scene
+artboard: { width: 300px, height: 200px }
+nodes:
+  - id: scatter
+    type: pattern
+    mode: grid
+    rows: 2
+    cols: 3
+    step: [40px, 40px]
+    jitter_x: 6px
+    jitter_y: 4px
+    jitter_rotate: 12deg
+    jitter_scale: 0.25
+    seed: 42
+    node:
+      type: rect
+      width: 10px
+      height: 10px
+      fill: #ff5500
+)");
+        auto loaded = load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+        const auto* pat =
+            std::get_if<ir::PatternIR>(&loaded.value().graphics[0].nodes[0].payload);
+        REQUIRE(pat != nullptr);
+        CHECK(pat->jitter_x.has_value());
+        CHECK(pat->jitter_y.has_value());
+        CHECK(pat->jitter_rotate.has_value());
+        CHECK(pat->jitter_scale.has_value());
+        CHECK(pat->seed.has_value());
+    }
+
+    SUBCASE("elliptical radial accepts rx+ry+angle and rejects partial or conflicting mixes") {
+        auto load_fill = [&](const std::string& name, const std::string& fill_block) {
+            TempDir tmp(name);
+            tmp.write_file("project.toon", "name: s21-rad\nversion: 0.1.0\n");
+            tmp.write_file("art/main.toon",
+                           "kind: scene\nartboard: { width: 200px, height: 100px }\nnodes:\n"
+                           "  - id: e\n    type: ellipse\n    rx: 80px\n    ry: 30px\n" +
+                               fill_block);
+            return load_project(tmp.path);
+        };
+
+        auto ok_res = load_fill("s21_rad_ok", R"(
+    fill:
+      type: radial
+      center: [50%, 50%]
+      rx: 50%
+      ry: 50%
+      angle: 15deg
+      stops[2]{offset,color}:
+        0%,#ffffff
+        100%,#000000
+)");
+        INFO(ok_res.diagnostics().format_all());
+        CHECK(ok_res.ok());
+
+        auto only_rx = load_fill("s21_rad_rx_only", R"(
+    fill:
+      type: radial
+      rx: 50%
+      stops[2]{offset,color}:
+        0%,#ffffff
+        100%,#000000
+)");
+        CHECK_FALSE(only_rx.ok());
+        bool has_e221_rx = false;
+        for (const auto& d : only_rx.diagnostics().items()) {
+            if (d.code == "E221") has_e221_rx = true;
+        }
+        CHECK(has_e221_rx);
+
+        auto only_ry = load_fill("s21_rad_ry_only", R"(
+    fill:
+      type: radial
+      ry: 50%
+      stops[2]{offset,color}:
+        0%,#ffffff
+        100%,#000000
+)");
+        CHECK_FALSE(only_ry.ok());
+        bool has_e221_ry = false;
+        for (const auto& d : only_ry.diagnostics().items()) {
+            if (d.code == "E221") has_e221_ry = true;
+        }
+        CHECK(has_e221_ry);
+
+        auto mix_r = load_fill("s21_rad_mix", R"(
+    fill:
+      type: radial
+      r: 50%
+      rx: 50%
+      ry: 30%
+      stops[2]{offset,color}:
+        0%,#ffffff
+        100%,#000000
+)");
+        CHECK_FALSE(mix_r.ok());
+        bool has_e221_mix = false;
+        for (const auto& d : mix_r.diagnostics().items()) {
+            if (d.code == "E221") has_e221_mix = true;
+        }
+        CHECK(has_e221_mix);
+    }
+}

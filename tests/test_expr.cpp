@@ -177,11 +177,123 @@ TEST_CASE("Expr: strip_length_unit interpolation and descriptive E302 hints") {
     REQUIRE(no_unit.ok());
     CHECK(no_unit.value() == "M 100 0");
 
-    auto bad_zero = eval_expression("0 - $r", {}, ctx);
+    // Stage 21 (FR-017): exact numeric literal 0 acts as additive identity with Length and Angle.
+    auto zero_sub_len = eval_expression("0 - $r", {}, ctx);
+    REQUIRE(zero_sub_len.ok());
+    CHECK(zero_sub_len.value().is_length());
+    CHECK(zero_sub_len.value().as_length().amount == doctest::Approx(-100.0));
+
+    auto path_zero = eval_interpolated_string("M ${0 - $r * 0.5} 0", {}, ctx, true);
+    REQUIRE(path_zero.ok());
+    CHECK(path_zero.value() == "M -50 0");
+
+    // Non-literal Number variable holding 0 still rejects with E302 + helpful 0px hint.
+    ExprContext ctx_var = ctx;
+    ctx_var.lookup_var = [](std::string_view name) -> std::optional<ExprValue> {
+        if (name == "r") return ExprValue::length(100.0, LengthUnit::Px);
+        if (name == "zero_var") return ExprValue::number(0.0);
+        return std::nullopt;
+    };
+    auto bad_zero = eval_expression("$zero_var - $r", {}, ctx_var);
     CHECK_FALSE(bad_zero.ok());
     REQUIRE_FALSE(bad_zero.diagnostics().items().empty());
     CHECK(bad_zero.diagnostics().items()[0].code == "E302");
     CHECK(bad_zero.diagnostics().items()[0].message.find("Number") != std::string::npos);
     CHECK(bad_zero.diagnostics().items()[0].message.find("Length") != std::string::npos);
     CHECK(bad_zero.diagnostics().items()[0].message.find("0px") != std::string::npos);
+}
+
+TEST_CASE("Expr Stage 21: modulo %, comparisons, if(), choose(), and literal-0 identity") {
+    ExprContext ctx;
+    ctx.dpi = 96.0;
+    ctx.ref_w = 400.0;
+    ctx.ref_h = 200.0;
+    ctx.lookup_var = [](std::string_view name) -> std::optional<ExprValue> {
+        if (name == "i") return ExprValue::number(5.0);
+        if (name == "rx") return ExprValue::length(40.0, LengthUnit::Px);
+        if (name == "ang") return ExprValue::angle(30.0);
+        if (name == "z") return ExprValue::number(0.0);
+        if (name == "c0") return ExprValue::color(ColorValue{255, 0, 0, 255});
+        if (name == "c1") return ExprValue::color(ColorValue{0, 255, 0, 255});
+        if (name == "c2") return ExprValue::color(ColorValue{0, 0, 255, 255});
+        return std::nullopt;
+    };
+    SourceSpan sp{"s21.toon", 1, 1, 1};
+
+    // Modulo operator and % unit disambiguation
+    CHECK(eval_expression("10 % 3", sp, ctx).value().as_number() == doctest::Approx(1.0));
+    CHECK(eval_expression("$i % 4", sp, ctx).value().as_number() == doctest::Approx(1.0));
+    CHECK(eval_expression("10%3", sp, ctx).value().as_number() == doctest::Approx(1.0));
+    CHECK(eval_expression("-7.5 % 2", sp, ctx).value().as_number() == doctest::Approx(-1.5));
+    CHECK(eval_expression("1 + 5 % 3 * 2", sp, ctx).value().as_number() == doctest::Approx(5.0));
+    CHECK(eval_length_px("50%", sp, ctx).value() == doctest::Approx(200.0));
+    CHECK(eval_length_px("50%-10px", sp, ctx).value() == doctest::Approx(190.0));
+    CHECK(eval_length_px("100%/4", sp, ctx).value() == doctest::Approx(100.0));
+
+    auto mod_zero = eval_expression("10 % 0", sp, ctx);
+    CHECK_FALSE(mod_zero.ok());
+    CHECK(mod_zero.diagnostics().items()[0].code == "E303");
+
+    auto mod_len = eval_expression("10px % 3", sp, ctx);
+    CHECK_FALSE(mod_len.ok());
+    CHECK(mod_len.diagnostics().items()[0].code == "E302");
+
+    // Comparison operators across types
+    CHECK(eval_expression("1in == 96px", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("50% > 100px", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("50%==200px", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("180deg == 3.141592653589793rad", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("30deg < 45deg", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("30deg <= 30deg", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("5 != 4", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("5 >= 5", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("\"abc\" < \"abd\"", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("true == true", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("false < true", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("$c0 == #ff0000", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("$c0 != $c1", sp, ctx).value().as_bool() == true);
+    CHECK(eval_expression("2 + 3 == 5", sp, ctx).value().as_bool() == true);
+
+    CHECK(eval_expression("10px < 5", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("10px == 0", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("$c0 < $c1", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("5 = 5", sp, ctx).diagnostics().items()[0].code == "E300");
+    CHECK(eval_expression("!true", sp, ctx).diagnostics().items()[0].code == "E300");
+
+    // if(cond, then_val, else_val)
+    CHECK(eval_expression("if(true, 10px, 20px)", sp, ctx).value().as_length().amount ==
+          doctest::Approx(10.0));
+    CHECK(eval_expression("if(false, 10px, 20px)", sp, ctx).value().as_length().amount ==
+          doctest::Approx(20.0));
+    CHECK(eval_expression("if($i % 2 == 1, $c0, $c1)", sp, ctx).value().as_color() ==
+          ColorValue{255, 0, 0, 255});
+    CHECK(eval_expression("if(0, \"a\", \"b\")", sp, ctx).value().as_string() == "b");
+    CHECK(eval_expression("if(2, \"a\", \"b\")", sp, ctx).value().as_string() == "a");
+    CHECK(eval_expression("if(true, 1)", sp, ctx).diagnostics().items()[0].code == "E304");
+    CHECK(eval_expression("if(\"yes\", 1, 2)", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("if(true, 1, 1 / 0)", sp, ctx).diagnostics().items()[0].code == "E303");
+
+    // choose(index, v0, v1, ...)
+    CHECK(eval_expression("choose($i, $c0, $c1, $c2)", sp, ctx).value().as_color() ==
+          ColorValue{0, 0, 255, 255});
+    CHECK(eval_expression("choose(-1, 10, 20, 30)", sp, ctx).value().as_number() ==
+          doctest::Approx(30.0));
+    CHECK(eval_expression("choose(-4, 10, 20, 30)", sp, ctx).value().as_number() ==
+          doctest::Approx(30.0));
+    CHECK(eval_expression("choose(1.9, 10, 20, 30)", sp, ctx).value().as_number() ==
+          doctest::Approx(20.0));
+    CHECK(eval_expression("choose(0, 10)", sp, ctx).diagnostics().items()[0].code == "E304");
+    CHECK(eval_expression("choose(true, 10, 20)", sp, ctx).diagnostics().items()[0].code == "E302");
+
+    // Literal-0 additive identity with Length and Angle
+    CHECK(eval_length_px("0 - $rx", sp, ctx).value() == doctest::Approx(-40.0));
+    CHECK(eval_length_px("0 + $rx", sp, ctx).value() == doctest::Approx(40.0));
+    CHECK(eval_length_px("$rx + 0", sp, ctx).value() == doctest::Approx(40.0));
+    CHECK(eval_length_px("$rx - 0", sp, ctx).value() == doctest::Approx(40.0));
+    CHECK(eval_length_px("(0) - $rx", sp, ctx).value() == doctest::Approx(-40.0));
+    CHECK(eval_angle_deg("0 - $ang", sp, ctx).value() == doctest::Approx(-30.0));
+    CHECK(eval_angle_deg("$ang + 0", sp, ctx).value() == doctest::Approx(30.0));
+    CHECK(eval_expression("$z + $rx", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("1 + $rx", sp, ctx).diagnostics().items()[0].code == "E302");
+    CHECK(eval_expression("0 - $rx", sp, ctx).ok());
 }

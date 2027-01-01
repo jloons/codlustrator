@@ -2162,3 +2162,84 @@ timeline:
         std::filesystem::remove_all(tmp_dir, ec);
     }
 }
+
+TEST_CASE("Render Stage 21: elliptical radial gradients render true ellipse falloff, rotate, scale, and bake") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    // Flat ellipse (300x60) with black center -> white edge radial gradient (rx: 150, ry: 30)
+    auto make_scene = [&](double angle_deg) {
+        eval::EvaluatedScene sc;
+        sc.artboard_w = 400.0;
+        sc.artboard_h = 200.0;
+        sc.background = eval::EvaluatedColor{0, 0, 255, 255};
+
+        eval::EvaluatedRadialGradient rg;
+        rg.cx = 200.0;
+        rg.cy = 100.0;
+        rg.fx = 200.0;
+        rg.fy = 100.0;
+        rg.elliptical = true;
+        rg.rx = 150.0;
+        rg.ry = 30.0;
+        rg.r = 150.0;
+        rg.angle_deg = angle_deg;
+        rg.stops = {
+            eval::EvaluatedColorStop{0.0, eval::EvaluatedColor{0, 0, 0, 255}},
+            eval::EvaluatedColorStop{1.0, eval::EvaluatedColor{255, 255, 255, 255}},
+        };
+
+        eval::EvaluatedNode rect;
+        rect.id = "box";
+        rect.type_name = "rect";
+        rect.local_transform = eval::Matrix3x3::identity();
+        rect.world_transform = rect.local_transform;
+        rect.local_bounds = eval::WorldBounds{0.0, 0.0, 400.0, 200.0};
+        rect.world_bounds = rect.local_bounds;
+        rect.payload = eval::EvaluatedRect{400.0, 200.0, 0.0, 0.0, eval::EvaluatedPaint{rg},
+                                           std::nullopt};
+        sc.nodes.push_back(std::move(rect));
+        return sc;
+    };
+
+    // Axis-aligned elliptical radial: center is black, (200, 130) is on minor edge (white),
+    // and (230, 100) is only 20% along major axis (still very dark).
+    const auto sc0 = make_scene(0.0);
+    auto img0 = render::render_scene(session, sc0);
+    REQUIRE(img0.ok());
+    const auto p_center = sample_pixel(img0.value(), 200, 100);
+    const auto p_minor_edge = sample_pixel(img0.value(), 200, 130);
+    const auto p_major_30 = sample_pixel(img0.value(), 230, 100);
+    const auto p_major_edge = sample_pixel(img0.value(), 350, 100);
+    CHECK(p_center.r < 20);
+    CHECK(p_minor_edge.r > 240);
+    CHECK(p_major_30.r < 80);
+    CHECK(p_major_edge.r > 240);
+
+    // Rotated 45deg elliptical radial: (+25, +25) lies along major axis (darker) while
+    // (+25, -25) lies along minor axis (much brighter).
+    const auto sc45 = make_scene(45.0);
+    auto img45 = render::render_scene(session, sc45);
+    REQUIRE(img45.ok());
+    const auto p_along_major = sample_pixel(img45.value(), 225, 125);
+    const auto p_along_minor = sample_pixel(img45.value(), 225, 75);
+    CHECK(p_along_major.r < 90);
+    CHECK(p_along_minor.r > 220);
+
+    // Vector scaling at 2.0x preserves elliptical proportions cleanly.
+    render::RenderOptions ropts;
+    ropts.scale = 2.0;
+    auto img2x = render::render_scene(session, sc0, ropts);
+    REQUIRE(img2x.ok());
+    CHECK(img2x.value().width == 800u);
+    CHECK(img2x.value().height == 400u);
+    CHECK(sample_pixel(img2x.value(), 400, 260).r > 240);
+    CHECK(sample_pixel(img2x.value(), 460, 200).r < 80);
+
+    // Baker preserves rx, ry, and angle for elliptical radial gradients.
+    auto baked = bake::bake_scene_to_toon(sc45);
+    REQUIRE(baked.ok());
+    CHECK(baked.value().find("rx: 150px") != std::string::npos);
+    CHECK(baked.value().find("ry: 30px") != std::string::npos);
+    CHECK(baked.value().find("angle: 45deg") != std::string::npos);
+}

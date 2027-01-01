@@ -2550,3 +2550,269 @@ nodes:
         CHECK(pal_e301 == 0);
     }
 }
+
+TEST_CASE("Evaluator Stage 21: deterministic pattern jitter, choose/if styles, and elliptical radial gradients") {
+    using namespace codlustrator::eval;
+    using namespace codlustrator::loader;
+
+    SUBCASE("pattern jitter is deterministic, bounded, seed-dependent, and stable across skip") {
+        auto make_scene = [&](const std::string& name, int seed, const std::string& skip_line,
+                              const std::string& extra_mode_fields) {
+            TempProject tmp(name);
+            tmp.write_file("project.toon", "name: s21-jit\nversion: 0.1.0\nentries:\n  default: main\n");
+            tmp.write_file("art/main.toon",
+                           "kind: scene\nartboard: { width: 400px, height: 300px }\nnodes:\n"
+                           "  - id: pat\n    type: pattern\n" +
+                               extra_mode_fields +
+                               "    jitter_x: 10px\n"
+                               "    jitter_y: 8px\n"
+                               "    jitter_rotate: 20deg\n"
+                               "    jitter_scale: 1.5\n"
+                               "    seed: " +
+                               std::to_string(seed) + "\n" + skip_line +
+                               "    node:\n"
+                               "      type: rect\n"
+                               "      width: 12px\n"
+                               "      height: 12px\n"
+                               "      fill: \"choose($i % 2, #ff0000, #00ff00)\"\n"
+                               "      opacity: \"if($i % 2 == 0, 1.0, 0.5)\"\n");
+            auto loaded = load_project(tmp.path);
+            INFO(loaded.diagnostics().format_all());
+            REQUIRE(loaded.ok());
+            auto ev = evaluate_project(loaded.value());
+            INFO(ev.diagnostics().format_all());
+            REQUIRE(ev.ok());
+            return ev.value();
+        };
+
+        const std::string linear_fields = "    mode: linear\n    count: 6\n    step: [30px, 0px]\n";
+        auto s1 = make_scene("s21_jit_a", 7, "", linear_fields);
+        auto s2 = make_scene("s21_jit_b", 7, "", linear_fields);
+        auto s3 = make_scene("s21_jit_c", 99, "", linear_fields);
+        auto s_skip = make_scene("s21_jit_skip", 7, "    skip: [0, 2]\n", linear_fields);
+
+        const auto* g1 = std::get_if<EvaluatedGroup>(&s1.find_by_id("pat")->payload);
+        const auto* g2 = std::get_if<EvaluatedGroup>(&s2.find_by_id("pat")->payload);
+        const auto* g3 = std::get_if<EvaluatedGroup>(&s3.find_by_id("pat")->payload);
+        const auto* gs = std::get_if<EvaluatedGroup>(&s_skip.find_by_id("pat")->payload);
+        REQUIRE(g1 != nullptr);
+        REQUIRE(g2 != nullptr);
+        REQUIRE(g3 != nullptr);
+        REQUIRE(gs != nullptr);
+        REQUIRE(g1->children.size() == 6);
+        REQUIRE(gs->children.size() == 4);
+
+        bool any_diff_seed = false;
+        for (size_t i = 0; i < 6; ++i) {
+            const auto& m1 = g1->children[i].local_transform;
+            const auto& m2 = g2->children[i].local_transform;
+            const auto& m3 = g3->children[i].local_transform;
+            CHECK(m1.e13 == doctest::Approx(m2.e13));
+            CHECK(m1.e23 == doctest::Approx(m2.e23));
+            CHECK(m1.e11 == doctest::Approx(m2.e11));
+            CHECK(m1.e21 == doctest::Approx(m2.e21));
+            if (std::abs(m1.e13 - m3.e13) > 1e-4) any_diff_seed = true;
+
+            const double base_x = static_cast<double>(i) * 30.0;
+            CHECK(std::abs(m1.e13 - base_x) <= 10.0 + 1e-6);
+            CHECK(std::abs(m1.e23) <= 8.0 + 1e-6);
+            const double sc = std::hypot(m1.e11, m1.e21);
+            CHECK(sc >= 0.0);
+            CHECK(sc <= 2.5 + 1e-6);
+
+            // choose() and if() inside pattern prototype
+            const auto* r = std::get_if<EvaluatedRect>(&g1->children[i].payload);
+            REQUIRE(r != nullptr);
+            REQUIRE(r->fill.has_value());
+            if (i % 2 == 0) {
+                CHECK(*r->fill->as_solid() == expr::ColorValue{255, 0, 0, 255});
+                CHECK(g1->children[i].opacity == doctest::Approx(1.0));
+            } else {
+                CHECK(*r->fill->as_solid() == expr::ColorValue{0, 255, 0, 255});
+                CHECK(g1->children[i].opacity == doctest::Approx(0.5));
+            }
+        }
+        CHECK(any_diff_seed);
+
+        // Skipping indices [0, 2] must not perturb instance 1 or 3.
+        const auto* skip_1 = s_skip.find_by_id("pat.1");
+        const auto* full_1 = s1.find_by_id("pat.1");
+        REQUIRE(skip_1 != nullptr);
+        REQUIRE(full_1 != nullptr);
+        CHECK(skip_1->local_transform.e13 == doctest::Approx(full_1->local_transform.e13));
+        CHECK(skip_1->local_transform.e23 == doctest::Approx(full_1->local_transform.e23));
+
+        // Negative jitter emits E407.
+        TempProject tmp_neg("s21_jit_neg");
+        tmp_neg.write_file("project.toon", "name: s21-neg\nversion: 0.1.0\nentries:\n  default: main\n");
+        tmp_neg.write_file("art/main.toon", R"(
+kind: scene
+artboard: { width: 200px, height: 200px }
+nodes:
+  - id: pat
+    type: pattern
+    mode: linear
+    count: 2
+    step: [10px, 0px]
+    jitter_x: -5px
+    node:
+      type: rect
+      width: 5px
+      height: 5px
+)");
+        auto lneg = load_project(tmp_neg.path);
+        REQUIRE(lneg.ok());
+        auto eneg = evaluate_project(lneg.value());
+        CHECK_FALSE(eneg.ok());
+        bool has_e407 = false;
+        for (const auto& d : eneg.diagnostics().items()) {
+            if (d.code == "E407") has_e407 = true;
+        }
+        CHECK(has_e407);
+
+        // Smoke-check polar, grid, path, and items modes all apply jitter cleanly.
+        for (const auto& [mname, block] : std::vector<std::pair<std::string, std::string>>{
+                 {"polar", "    mode: polar\n    count: 4\n    radius: 50px\n"},
+                 {"grid", "    mode: grid\n    rows: 2\n    cols: 2\n    step: [20px, 20px]\n"},
+                 {"path", "    mode: path\n    count: 4\n    path: \"M 0 0 L 100 0\"\n"},
+                 {"items", "    mode: items\n    items[2]{v}:\n      1\n      2\n"},
+             }) {
+            auto sa = make_scene("s21_m_" + mname + "_1", 12, "", block);
+            auto sb = make_scene("s21_m_" + mname + "_2", 12, "", block);
+            const auto* ga = std::get_if<EvaluatedGroup>(&sa.find_by_id("pat")->payload);
+            const auto* gb = std::get_if<EvaluatedGroup>(&sb.find_by_id("pat")->payload);
+            REQUIRE(ga != nullptr);
+            REQUIRE(gb != nullptr);
+            REQUIRE(!ga->children.empty());
+            CHECK(ga->children[0].local_transform.e13 ==
+                  doctest::Approx(gb->children[0].local_transform.e13));
+        }
+    }
+
+    SUBCASE("elliptical radial gradient evaluates rx/ry/angle, animates with $base, and checks E218") {
+        TempProject tmp("s21_ell_rad");
+        tmp.write_file("project.toon", "name: s21-rad\nversion: 0.1.0\nentries:\n  default: main\n");
+        tmp.write_file("art/main.toon", R"(
+kind: scene
+artboard: { width: 400px, height: 200px }
+nodes:
+  - id: shadow
+    type: ellipse
+    rx: 150px
+    ry: 30px
+    fill:
+      type: radial
+      center: [50%, 50%]
+      rx: 50%
+      ry: 50%
+      angle: 15deg
+      stops[2]{offset,color}:
+        0%,#000000
+        100%,#ffffff
+timeline:
+  duration: 2.0s
+  tracks:
+    - target: shadow.fill.rx
+      keyframes[2]{time,value}:
+        0s,$base
+        2s,"$base + 50px"
+    - target: shadow.fill.ry
+      keyframes[2]{time,value}:
+        0s,30px
+        2s,60px
+    - target: shadow.fill.angle
+      keyframes[2]{time,value}:
+        0s,15deg
+        2s,45deg
+)");
+        auto loaded = load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+
+        EvalOptions opts;
+        opts.time_sec = 1.0;
+        auto ev = evaluate_project(loaded.value(), opts);
+        INFO(ev.diagnostics().format_all());
+        REQUIRE(ev.ok());
+        const auto* ell = std::get_if<EvaluatedEllipse>(&ev.value().find_by_id("shadow")->payload);
+        REQUIRE(ell != nullptr);
+        REQUIRE(ell->fill.has_value());
+        const auto* rg = std::get_if<EvaluatedRadialGradient>(&ell->fill->value);
+        REQUIRE(rg != nullptr);
+        CHECK(rg->elliptical);
+        CHECK(rg->rx == doctest::Approx(175.0));
+        CHECK(rg->ry == doctest::Approx(45.0));
+        CHECK(rg->angle_deg == doctest::Approx(30.0));
+
+        // E218 when animating fill.r on an elliptical radial gradient
+        TempProject tmp_bad_r("s21_rad_bad_r");
+        tmp_bad_r.write_file("project.toon", "name: bad-r\nversion: 0.1.0\nentries:\n  default: main\n");
+        tmp_bad_r.write_file("art/main.toon", R"(
+kind: scene
+artboard: { width: 200px, height: 100px }
+nodes:
+  - id: s
+    type: rect
+    width: 100px
+    height: 40px
+    fill:
+      type: radial
+      rx: 50%
+      ry: 50%
+      stops[2]{offset,color}:
+        0%,#000000
+        100%,#ffffff
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: s.fill.r
+      keyframes[2]{time,value}:
+        0s,10px
+        1s,20px
+)");
+        auto lr = load_project(tmp_bad_r.path);
+        REQUIRE(lr.ok());
+        auto er = evaluate_project(lr.value());
+        CHECK_FALSE(er.ok());
+        bool has_e218_r = false;
+        for (const auto& d : er.diagnostics().items()) {
+            if (d.code == "E218") has_e218_r = true;
+        }
+        CHECK(has_e218_r);
+
+        // E218 when animating fill.rx on a circular radial gradient
+        TempProject tmp_bad_rx("s21_rad_bad_rx");
+        tmp_bad_rx.write_file("project.toon", "name: bad-rx\nversion: 0.1.0\nentries:\n  default: main\n");
+        tmp_bad_rx.write_file("art/main.toon", R"(
+kind: scene
+artboard: { width: 200px, height: 100px }
+nodes:
+  - id: s
+    type: rect
+    width: 100px
+    height: 40px
+    fill:
+      type: radial
+      r: 50%
+      stops[2]{offset,color}:
+        0%,#000000
+        100%,#ffffff
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: s.fill.rx
+      keyframes[2]{time,value}:
+        0s,10px
+        1s,20px
+)");
+        auto lrx = load_project(tmp_bad_rx.path);
+        REQUIRE(lrx.ok());
+        auto erx = evaluate_project(lrx.value());
+        CHECK_FALSE(erx.ok());
+        bool has_e218_rx = false;
+        for (const auto& d : erx.diagnostics().items()) {
+            if (d.code == "E218") has_e218_rx = true;
+        }
+        CHECK(has_e218_rx);
+    }
+}
