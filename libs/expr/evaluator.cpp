@@ -131,9 +131,21 @@ enum class TokKind {
     Minus,
     Star,
     Slash,
+    Percent,
+    EqEq,
+    NotEq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
     LParen,
     RParen,
     Comma,
+};
+
+struct ParsedVal {
+    ExprValue value;
+    bool is_zero_literal = false;
 };
 
 struct Token {
@@ -176,7 +188,7 @@ public:
             return Result<ExprValue>::err(std::move(diags_));
         }
 
-        auto val = parse_add_sub();
+        auto val = parse_equality();
         if (!val.has_value()) {
             return Result<ExprValue>::err(std::move(diags_));
         }
@@ -187,7 +199,7 @@ public:
         if (diags_.has_errors()) {
             return Result<ExprValue>::err(std::move(diags_));
         }
-        return Result<ExprValue>::ok(std::move(*val), std::move(diags_));
+        return Result<ExprValue>::ok(std::move(val->value), std::move(diags_));
     }
 
 private:
@@ -211,6 +223,43 @@ private:
             } else if (c == '/') {
                 tokens_.push_back(Token{TokKind::Slash, "/", 0.0, LengthUnit::Px, {}});
                 ++i;
+            } else if (c == '%') {
+                tokens_.push_back(Token{TokKind::Percent, "%", 0.0, LengthUnit::Px, {}});
+                ++i;
+            } else if (c == '=') {
+                if (i + 1 < input_.size() && input_[i + 1] == '=') {
+                    tokens_.push_back(Token{TokKind::EqEq, "==", 0.0, LengthUnit::Px, {}});
+                    i += 2;
+                } else {
+                    diags_.add_error(
+                        "E300", "unexpected '=' (hint: use '==' for equality comparison)", span_);
+                    return;
+                }
+            } else if (c == '!') {
+                if (i + 1 < input_.size() && input_[i + 1] == '=') {
+                    tokens_.push_back(Token{TokKind::NotEq, "!=", 0.0, LengthUnit::Px, {}});
+                    i += 2;
+                } else {
+                    diags_.add_error(
+                        "E300", "unexpected '!' (hint: use '!=' for inequality comparison)", span_);
+                    return;
+                }
+            } else if (c == '<') {
+                if (i + 1 < input_.size() && input_[i + 1] == '=') {
+                    tokens_.push_back(Token{TokKind::Le, "<=", 0.0, LengthUnit::Px, {}});
+                    i += 2;
+                } else {
+                    tokens_.push_back(Token{TokKind::Lt, "<", 0.0, LengthUnit::Px, {}});
+                    ++i;
+                }
+            } else if (c == '>') {
+                if (i + 1 < input_.size() && input_[i + 1] == '=') {
+                    tokens_.push_back(Token{TokKind::Ge, ">=", 0.0, LengthUnit::Px, {}});
+                    i += 2;
+                } else {
+                    tokens_.push_back(Token{TokKind::Gt, ">", 0.0, LengthUnit::Px, {}});
+                    ++i;
+                }
             } else if (c == '(') {
                 tokens_.push_back(Token{TokKind::LParen, "(", 0.0, LengthUnit::Px, {}});
                 ++i;
@@ -314,7 +363,17 @@ private:
                 // Optional unit suffix.
                 size_t ustart = i;
                 if (i < input_.size() && input_[i] == '%') {
-                    ++i;
+                    const size_t next = i + 1;
+                    const bool followed_by_operand =
+                        next < input_.size() &&
+                        ((input_[next] >= '0' && input_[next] <= '9') ||
+                         (input_[next] == '.' && next + 1 < input_.size() &&
+                          input_[next + 1] >= '0' && input_[next + 1] <= '9') ||
+                         input_[next] == '$' || input_[next] == '(' ||
+                         is_ident_start(input_[next]));
+                    if (!followed_by_operand) {
+                        ++i;
+                    }
                 } else {
                     while (i < input_.size() &&
                            ((input_[i] >= 'a' && input_[i] <= 'z') ||
@@ -378,7 +437,104 @@ private:
         return resolve_length_to_px(len, ctx_);
     }
 
-    std::optional<ExprValue> parse_add_sub() {
+    void emit_comparison_type_error(const char* op_str, const ExprValue& lhs,
+                                    const ExprValue& rhs) {
+        std::string msg = std::string("incompatible types for '") + op_str +
+                          "' operator: got " + value_type_name(lhs) + " and " +
+                          value_type_name(rhs);
+        if ((lhs.is_length() && is_zero_number(rhs)) ||
+            (is_zero_number(lhs) && rhs.is_length())) {
+            msg += " (hint: use '0px' instead of '0')";
+        } else if ((lhs.is_angle() && is_zero_number(rhs)) ||
+                   (is_zero_number(lhs) && rhs.is_angle())) {
+            msg += " (hint: use '0deg' instead of '0')";
+        }
+        diags_.add_error("E302", std::move(msg), span_);
+    }
+
+    std::optional<ParsedVal> parse_equality() {
+        auto lhs = parse_relational();
+        if (!lhs.has_value()) return std::nullopt;
+
+        while (peek().kind == TokKind::EqEq || peek().kind == TokKind::NotEq) {
+            const TokKind op = advance().kind;
+            const char* op_str = (op == TokKind::EqEq) ? "==" : "!=";
+            auto rhs = parse_relational();
+            if (!rhs.has_value()) return std::nullopt;
+
+            bool eq = false;
+            const ExprValue& lv = lhs->value;
+            const ExprValue& rv = rhs->value;
+            if (lv.is_number() && rv.is_number()) {
+                eq = (lv.as_number() == rv.as_number());
+            } else if (lv.is_length() && rv.is_length()) {
+                auto a = to_px_checked(lv.as_length());
+                auto b = to_px_checked(rv.as_length());
+                if (!a || !b) return std::nullopt;
+                eq = (*a == *b);
+            } else if (lv.is_angle() && rv.is_angle()) {
+                eq = (lv.as_angle().degrees == rv.as_angle().degrees);
+            } else if (lv.is_string() && rv.is_string()) {
+                eq = (lv.as_string() == rv.as_string());
+            } else if (lv.is_bool() && rv.is_bool()) {
+                eq = (lv.as_bool() == rv.as_bool());
+            } else if (lv.is_color() && rv.is_color()) {
+                eq = (lv.as_color() == rv.as_color());
+            } else {
+                emit_comparison_type_error(op_str, lv, rv);
+                return std::nullopt;
+            }
+            lhs = ParsedVal{ExprValue::boolean(op == TokKind::EqEq ? eq : !eq), false};
+        }
+        return lhs;
+    }
+
+    std::optional<ParsedVal> parse_relational() {
+        auto lhs = parse_add_sub();
+        if (!lhs.has_value()) return std::nullopt;
+
+        while (peek().kind == TokKind::Lt || peek().kind == TokKind::Le ||
+               peek().kind == TokKind::Gt || peek().kind == TokKind::Ge) {
+            const TokKind op = advance().kind;
+            const char* op_str = (op == TokKind::Lt)
+                                     ? "<"
+                                     : (op == TokKind::Le ? "<=" : (op == TokKind::Gt ? ">" : ">="));
+            auto rhs = parse_add_sub();
+            if (!rhs.has_value()) return std::nullopt;
+
+            auto eval_ord = [&](auto a, auto b) -> bool {
+                if (op == TokKind::Lt) return a < b;
+                if (op == TokKind::Le) return a <= b;
+                if (op == TokKind::Gt) return a > b;
+                return a >= b;
+            };
+
+            bool res = false;
+            const ExprValue& lv = lhs->value;
+            const ExprValue& rv = rhs->value;
+            if (lv.is_number() && rv.is_number()) {
+                res = eval_ord(lv.as_number(), rv.as_number());
+            } else if (lv.is_length() && rv.is_length()) {
+                auto a = to_px_checked(lv.as_length());
+                auto b = to_px_checked(rv.as_length());
+                if (!a || !b) return std::nullopt;
+                res = eval_ord(*a, *b);
+            } else if (lv.is_angle() && rv.is_angle()) {
+                res = eval_ord(lv.as_angle().degrees, rv.as_angle().degrees);
+            } else if (lv.is_string() && rv.is_string()) {
+                res = eval_ord(lv.as_string(), rv.as_string());
+            } else if (lv.is_bool() && rv.is_bool()) {
+                res = eval_ord(lv.as_bool(), rv.as_bool());
+            } else {
+                emit_comparison_type_error(op_str, lv, rv);
+                return std::nullopt;
+            }
+            lhs = ParsedVal{ExprValue::boolean(res), false};
+        }
+        return lhs;
+    }
+
+    std::optional<ParsedVal> parse_add_sub() {
         auto lhs = parse_mul_div();
         if (!lhs.has_value()) return std::nullopt;
 
@@ -388,25 +544,40 @@ private:
             if (!rhs.has_value()) return std::nullopt;
 
             const double sign = (op == TokKind::Plus) ? 1.0 : -1.0;
-            if (lhs->is_number() && rhs->is_number()) {
-                lhs = ExprValue::number(lhs->as_number() + sign * rhs->as_number());
-            } else if (lhs->is_length() && rhs->is_length()) {
-                auto a = to_px_checked(lhs->as_length());
-                auto b = to_px_checked(rhs->as_length());
+            const ExprValue& lv = lhs->value;
+            const ExprValue& rv = rhs->value;
+            if (lv.is_number() && rv.is_number()) {
+                lhs = ParsedVal{ExprValue::number(lv.as_number() + sign * rv.as_number()), false};
+            } else if (lv.is_length() && rv.is_length()) {
+                auto a = to_px_checked(lv.as_length());
+                auto b = to_px_checked(rv.as_length());
                 if (!a || !b) return std::nullopt;
-                lhs = ExprValue::length(*a + sign * *b, LengthUnit::Px);
-            } else if (lhs->is_angle() && rhs->is_angle()) {
-                lhs = ExprValue::angle(lhs->as_angle().degrees + sign * rhs->as_angle().degrees);
+                lhs = ParsedVal{ExprValue::length(*a + sign * *b, LengthUnit::Px), false};
+            } else if (lhs->is_zero_literal && rv.is_length()) {
+                auto b = to_px_checked(rv.as_length());
+                if (!b) return std::nullopt;
+                lhs = ParsedVal{ExprValue::length(sign * *b, LengthUnit::Px), false};
+            } else if (lv.is_length() && rhs->is_zero_literal) {
+                auto a = to_px_checked(lv.as_length());
+                if (!a) return std::nullopt;
+                lhs = ParsedVal{ExprValue::length(*a, LengthUnit::Px), false};
+            } else if (lv.is_angle() && rv.is_angle()) {
+                lhs = ParsedVal{
+                    ExprValue::angle(lv.as_angle().degrees + sign * rv.as_angle().degrees), false};
+            } else if (lhs->is_zero_literal && rv.is_angle()) {
+                lhs = ParsedVal{ExprValue::angle(sign * rv.as_angle().degrees), false};
+            } else if (lv.is_angle() && rhs->is_zero_literal) {
+                lhs = ParsedVal{ExprValue::angle(lv.as_angle().degrees), false};
             } else {
                 const char* op_ch = (op == TokKind::Plus) ? "+" : "-";
                 std::string msg = std::string("incompatible types for '") + op_ch +
-                                  "' operator: got " + value_type_name(*lhs) + " and " +
-                                  value_type_name(*rhs);
-                if ((lhs->is_length() && is_zero_number(*rhs)) ||
-                    (is_zero_number(*lhs) && rhs->is_length())) {
+                                  "' operator: got " + value_type_name(lv) + " and " +
+                                  value_type_name(rv);
+                if ((lv.is_length() && is_zero_number(rv)) ||
+                    (is_zero_number(lv) && rv.is_length())) {
                     msg += " (hint: use '0px' instead of '0', or negate with '-$len')";
-                } else if ((lhs->is_angle() && is_zero_number(*rhs)) ||
-                           (is_zero_number(*lhs) && rhs->is_angle())) {
+                } else if ((lv.is_angle() && is_zero_number(rv)) ||
+                           (is_zero_number(lv) && rv.is_angle())) {
                     msg += " (hint: use '0deg' instead of '0')";
                 }
                 diags_.add_error("E302", std::move(msg), span_);
@@ -416,71 +587,90 @@ private:
         return lhs;
     }
 
-    std::optional<ExprValue> parse_mul_div() {
+    std::optional<ParsedVal> parse_mul_div() {
         auto lhs = parse_unary();
         if (!lhs.has_value()) return std::nullopt;
 
-        while (peek().kind == TokKind::Star || peek().kind == TokKind::Slash) {
+        while (peek().kind == TokKind::Star || peek().kind == TokKind::Slash ||
+               peek().kind == TokKind::Percent) {
             const TokKind op = advance().kind;
             auto rhs = parse_unary();
             if (!rhs.has_value()) return std::nullopt;
 
+            const ExprValue& lv = lhs->value;
+            const ExprValue& rv = rhs->value;
             if (op == TokKind::Star) {
-                if (lhs->is_number() && rhs->is_number()) {
-                    lhs = ExprValue::number(lhs->as_number() * rhs->as_number());
-                } else if (lhs->is_length() && rhs->is_number()) {
-                    auto a = to_px_checked(lhs->as_length());
+                if (lv.is_number() && rv.is_number()) {
+                    lhs = ParsedVal{ExprValue::number(lv.as_number() * rv.as_number()), false};
+                } else if (lv.is_length() && rv.is_number()) {
+                    auto a = to_px_checked(lv.as_length());
                     if (!a) return std::nullopt;
-                    lhs = ExprValue::length(*a * rhs->as_number(), LengthUnit::Px);
-                } else if (lhs->is_number() && rhs->is_length()) {
-                    auto b = to_px_checked(rhs->as_length());
+                    lhs = ParsedVal{ExprValue::length(*a * rv.as_number(), LengthUnit::Px), false};
+                } else if (lv.is_number() && rv.is_length()) {
+                    auto b = to_px_checked(rv.as_length());
                     if (!b) return std::nullopt;
-                    lhs = ExprValue::length(lhs->as_number() * *b, LengthUnit::Px);
-                } else if (lhs->is_angle() && rhs->is_number()) {
-                    lhs = ExprValue::angle(lhs->as_angle().degrees * rhs->as_number());
-                } else if (lhs->is_number() && rhs->is_angle()) {
-                    lhs = ExprValue::angle(lhs->as_number() * rhs->as_angle().degrees);
+                    lhs = ParsedVal{ExprValue::length(lv.as_number() * *b, LengthUnit::Px), false};
+                } else if (lv.is_angle() && rv.is_number()) {
+                    lhs = ParsedVal{ExprValue::angle(lv.as_angle().degrees * rv.as_number()), false};
+                } else if (lv.is_number() && rv.is_angle()) {
+                    lhs = ParsedVal{ExprValue::angle(lv.as_number() * rv.as_angle().degrees), false};
                 } else {
                     diags_.add_error("E302",
                                      std::string("incompatible types for '*' operator: got ") +
-                                         value_type_name(*lhs) + " and " + value_type_name(*rhs),
+                                         value_type_name(lv) + " and " + value_type_name(rv),
                                      span_);
                     return std::nullopt;
                 }
-            } else {
-                if (lhs->is_number() && rhs->is_number()) {
-                    if (rhs->as_number() == 0.0) {
+            } else if (op == TokKind::Slash) {
+                if (lv.is_number() && rv.is_number()) {
+                    if (rv.as_number() == 0.0) {
                         diags_.add_error("E303", "division by zero", span_);
                         return std::nullopt;
                     }
-                    lhs = ExprValue::number(lhs->as_number() / rhs->as_number());
-                } else if (lhs->is_length() && rhs->is_number()) {
-                    if (rhs->as_number() == 0.0) {
+                    lhs = ParsedVal{ExprValue::number(lv.as_number() / rv.as_number()), false};
+                } else if (lv.is_length() && rv.is_number()) {
+                    if (rv.as_number() == 0.0) {
                         diags_.add_error("E303", "division by zero", span_);
                         return std::nullopt;
                     }
-                    auto a = to_px_checked(lhs->as_length());
+                    auto a = to_px_checked(lv.as_length());
                     if (!a) return std::nullopt;
-                    lhs = ExprValue::length(*a / rhs->as_number(), LengthUnit::Px);
-                } else if (lhs->is_length() && rhs->is_length()) {
-                    auto a = to_px_checked(lhs->as_length());
-                    auto b = to_px_checked(rhs->as_length());
+                    lhs = ParsedVal{ExprValue::length(*a / rv.as_number(), LengthUnit::Px), false};
+                } else if (lv.is_length() && rv.is_length()) {
+                    auto a = to_px_checked(lv.as_length());
+                    auto b = to_px_checked(rv.as_length());
                     if (!a || !b) return std::nullopt;
                     if (*b == 0.0) {
                         diags_.add_error("E303", "division by zero", span_);
                         return std::nullopt;
                     }
-                    lhs = ExprValue::number(*a / *b);
-                } else if (lhs->is_angle() && rhs->is_number()) {
-                    if (rhs->as_number() == 0.0) {
+                    lhs = ParsedVal{ExprValue::number(*a / *b), false};
+                } else if (lv.is_angle() && rv.is_number()) {
+                    if (rv.as_number() == 0.0) {
                         diags_.add_error("E303", "division by zero", span_);
                         return std::nullopt;
                     }
-                    lhs = ExprValue::angle(lhs->as_angle().degrees / rhs->as_number());
+                    lhs = ParsedVal{ExprValue::angle(lv.as_angle().degrees / rv.as_number()), false};
                 } else {
                     diags_.add_error("E302",
                                      std::string("incompatible types for '/' operator: got ") +
-                                         value_type_name(*lhs) + " and " + value_type_name(*rhs),
+                                         value_type_name(lv) + " and " + value_type_name(rv),
+                                     span_);
+                    return std::nullopt;
+                }
+            } else {
+                if (lv.is_number() && rv.is_number()) {
+                    if (rv.as_number() == 0.0) {
+                        diags_.add_error("E303", "modulo by zero", span_);
+                        return std::nullopt;
+                    }
+                    double rem = std::fmod(lv.as_number(), rv.as_number());
+                    if (rem == 0.0) rem = 0.0;
+                    lhs = ParsedVal{ExprValue::number(rem), false};
+                } else {
+                    diags_.add_error("E302",
+                                     std::string("incompatible types for '%' operator: got ") +
+                                         value_type_name(lv) + " and " + value_type_name(rv),
                                      span_);
                     return std::nullopt;
                 }
@@ -489,16 +679,22 @@ private:
         return lhs;
     }
 
-    std::optional<ExprValue> parse_unary() {
+    std::optional<ParsedVal> parse_unary() {
         if (peek().kind == TokKind::Minus) {
             advance();
             auto v = parse_unary();
             if (!v) return std::nullopt;
-            if (v->is_number()) return ExprValue::number(-v->as_number());
-            if (v->is_length()) {
-                return ExprValue::length(-v->as_length().amount, v->as_length().unit);
+            if (v->value.is_number()) {
+                return ParsedVal{ExprValue::number(-v->value.as_number()), v->is_zero_literal};
             }
-            if (v->is_angle()) return ExprValue::angle(-v->as_angle().degrees);
+            if (v->value.is_length()) {
+                return ParsedVal{
+                    ExprValue::length(-v->value.as_length().amount, v->value.as_length().unit),
+                    false};
+            }
+            if (v->value.is_angle()) {
+                return ParsedVal{ExprValue::angle(-v->value.as_angle().degrees), false};
+            }
             diags_.add_error("E302", "unary '-' requires number, length, or angle", span_);
             return std::nullopt;
         }
@@ -776,15 +972,60 @@ private:
             });
         }
 
+        if (name == "if") {
+            if (!check_arity(3)) return std::nullopt;
+            bool cond = false;
+            if (args[0].is_bool()) {
+                cond = args[0].as_bool();
+            } else if (args[0].is_number()) {
+                cond = (args[0].as_number() != 0.0);
+            } else {
+                diags_.add_error("E302",
+                                 std::string("if() condition must be Bool or Number, got ") +
+                                     value_type_name(args[0]),
+                                 span_);
+                return std::nullopt;
+            }
+            return cond ? args[1] : args[2];
+        }
+
+        if (name == "choose") {
+            if (args.size() < 3) {
+                diags_.add_error("E304",
+                                 "function 'choose' expects at least 3 arguments (index and at "
+                                 "least 2 values), got " +
+                                     std::to_string(args.size()),
+                                 span_);
+                return std::nullopt;
+            }
+            if (!args[0].is_number()) {
+                diags_.add_error("E302",
+                                 std::string("choose() 1st argument must be a Number, got ") +
+                                     value_type_name(args[0]),
+                                 span_);
+                return std::nullopt;
+            }
+            const double raw_idx = args[0].as_number();
+            if (!std::isfinite(raw_idx)) {
+                diags_.add_error("E303", "choose() index must be finite", span_);
+                return std::nullopt;
+            }
+            const size_t n = args.size() - 1;
+            double rem = std::fmod(std::floor(raw_idx), static_cast<double>(n));
+            if (rem < 0.0) rem += static_cast<double>(n);
+            const size_t idx = static_cast<size_t>(std::llround(rem)) % n;
+            return args[1 + idx];
+        }
+
         diags_.add_error("E304", "unknown function '" + name + "'", span_);
         return std::nullopt;
     }
 
-    std::optional<ExprValue> parse_primary() {
+    std::optional<ParsedVal> parse_primary() {
         const Token& tok = peek();
         if (tok.kind == TokKind::Number) {
             advance();
-            return ExprValue::number(tok.num);
+            return ParsedVal{ExprValue::number(tok.num), tok.num == 0.0};
         }
         if (tok.kind == TokKind::Length) {
             advance();
@@ -793,31 +1034,43 @@ private:
                                  span_);
                 return std::nullopt;
             }
-            return ExprValue::length(tok.num, tok.unit);
+            return ParsedVal{ExprValue::length(tok.num, tok.unit), false};
         }
         if (tok.kind == TokKind::Angle) {
             advance();
-            return ExprValue::angle(tok.num);
+            return ParsedVal{ExprValue::angle(tok.num), false};
         }
         if (tok.kind == TokKind::Color) {
             advance();
-            return ExprValue::color(tok.color);
+            return ParsedVal{ExprValue::color(tok.color), false};
         }
         if (tok.kind == TokKind::String) {
             advance();
-            return ExprValue::string(tok.text);
+            return ParsedVal{ExprValue::string(tok.text), false};
         }
         if (tok.kind == TokKind::Var) {
             std::string name = advance().text;
-            if (name == "artboard.w") return ExprValue::length(ctx_.artboard_w, LengthUnit::Px);
-            if (name == "artboard.h") return ExprValue::length(ctx_.artboard_h, LengthUnit::Px);
-            if (name == "parent.w") return ExprValue::length(ctx_.ref_w, LengthUnit::Px);
-            if (name == "parent.h") return ExprValue::length(ctx_.ref_h, LengthUnit::Px);
-            if (name == "time") return ExprValue::number(ctx_.time_sec);
-            if (name == "progress") return ExprValue::number(ctx_.progress);
+            if (name == "artboard.w") {
+                return ParsedVal{ExprValue::length(ctx_.artboard_w, LengthUnit::Px), false};
+            }
+            if (name == "artboard.h") {
+                return ParsedVal{ExprValue::length(ctx_.artboard_h, LengthUnit::Px), false};
+            }
+            if (name == "parent.w") {
+                return ParsedVal{ExprValue::length(ctx_.ref_w, LengthUnit::Px), false};
+            }
+            if (name == "parent.h") {
+                return ParsedVal{ExprValue::length(ctx_.ref_h, LengthUnit::Px), false};
+            }
+            if (name == "time") {
+                return ParsedVal{ExprValue::number(ctx_.time_sec), false};
+            }
+            if (name == "progress") {
+                return ParsedVal{ExprValue::number(ctx_.progress), false};
+            }
             if (ctx_.lookup_var) {
                 if (auto found = ctx_.lookup_var(name)) {
-                    return *found;
+                    return ParsedVal{*found, false};
                 }
             }
             if (ctx_.is_suppressed_var && ctx_.is_suppressed_var(name)) {
@@ -830,7 +1083,7 @@ private:
             std::string ref = advance().text;
             if (ctx_.lookup_ref) {
                 if (auto found = ctx_.lookup_ref(ref)) {
-                    return *found;
+                    return ParsedVal{*found, false};
                 }
             }
             diags_.add_error("E301", "unknown reference '" + ref + "'", span_);
@@ -843,9 +1096,9 @@ private:
                 std::vector<ExprValue> args;
                 if (peek().kind != TokKind::RParen) {
                     while (true) {
-                        auto arg = parse_add_sub();
+                        auto arg = parse_equality();
                         if (!arg) return std::nullopt;
-                        args.push_back(std::move(*arg));
+                        args.push_back(std::move(arg->value));
                         if (peek().kind == TokKind::Comma) {
                             advance();
                             continue;
@@ -858,18 +1111,22 @@ private:
                     return std::nullopt;
                 }
                 advance();
-                return eval_function(id, args);
+                auto fn_res = eval_function(id, args);
+                if (!fn_res) return std::nullopt;
+                return ParsedVal{std::move(*fn_res), false};
             }
-            if (id == "true") return ExprValue::boolean(true);
-            if (id == "false") return ExprValue::boolean(false);
-            if (id == "pi") return ExprValue::number(std::numbers::pi);
-            if (id == "transparent" || id == "none") return ExprValue::color(ColorValue{0, 0, 0, 0});
+            if (id == "true") return ParsedVal{ExprValue::boolean(true), false};
+            if (id == "false") return ParsedVal{ExprValue::boolean(false), false};
+            if (id == "pi") return ParsedVal{ExprValue::number(std::numbers::pi), false};
+            if (id == "transparent" || id == "none") {
+                return ParsedVal{ExprValue::color(ColorValue{0, 0, 0, 0}), false};
+            }
             diags_.add_error("E300", "unexpected identifier '" + id + "'", span_);
             return std::nullopt;
         }
         if (tok.kind == TokKind::LParen) {
             advance();
-            auto inner = parse_add_sub();
+            auto inner = parse_equality();
             if (!inner) return std::nullopt;
             if (peek().kind != TokKind::RParen) {
                 diags_.add_error("E300", "expected closing ')'", span_);
