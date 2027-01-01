@@ -47,6 +47,12 @@ enum class BlurDirection {
     Vertical,
 };
 
+enum class GrainBlend {
+    Overlay,
+    SoftLight,
+    Multiply,
+};
+
 struct DropShadowEffectIR {
     std::optional<ColorProp> color;
     std::optional<NumberProp> opacity;
@@ -95,9 +101,18 @@ struct BlurEffectIR {
     SourceSpan span;
 };
 
+struct GrainEffectIR {
+    std::optional<NumberProp> amount;   // 0.0..1.0 (default 0.15)
+    std::optional<NumberProp> scale;    // texel size in px (default 1.0, > 0)
+    std::optional<BoolProp> monochrome; // default true
+    GrainBlend blend = GrainBlend::Overlay;
+    std::optional<NumberProp> seed;     // default 0
+    SourceSpan span;
+};
+
 struct EffectIR {
     using Variant = std::variant<DropShadowEffectIR, InnerShadowEffectIR, OuterGlowEffectIR,
-                                 InnerGlowEffectIR, BlurEffectIR>;
+                                 InnerGlowEffectIR, BlurEffectIR, GrainEffectIR>;
 
     Variant value;
     SourceSpan span;

@@ -47,9 +47,10 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 29> kStyleFields = {{
+constexpr std::array<FieldSpec, 30> kStyleFields = {{
     {"kind", "String", true, false},
     {"fill", "Paint", false, false},
+    {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
@@ -84,8 +85,9 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 28> kStyleEntryFields = {{
+constexpr std::array<FieldSpec, 29> kStyleEntryFields = {{
     {"fill", "Paint", false, false},
+    {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
@@ -115,9 +117,10 @@ constexpr std::array<FieldSpec, 28> kStyleEntryFields = {{
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 29> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 30> kStyleRowFields = {{
     {"id", "String", true, false},
     {"fill", "Paint", false, false},
+    {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
     {"stroke.width", "Length", false, false},
@@ -541,6 +544,37 @@ constexpr std::array<FieldSpec, 8> kImageFillFields = {{
     {"filter", "ImageFilter", false, false, "bilinear | nearest"},
 }};
 
+constexpr std::array<FieldSpec, 15> kHalftoneFillFields = {{
+    {"type", "String", true, false, "'halftone'"},
+    {"color", "Color", true, true, "Dot ink color"},
+    {"background", "Color", false, true, "Optional background color (default transparent)"},
+    {"spacing", "Length", false, true, "Dot grid pitch (default 8px)"},
+    {"angle", "Angle", false, true, "Screen rotation angle (default 45deg)"},
+    {"shape", "String", false, false, "circle | diamond | square (default circle)"},
+    {"radius", "Length|Percent", false, true,
+     "Dot radius in px, or % of spacing (50% = touching dots); default 25%"},
+    {"radius_from", "Length|Percent", false, true, "Fade start dot radius (pair with radius_to)"},
+    {"radius_to", "Length|Percent", false, true, "Fade end dot radius (pair with radius_from)"},
+    {"fade", "String", false, false, "linear | radial (default linear; radial if center/fade_r set)"},
+    {"fade_angle", "Angle", false, true, "Linear fade direction (default 90deg)"},
+    {"from", "Vec2", false, false, "Linear fade start point [x, y] (pair with to)"},
+    {"to", "Vec2", false, false, "Linear fade end point [x, y] (pair with from)"},
+    {"center", "Vec2", false, false, "Radial fade center [x, y] (default [50%, 50%])"},
+    {"fade_r", "Length", false, false, "Radial fade radius (default 50% diagonal)"},
+}};
+
+constexpr std::array<FieldSpec, 9> kHatchFillFields = {{
+    {"type", "String", true, false, "'hatch'"},
+    {"color", "Color", true, true, "Hatch ink color"},
+    {"background", "Color", false, true, "Optional background color (default transparent)"},
+    {"spacing", "Length", false, true, "Line spacing (default 8px)"},
+    {"line_width", "Length", false, true, "Stroke thickness (default 1.5px)"},
+    {"angle", "Angle", false, true, "Primary line angle (default 45deg)"},
+    {"cross_angle", "Angle", false, true, "Optional second line angle for cross-hatching"},
+    {"jitter", "Number", false, false, "Deterministic hand-drawn wobble amount >= 0 (default 0.0)"},
+    {"seed", "Int", false, false, "Deterministic noise seed (default 0)"},
+}};
+
 constexpr std::array<FieldSpec, 2> kMaskFields = {{
     {"method", "MaskMethod", false, false},
     {"node", "Node", true, false},
@@ -589,6 +623,15 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"sigma", "Length", true, true},
     {"direction", "BlurDirection", false, false},
     {"quality", "Int", false, false},
+}};
+
+constexpr std::array<FieldSpec, 6> kGrainEffectFields = {{
+    {"type", "String", true, false, "'grain'"},
+    {"amount", "Number", false, true, "0.0..1.0 (default 0.15)"},
+    {"scale", "Number", false, true, "Grain texel size in px > 0 (default 1.0)"},
+    {"monochrome", "Bool", false, false, "Monochrome grain when true (default true)"},
+    {"blend", "GrainBlend", false, false, "overlay | soft-light | multiply (default overlay)"},
+    {"seed", "Int", false, true, "Deterministic noise seed (default 0)"},
 }};
 
 constexpr std::array<FieldSpec, 12> kPatternOverrideFields = {{
@@ -644,7 +687,8 @@ constexpr std::array<FieldSpec, 15> kPolyMeshFaceRowFields = {{
     {"opacity", "Number", false, true},                                                            \
     {"visible", "Bool", false, false},                                                             \
     {"style", "StyleRef", false, false, STYLE_NOTE},                                               \
-    {"clip", "Bool|Node", false, false},                                                           \
+    {"clip", "Bool|Node|NodeRef", false, false,                                                    \
+     "Bool on group, inline shape node, or live '#node_id' reference"},                            \
     {"mask", "Mask", false, false},                                                                \
     {"effects", "EffectList", false, false},                                                       \
     {"blend", "BlendMode", false, false},                                                          \
@@ -704,7 +748,7 @@ constexpr std::array<FieldSpec, 23> kPolygonNodeFields = {{
     {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 28> kPathNodeFields = {{
+constexpr std::array<FieldSpec, 29> kPathNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"d", "String", false, false, "SVG path string (mutually exclusive with commands/points/segments)"},
     {"commands", "Table", false, false, "Explicit M/L/C/Z table (mutually exclusive with d/points/segments)"},
@@ -712,6 +756,7 @@ constexpr std::array<FieldSpec, 28> kPathNodeFields = {{
     {"curve", "String", false, false, "smooth | polyline (for points:, default smooth)"},
     {"closed", "Bool", false, false, "Close path contour (for points: and segments:, default false)"},
     {"segments", "SegmentList", false, false, "Composed curve segments referencing #path_id or $var (mutually exclusive with d/commands/points)"},
+    {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
     {"deform", "DeformList", false, false},
@@ -863,12 +908,15 @@ constexpr ObjectSchema kFreeformPointRowSchema{"freeform point row", kFreeformPo
 constexpr ObjectSchema kMeshGradientSchema{"mesh gradient", kMeshGradientFields};
 constexpr ObjectSchema kMeshPointRowSchema{"mesh point row", kMeshPointRowFields};
 constexpr ObjectSchema kImageFillSchema{"image fill", kImageFillFields};
+constexpr ObjectSchema kHalftoneFillSchema{"halftone fill", kHalftoneFillFields};
+constexpr ObjectSchema kHatchFillSchema{"hatch fill", kHatchFillFields};
 constexpr ObjectSchema kMaskSchema{"mask", kMaskFields};
 constexpr ObjectSchema kDropShadowEffectSchema{"drop_shadow effect", kDropShadowEffectFields};
 constexpr ObjectSchema kInnerShadowEffectSchema{"inner_shadow effect", kInnerShadowEffectFields};
 constexpr ObjectSchema kOuterGlowEffectSchema{"outer_glow effect", kOuterGlowEffectFields};
 constexpr ObjectSchema kInnerGlowEffectSchema{"inner_glow effect", kInnerGlowEffectFields};
 constexpr ObjectSchema kBlurEffectSchema{"blur effect", kBlurEffectFields};
+constexpr ObjectSchema kGrainEffectSchema{"grain effect", kGrainEffectFields};
 constexpr ObjectSchema kPatternOverrideSchema{"pattern override", kPatternOverrideFields};
 constexpr ObjectSchema kPolyMeshVertexRowSchema{"polymesh vertex row", kPolyMeshVertexRowFields};
 constexpr ObjectSchema kPolyMeshFaceRowSchema{"polymesh face row", kPolyMeshFaceRowFields};
@@ -906,7 +954,7 @@ size_t levenshtein_distance(std::string_view a, std::string_view b) {
 std::string suggest_hint(std::string_view key, const ObjectSchema& schema) {
     // High-signal contextual hints for common SVG/CSS/schema mistakes.
     if (key == "clip_path") {
-        return "use 'clip: { type: path, d: ... }' instead";
+        return "use 'clip: { type: path, d: ... }' or 'clip: #node_id' instead";
     }
     if (schema.context_name == "group node" && key == "children") {
         return "did you mean 'nodes'?";
@@ -1006,12 +1054,15 @@ const ObjectSchema& freeform_point_row_schema() noexcept { return kFreeformPoint
 const ObjectSchema& mesh_gradient_schema() noexcept { return kMeshGradientSchema; }
 const ObjectSchema& mesh_point_row_schema() noexcept { return kMeshPointRowSchema; }
 const ObjectSchema& image_fill_schema() noexcept { return kImageFillSchema; }
+const ObjectSchema& halftone_fill_schema() noexcept { return kHalftoneFillSchema; }
+const ObjectSchema& hatch_fill_schema() noexcept { return kHatchFillSchema; }
 const ObjectSchema& mask_schema() noexcept { return kMaskSchema; }
 const ObjectSchema& drop_shadow_effect_schema() noexcept { return kDropShadowEffectSchema; }
 const ObjectSchema& inner_shadow_effect_schema() noexcept { return kInnerShadowEffectSchema; }
 const ObjectSchema& outer_glow_effect_schema() noexcept { return kOuterGlowEffectSchema; }
 const ObjectSchema& inner_glow_effect_schema() noexcept { return kInnerGlowEffectSchema; }
 const ObjectSchema& blur_effect_schema() noexcept { return kBlurEffectSchema; }
+const ObjectSchema& grain_effect_schema() noexcept { return kGrainEffectSchema; }
 const ObjectSchema& pattern_override_schema() noexcept { return kPatternOverrideSchema; }
 const ObjectSchema& polymesh_vertex_row_schema() noexcept { return kPolyMeshVertexRowSchema; }
 const ObjectSchema& polymesh_face_row_schema() noexcept { return kPolyMeshFaceRowSchema; }
@@ -1062,6 +1113,27 @@ std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_vie
         if (rest == "offset_y") return ParsedGradientTrackProp{target, GradientTrackField::OffsetY, 0};
         if (rest == "scale") return ParsedGradientTrackProp{target, GradientTrackField::Scale, 0};
         if (rest == "rotate") return ParsedGradientTrackProp{target, GradientTrackField::Rotate, 0};
+        if (rest == "spacing") return ParsedGradientTrackProp{target, GradientTrackField::Spacing, 0};
+        if (rest == "radius") return ParsedGradientTrackProp{target, GradientTrackField::Radius, 0};
+        if (rest == "radius_from") {
+            return ParsedGradientTrackProp{target, GradientTrackField::RadiusFrom, 0};
+        }
+        if (rest == "radius_to") {
+            return ParsedGradientTrackProp{target, GradientTrackField::RadiusTo, 0};
+        }
+        if (rest == "fade_angle") {
+            return ParsedGradientTrackProp{target, GradientTrackField::FadeAngle, 0};
+        }
+        if (rest == "line_width") {
+            return ParsedGradientTrackProp{target, GradientTrackField::LineWidth, 0};
+        }
+        if (rest == "cross_angle") {
+            return ParsedGradientTrackProp{target, GradientTrackField::CrossAngle, 0};
+        }
+        if (rest == "color") return ParsedGradientTrackProp{target, GradientTrackField::Color, 0};
+        if (rest == "background") {
+            return ParsedGradientTrackProp{target, GradientTrackField::Background, 0};
+        }
     }
 
     auto parse_indexed = [&](std::string_view prefix, size_t& out_idx,
@@ -1130,6 +1202,9 @@ std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view pr
     if (member == "offset_y") return ParsedEffectTrackProp{idx, EffectTrackField::OffsetY};
     if (member == "distance") return ParsedEffectTrackProp{idx, EffectTrackField::Distance};
     if (member == "angle") return ParsedEffectTrackProp{idx, EffectTrackField::Angle};
+    if (member == "amount") return ParsedEffectTrackProp{idx, EffectTrackField::Amount};
+    if (member == "scale") return ParsedEffectTrackProp{idx, EffectTrackField::Scale};
+    if (member == "seed") return ParsedEffectTrackProp{idx, EffectTrackField::Seed};
     return std::nullopt;
 }
 
@@ -1383,8 +1458,12 @@ std::vector<std::string_view> all_gradient_types() {
     return {"linear", "radial", "conic", "freeform", "mesh"};
 }
 
+std::vector<std::string_view> all_procedural_fill_types() {
+    return {"image", "halftone", "hatch"};
+}
+
 std::vector<std::string_view> all_effect_types() {
-    return {"drop_shadow", "inner_shadow", "outer_glow", "inner_glow", "blur"};
+    return {"drop_shadow", "inner_shadow", "outer_glow", "inner_glow", "blur", "grain"};
 }
 
 std::vector<std::string_view> all_deform_types() {
@@ -1416,8 +1495,9 @@ std::vector<std::string_view> all_schema_topics() {
             "path",       "text",       "image",       "group",       "use",
             "slot",       "pattern",    "polymesh",    "gradients",   "linear",
             "radial",     "conic",      "freeform",    "mesh",        "image_fill",
-            "mask",       "effects",    "drop_shadow", "inner_shadow","outer_glow",
-            "inner_glow", "blur",       "deform",      "expr",        "cli"};
+            "halftone",   "hatch",      "mask",        "effects",     "drop_shadow",
+            "inner_shadow","outer_glow","inner_glow",  "blur",        "grain",
+            "deform",     "expr",       "cli"};
 }
 
 const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
@@ -1439,12 +1519,15 @@ const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
     if (topic == "freeform") return &freeform_gradient_schema();
     if (topic == "mesh") return &mesh_gradient_schema();
     if (topic == "image_fill") return &image_fill_schema();
+    if (topic == "halftone") return &halftone_fill_schema();
+    if (topic == "hatch") return &hatch_fill_schema();
     if (topic == "mask") return &mask_schema();
     if (topic == "drop_shadow") return &drop_shadow_effect_schema();
     if (topic == "inner_shadow") return &inner_shadow_effect_schema();
     if (topic == "outer_glow") return &outer_glow_effect_schema();
     if (topic == "inner_glow") return &inner_glow_effect_schema();
     if (topic == "blur") return &blur_effect_schema();
+    if (topic == "grain") return &grain_effect_schema();
     return nullptr;
 }
 
@@ -1454,6 +1537,7 @@ std::string format_schema_overview() {
     out += "- **Entity `kind`s:** " + join_csv(all_entity_kinds()) + "\n";
     out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
     out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
+    out += "- **Procedural fill types:** " + join_csv(all_procedural_fill_types()) + "\n";
     out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
     out += "- **Deformer types:** " + join_csv(all_deform_types()) + "\n";
     out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";
@@ -1667,7 +1751,8 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         out += format_object_schema_table(inner_shadow_effect_schema()) + "\n";
         out += format_object_schema_table(outer_glow_effect_schema()) + "\n";
         out += format_object_schema_table(inner_glow_effect_schema()) + "\n";
-        out += format_object_schema_table(blur_effect_schema());
+        out += format_object_schema_table(blur_effect_schema()) + "\n";
+        out += format_object_schema_table(grain_effect_schema());
         return out;
     }
     if (topic == "expr") {
@@ -1715,7 +1800,8 @@ std::string format_animatable_markdown_reference() {
     out += "| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
     out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
     out += "| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
-    out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";
+    out += "| Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |\n";
+    out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |\n";
     out += "| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |\n";
     out += "| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |\n";
     out += "| Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |\n";
@@ -1728,6 +1814,7 @@ std::string format_schema_markdown_reference() {
     out += "- **Entity `kind`s:** " + join_csv(all_entity_kinds()) + "\n";
     out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
     out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
+    out += "- **Procedural fill types:** " + join_csv(all_procedural_fill_types()) + "\n";
     out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
     out += "- **Deformer types:** " + join_csv(all_deform_types()) + "\n";
     out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";

@@ -131,6 +131,7 @@ struct PolygonIR {
 
 struct PathIR {
     PathDataIR path;
+    std::optional<FillRule> fill_rule;
     std::optional<PaintIR> fill;
     std::optional<StrokeIR> stroke;
 };
@@ -304,6 +305,7 @@ struct NodeIR {
     std::optional<BoolProp> visible;
     std::optional<std::string> style_ref;
     std::shared_ptr<NodeIR> clip_node;
+    std::optional<StringProp> clip_ref;
     std::optional<MaskIR> mask;
     std::vector<EffectIR> effects;
     std::vector<DeformIR> deforms;

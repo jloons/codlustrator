@@ -32,6 +32,50 @@ enum class ImageFilter {
     Nearest,
 };
 
+enum class HalftoneShape {
+    Circle,
+    Diamond,
+    Square,
+};
+
+enum class HalftoneFadeMode {
+    Linear,
+    Radial,
+};
+
+struct HalftoneFillIR {
+    ColorProp color;
+    std::optional<ColorProp> background;
+    std::optional<LengthProp> spacing;     // default 8px
+    std::optional<AngleProp> angle;        // default 45deg
+    HalftoneShape shape = HalftoneShape::Circle;
+    std::optional<LengthProp> radius;      // uniform; % resolves against spacing (default 25%)
+    std::optional<LengthProp> radius_from; // fade start radius
+    std::optional<LengthProp> radius_to;   // fade end radius
+    HalftoneFadeMode fade = HalftoneFadeMode::Linear;
+    std::optional<AngleProp> fade_angle;   // default 90deg (linear)
+    std::optional<LengthProp> from_x;
+    std::optional<LengthProp> from_y;
+    std::optional<LengthProp> to_x;
+    std::optional<LengthProp> to_y;
+    std::optional<LengthProp> center_x;    // radial fade center (default 50%)
+    std::optional<LengthProp> center_y;    // radial fade center (default 50%)
+    std::optional<LengthProp> fade_r;      // radial fade radius (default 50% diagonal)
+    SourceSpan span;
+};
+
+struct HatchFillIR {
+    ColorProp color;
+    std::optional<ColorProp> background;
+    std::optional<LengthProp> spacing;    // default 8px
+    std::optional<LengthProp> line_width; // default 1.5px
+    std::optional<AngleProp> angle;       // default 45deg
+    std::optional<AngleProp> cross_angle; // optional second line set
+    std::optional<NumberProp> jitter;     // default 0.0 (>= 0)
+    std::optional<NumberProp> seed;       // default 0
+    SourceSpan span;
+};
+
 struct ImageFillIR {
     StringProp src;
     ImageFit fit = ImageFit::Cover;
@@ -115,7 +159,8 @@ struct MeshGradientIR {
 
 struct PaintIR {
     using Variant = std::variant<ColorProp, LinearGradientIR, RadialGradientIR, ConicGradientIR,
-                                 FreeformGradientIR, MeshGradientIR, ImageFillIR>;
+                                 FreeformGradientIR, MeshGradientIR, ImageFillIR, HalftoneFillIR,
+                                 HatchFillIR>;
 
     Variant value;
     SourceSpan span;

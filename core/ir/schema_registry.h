@@ -79,12 +79,15 @@ const ObjectSchema& freeform_point_row_schema() noexcept;
 const ObjectSchema& mesh_gradient_schema() noexcept;
 const ObjectSchema& mesh_point_row_schema() noexcept;
 const ObjectSchema& image_fill_schema() noexcept;
+const ObjectSchema& halftone_fill_schema() noexcept;
+const ObjectSchema& hatch_fill_schema() noexcept;
 const ObjectSchema& mask_schema() noexcept;
 const ObjectSchema& drop_shadow_effect_schema() noexcept;
 const ObjectSchema& inner_shadow_effect_schema() noexcept;
 const ObjectSchema& outer_glow_effect_schema() noexcept;
 const ObjectSchema& inner_glow_effect_schema() noexcept;
 const ObjectSchema& blur_effect_schema() noexcept;
+const ObjectSchema& grain_effect_schema() noexcept;
 const ObjectSchema& pattern_override_schema() noexcept;
 const ObjectSchema& polymesh_vertex_row_schema() noexcept;
 const ObjectSchema& polymesh_face_row_schema() noexcept;
@@ -118,6 +121,15 @@ enum class GradientTrackField {
     OffsetY,
     Scale,
     Rotate,
+    Spacing,
+    Radius,
+    RadiusFrom,
+    RadiusTo,
+    FadeAngle,
+    LineWidth,
+    CrossAngle,
+    Color,
+    Background,
 };
 
 struct ParsedGradientTrackProp {
@@ -135,6 +147,9 @@ enum class EffectTrackField {
     OffsetY,
     Distance,
     Angle,
+    Amount,
+    Scale,
+    Seed,
 };
 
 struct ParsedEffectTrackProp {
@@ -198,6 +213,7 @@ std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs(
 std::vector<std::string_view> all_entity_kinds();
 std::vector<std::string_view> all_node_types();
 std::vector<std::string_view> all_gradient_types();
+std::vector<std::string_view> all_procedural_fill_types();
 std::vector<std::string_view> all_effect_types();
 std::vector<std::string_view> all_deform_types();
 std::vector<std::string_view> all_mask_methods();

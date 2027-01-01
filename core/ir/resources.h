@@ -89,6 +89,11 @@ enum class TextBaseline {
     Bottom,
 };
 
+enum class FillRule {
+    NonZero,
+    EvenOdd,
+};
+
 enum class StrokeOrder {
     Over,
     Under,
@@ -207,6 +212,7 @@ struct StyleIR {
     std::optional<NumberProp> italic;
     std::optional<TextBaseline> text_baseline;
     std::optional<LengthProp> baseline_offset;
+    std::optional<FillRule> fill_rule;
     std::vector<EffectIR> effects;
     std::optional<BlendMode> blend;
     SourceSpan span;
