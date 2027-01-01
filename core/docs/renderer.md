@@ -62,11 +62,12 @@ Result<bool> render_scene_to_png(const RenderSession& session,
 
 ---
 
-## 3. Animation Storyboard & Scene Inspection (`core/render/storyboard.cpp`, `core/inspect/`)
+## 3. Visual Debug Overlays, Storyboard & Scene Inspection (`core/render/debug_overlay.{h,cpp}`, `core/render/storyboard.cpp`, `core/inspect/`)
 
+- **Visual Debug Overlays (`core/render/debug_overlay.{h,cpp}`):** Strictly isolated inside `core/render/`, opt-in via `RenderOptions::debug` (`--debug-anchors`, `--debug-mesh`, `--debug-grid [step]`) and forwarded through `render_scene`, `render_animation_storyboard`, `render_animation_to_gif`, and `render_animation_to_frames`. Draws vector overlays (grid hairlines, `polymesh` wireframes & vertex markers, dashed node bounding boxes, anchor crosshairs) via an overlay `tvg::Scene` and crisp, font-independent 5×7 ASCII bitmap pill labels (ruler ticks, vertex IDs, `id.anchor` tags) onto `ImageBuffer`.
 - **`render_animation_storyboard` (`core/render/storyboard.cpp`):** Samples `cols * rows` evenly spaced timestamps across `[0, duration]`, auto-scales cells to fit comfortably within `1920×1920px` unless `--scale` is explicitly given, composites onto a dark contact-sheet grid with 1px cell borders and self-contained 5×7 bitmap timestamp badges (`0.00s`, ...), and saves atomically to PNG.
-- **`inspect_scene` & `check_scene_bounds` (`core/inspect/inspector.{h,cpp}`):**
-  - Emits unambiguous dot-qualified hierarchical node IDs (`card_when.box`, `cat.head.left_eye`) in both `nodes` and `anchors`.
-  - **TOON (`InspectFormat::Toon`, default):** Compact output with `artboard:`, `nodes[N]{id,type,x,y,w,h,opacity,visible}:` (extended with `rotate,scale_x,scale_y,fill,stroke` under `--details`), and optional `anchors[M]{node,anchor,x,y}:` — guaranteed valid TOON round-trip parseable by `libs/toon/`.
-  - **JSON (`InspectFormat::Json`):** Structured JSON object with `artboard`, `nodes` (and optional details), and optional `anchors`.
-  - **`check_scene_bounds` (`--check-bounds`):** Emits `W410` warnings (or `E410` errors under `--strict`) for visible unclipped nodes extending outside `[0, 0, artboard_w, artboard_h]`.
+- **`inspect_scene`, `check_scene_bounds` & `check_project_bounds` (`core/inspect/inspector.{h,cpp}`):**
+  - Emits unambiguous dot-qualified hierarchical node IDs (`card_when.box`, `cat.head.left_eye`) in both `nodes` and `anchors`, with optional `--depth <N>`, `--filter <glob|prefix>`, and `--summary` (collapsing `pattern`/`polymesh`/`use` children into parent rows with `children` counts).
+  - **TOON (`InspectFormat::Toon`, default):** Compact output with `artboard:` (including `clip`), `nodes[N]{id,type,x,y,w,h,opacity,visible[,children][,rotate,scale_x,scale_y,fill,stroke[,sample_x,sample_y,tangent_deg]]}:`, and optional `anchors[M]{node,anchor,x,y}:` — guaranteed valid TOON round-trip parseable by `libs/toon/`.
+  - **JSON (`InspectFormat::Json`):** Structured JSON object with `artboard`, `nodes` (including optional `children`, details, and `path_sample`), and optional `anchors`.
+  - **`check_scene_bounds` & `check_project_bounds` (`--check-bounds`):** Suppresses `W410` when `artboard.clip: true`; on animated scenes, samples key timeline timestamps to emit informational `N410` notes for nodes that animate into view while keeping `W410` (or `E410` under `--strict`) for static or persistently out-of-bounds nodes.

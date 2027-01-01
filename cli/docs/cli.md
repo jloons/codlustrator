@@ -27,7 +27,7 @@ Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore
 Loads and evaluates the project (including real glyph text measurement) without rasterizing pixels. Emits compiler-style diagnostics (`file:line:col: error[E...]: ...`) to `stderr`.
 - `[entry]`: Optional; accepts a short key from `entries:` in `project.toon`, `@art/...`, or a canonical ID (default: `entries.default`).
 - `--all`: Validate all entries declared in `project.toon` plus every `.toon` file in the project (cannot be combined with an explicit `[entry]`).
-- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard.
+- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard. Suppressed when `artboard.clip: true`; animation-aware when `timeline:` is present (emits `N410` note for nodes that animate into view).
 - `--time <t>`: Evaluate scene at animation timestamp `t`.
 - `-p, --project <dir>`: Project root directory (default: `.`)
 - `--param <key>=<value>`: Override a scene/template parameter (repeatable)
@@ -46,14 +46,20 @@ Evaluates the entry scene(s) and writes PNG, animated GIF, PNG frame-sequence, o
 - `--frames-dir <dir>`: Export animation as numbered PNG frames (`frame_0001.png`, ...).
 - `--storyboard <cols>x<rows>`: Sample `cols * rows` evenly spaced frames across `timeline.duration` onto a single contact-sheet PNG with 1px cell borders and timestamp badges (`0.00s`, ...).
 - `--scale <factor>`: Output resolution multiplier (default: `1.0`)
+- `--debug-anchors`: Overlay node bounding boxes, anchor crosshairs, and `id.anchor` labels
+- `--debug-mesh`: Overlay `polymesh` triangle/N-gon wireframes and vertex ID labels
+- `--debug-grid [step]`: Overlay coordinate grid and ruler ticks (default: `50px`, supports `100` or `100px`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
 ### `codlustrator inspect [entry]`
 Evaluates the scene and writes artboard metadata, dot-qualified hierarchical world bounding boxes, optional transform/paint details, and optional named anchor coordinates cleanly to `stdout` (warnings/errors go to `stderr`).
 - `--format <toon|json>`: Output format (default: `toon`, compact and parseable by `libs/toon/`)
 - `--anchors`: Include the `anchors` table/array with resolved world positions and qualified node IDs
-- `--details`: Include decomposed local `rotate`, `scale_x`, `scale_y`, and evaluated `fill`/`stroke` summaries
-- `--check-bounds`: Emit `W410` warnings (`E410` errors under `--strict`) for visible unclipped nodes outside the artboard
+- `--details`: Include decomposed local `rotate`, `scale_x`, `scale_y`, evaluated `fill`/`stroke` summaries, and `path_sample` (`sample_x`, `sample_y`, `tangent_deg`) on `pattern` (`mode: path`) children
+- `--depth <N>`: Limit node tree traversal depth (`1` = top-level scene nodes only)
+- `--filter <glob>`: Filter nodes and anchors by glob (`*`, `?`) or prefix on qualified node IDs
+- `--summary`: Collapse expanded children of `pattern`, `polymesh`, and `use` nodes into their parent row with a `children` count
+- `--check-bounds`: Emit `W410` warnings (`E410` errors under `--strict`) for visible unclipped nodes outside the artboard (respects `artboard.clip: true` and timeline animation entrances via `N410`)
 - `--time <t>`: Evaluate scene at animation timestamp `t` (e.g., `0.5s`, `500ms`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
@@ -75,8 +81,8 @@ Prints the live `.toon` schema and CLI reference compiled into the binary direct
 | --- | --- | --- | --- |
 | `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
-| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
-| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
+| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
+| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
 | `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |

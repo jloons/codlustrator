@@ -1,6 +1,6 @@
 # Stage 17 — Agent-Focused CLI: Scalable `inspect`, Rich `schema`, `artboard.clip`, and Visual Debug Overlays
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 3  
 **Motivation:** Five of six `v0.2.0` evaluation projects (`dragon-head`, `gothic-clock`, `grapes`, `hanging-vine`, `hx-flyer`) reported severe context-window bloat in `codlustrator inspect` on scenes with `pattern`/`polymesh`/`use` expansion (250–380+ rows), requested visual debug overlays (`--debug-anchors`, `--debug-mesh`, `--debug-grid`) to cut multimodal render iterations, and asked for cleaner handling of intentional artboard bleed and off-screen animations in `--check-bounds`.
 

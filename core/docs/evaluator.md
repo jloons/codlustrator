@@ -19,13 +19,14 @@
    - **`attach` (rigid joint):** composes `target_world_transform * T(target_anchor + offset) * R(local) * S(local) * T(-self_anchor)` projected into the parent's frame — inherits full parent/target translation, rotation, and scale.
 6. **World Propagation, Clip Bounds & Timeline Validation:** Recursively propagates parent world transforms to all nested children (intersecting visible `world_bounds` with structured `clip:` geometry while preserving unclipped `local_bounds` and anchors), then validates every `timeline.tracks` target strictly against the evaluated scene and `SchemaRegistry` (`E218` with qualified-path suggestions on missing targets or unsupported properties for that node type).
 
-## Error & Warning Codes (`E218`, `E222`, `E311`–`E321`, `E400`–`E407`, `W411`)
+## Error & Warning Codes (`E218`, `E222`, `E311`–`E321`, `E400`–`E407`, `W411`, `W413`)
 
 | Code | Condition |
 | --- | --- |
 | `E218` | Timeline track targets a non-existent/unqualified node (with qualified suggestion when matched) or a property unsupported by that node type |
 | `E222` | Empty or invalid SVG path string in `path.d`, `pattern.path`, or `text.path` |
 | `W411` | `pattern` (`mode: path`) `end_offset <= start_offset` with `count > 1` (instances collapse to `start_offset`) |
+| `W413` | `polymesh` face contains duplicate vertex IDs or is degenerate/collinear (polygon area `< 1e-3 px²`) |
 | `E311` | Unknown `style:` reference |
 | `E315` | Missing or unreadable image asset file |
 | `E316` | `stroke.color: fill` used on a node without a solid `fill` |

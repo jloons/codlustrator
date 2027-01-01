@@ -17,5 +17,5 @@ This repository is a declarative vector illustration project built with **codlus
 1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide` and `codlustrator schema [topic]`) for exact `.toon` syntax, fields, units, expressions, and CLI flags.
 2. Make targeted edits to `.toon` files (spaces only, `//` line comments).
 3. Run `codlustrator check --all --check-bounds` to verify strict schemas (`E220`), imports, parameters, bounds, and anchor graphs.
-4. Run `codlustrator inspect --anchors --details` to check computed bounding boxes, transforms, and catch text overflow or misalignment.
-5. Run `codlustrator render` (or `codlustrator render --all`, or `codlustrator render --storyboard 4x2` for animations) to generate updated outputs in `renders/`.
+4. Run `codlustrator inspect --summary --anchors --details` (or `--depth <N>` / `--filter <glob>`) to check computed bounding boxes, transforms, and catch text overflow or misalignment without flooding context on large `pattern`/`polymesh` scenes.
+5. Run `codlustrator render` (or `--storyboard 4x2` for animations, or `--debug-grid 50 --debug-anchors --debug-mesh` for visual coordinate/anchor/wireframe debugging) to generate updated outputs in `renders/`.

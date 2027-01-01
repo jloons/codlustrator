@@ -84,6 +84,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 - **Image-filled vector frames (`fill: { type: image, src: @assets/..., fit: cover, align: [50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }`):** works on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) and `text`, automatically clipping to the shape and rendering borders (`stroke`, including `dash: [len, gap, ...]` and `dash_offset`) cleanly on top. `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`, and `stroke.dash_offset` are animatable.
 
 **Clipping, Masking, Blend Modes & Visual Effects:**
+- **Artboard bleed clipping:** `artboard:` accepts optional `clip: true | false` (default `false`); when `true`, elements intentionally bleeding past the artboard edge are treated as clipped by `--check-bounds` (suppressing `W410` without needing a root wrapper `group`).
 - **Group bounds clipping:** `type: group` accepts `rx`, `ry`, and `clip: true` to clip children to its rounded rectangle bounds.
 - **Structured vector `clip:`:** any node accepts `clip: { type: rect|circle|ellipse|polygon|path, ... }` (positioned in node-local space and animatable if given an `id:`).
 - **Alpha & luminance `mask:`:** any node accepts `mask: { method: alpha | inv-alpha | luma | inv-luma | add | subtract | intersect | difference | lighten | darken, node: { ... } }` (supports shapes, gradients, text, images, and groups).

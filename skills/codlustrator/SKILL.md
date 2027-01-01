@@ -52,12 +52,12 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
    ```
 4. **Inspect** computed pixel bounding boxes, transform/paint details, and resolved anchors in compact TOON:
    ```bash
-   codlustrator inspect [--project <dir>] --anchors [--details] [--check-bounds]
+   codlustrator inspect [--project <dir>] --summary --anchors [--details] [--depth 2] [--filter "*.eye*"] [--check-bounds]
    ```
-   Check for text overflow, misalignment, or out-of-bounds nodes before rendering.
-5. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`, `--storyboard 4x2`, `--fps 15`) and visually verify:
+   Use `--summary` on `pattern`/`polymesh`/`use`-heavy scenes to collapse expanded children into parent rows with `children` counts, and `--depth`/`--filter` to zoom into specific subtrees.
+5. **Render** to `<renders_dir>/<entry>.png` (or `-o <file.png>`, `--storyboard 4x2`, `--fps 15`) and visually verify (optionally with non-invasive `--debug-grid [step]`, `--debug-anchors`, or `--debug-mesh` overlays):
    ```bash
-   codlustrator render [--project <dir>] [entry] [-o out.png]
+   codlustrator render [--project <dir>] [entry] [-o out.png] [--debug-grid 50] [--debug-anchors] [--debug-mesh]
    ```
 
 ## CLI Quick Reference
@@ -67,8 +67,8 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | --- | --- | --- | --- |
 | `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
-| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
-| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
+| `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
+| `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
 | `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
