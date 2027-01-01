@@ -23,6 +23,7 @@ struct ExprContext {
 
     std::function<std::optional<ExprValue>(std::string_view)> lookup_var;
     std::function<std::optional<ExprValue>(std::string_view)> lookup_ref;
+    std::function<bool(std::string_view)> is_suppressed_var;
 };
 
 std::optional<ColorValue> parse_hex_color(std::string_view text);
@@ -38,6 +39,7 @@ Result<double> eval_angle_deg(std::string_view text, const SourceSpan& span,
 Result<ColorValue> eval_color(std::string_view text, const SourceSpan& span,
                               const ExprContext& ctx);
 Result<std::string> eval_interpolated_string(std::string_view text, const SourceSpan& span,
-                                             const ExprContext& ctx);
+                                             const ExprContext& ctx,
+                                             bool strip_length_unit = false);
 
 } // namespace codlustrator::expr

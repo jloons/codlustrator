@@ -87,10 +87,29 @@ std::string format_number(double v) {
     return std::string(buf);
 }
 
-std::string value_to_string(const ExprValue& v, const ExprContext& ctx) {
+const char* value_type_name(const ExprValue& v) noexcept {
+    if (v.is_number()) return "Number";
+    if (v.is_length()) return "Length";
+    if (v.is_angle()) return "Angle";
+    if (v.is_color()) return "Color";
+    if (v.is_string()) return "String";
+    if (v.is_bool()) return "Bool";
+    if (v.is_palette_ref()) return "PaletteRef";
+    return "Unknown";
+}
+
+bool is_zero_number(const ExprValue& v) noexcept {
+    return v.is_number() && v.as_number() == 0.0;
+}
+
+std::string value_to_string(const ExprValue& v, const ExprContext& ctx,
+                            bool strip_length_unit = false) {
     if (v.is_string()) return v.as_string();
     if (v.is_number()) return format_number(v.as_number());
-    if (v.is_length()) return format_number(resolve_length_to_px(v.as_length(), ctx)) + "px";
+    if (v.is_length()) {
+        std::string num = format_number(resolve_length_to_px(v.as_length(), ctx));
+        return strip_length_unit ? num : (num + "px");
+    }
     if (v.is_angle()) return format_number(v.as_angle().degrees) + "deg";
     if (v.is_color()) return format_color_hex(v.as_color());
     if (v.is_bool()) return v.as_bool() ? "true" : "false";
@@ -379,7 +398,18 @@ private:
             } else if (lhs->is_angle() && rhs->is_angle()) {
                 lhs = ExprValue::angle(lhs->as_angle().degrees + sign * rhs->as_angle().degrees);
             } else {
-                diags_.add_error("E302", "incompatible types for '+'/'-' operator", span_);
+                const char* op_ch = (op == TokKind::Plus) ? "+" : "-";
+                std::string msg = std::string("incompatible types for '") + op_ch +
+                                  "' operator: got " + value_type_name(*lhs) + " and " +
+                                  value_type_name(*rhs);
+                if ((lhs->is_length() && is_zero_number(*rhs)) ||
+                    (is_zero_number(*lhs) && rhs->is_length())) {
+                    msg += " (hint: use '0px' instead of '0', or negate with '-$len')";
+                } else if ((lhs->is_angle() && is_zero_number(*rhs)) ||
+                           (is_zero_number(*lhs) && rhs->is_angle())) {
+                    msg += " (hint: use '0deg' instead of '0')";
+                }
+                diags_.add_error("E302", std::move(msg), span_);
                 return std::nullopt;
             }
         }
@@ -411,7 +441,10 @@ private:
                 } else if (lhs->is_number() && rhs->is_angle()) {
                     lhs = ExprValue::angle(lhs->as_number() * rhs->as_angle().degrees);
                 } else {
-                    diags_.add_error("E302", "incompatible types for '*' operator", span_);
+                    diags_.add_error("E302",
+                                     std::string("incompatible types for '*' operator: got ") +
+                                         value_type_name(*lhs) + " and " + value_type_name(*rhs),
+                                     span_);
                     return std::nullopt;
                 }
             } else {
@@ -445,7 +478,10 @@ private:
                     }
                     lhs = ExprValue::angle(lhs->as_angle().degrees / rhs->as_number());
                 } else {
-                    diags_.add_error("E302", "incompatible types for '/' operator", span_);
+                    diags_.add_error("E302",
+                                     std::string("incompatible types for '/' operator: got ") +
+                                         value_type_name(*lhs) + " and " + value_type_name(*rhs),
+                                     span_);
                     return std::nullopt;
                 }
             }
@@ -527,7 +563,10 @@ private:
                 if (!a || !b) return std::nullopt;
                 return ExprValue::length(pick(*a, *b), LengthUnit::Px);
             }
-            diags_.add_error("E302", "function '" + name + "' expects two numbers or two lengths",
+            diags_.add_error("E302",
+                             "function '" + name +
+                                 "' expects two numbers or two lengths, got " +
+                                 value_type_name(args[0]) + " and " + value_type_name(args[1]),
                              span_);
             return std::nullopt;
         }
@@ -545,14 +584,21 @@ private:
                 if (!v || !lo || !hi) return std::nullopt;
                 return ExprValue::length(std::clamp(*v, *lo, *hi), LengthUnit::Px);
             }
-            diags_.add_error("E302", "clamp() expects three numbers or three lengths", span_);
+            diags_.add_error("E302",
+                             std::string("clamp() expects three numbers or three lengths, got ") +
+                                 value_type_name(args[0]) + ", " + value_type_name(args[1]) +
+                                 ", and " + value_type_name(args[2]),
+                             span_);
             return std::nullopt;
         }
 
         if (name == "lerp") {
             if (!check_arity(3) || !args[2].is_number()) {
                 if (args.size() == 3) {
-                    diags_.add_error("E302", "lerp() 3rd argument must be a number", span_);
+                    diags_.add_error("E302",
+                                     std::string("lerp() 3rd argument must be a Number, got ") +
+                                         value_type_name(args[2]),
+                                     span_);
                 }
                 return std::nullopt;
             }
@@ -567,7 +613,10 @@ private:
                 if (!a || !b) return std::nullopt;
                 return ExprValue::length(*a + (*b - *a) * t, LengthUnit::Px);
             }
-            diags_.add_error("E302", "lerp() expects two numbers or two lengths", span_);
+            diags_.add_error("E302",
+                             std::string("lerp() expects two numbers or two lengths, got ") +
+                                 value_type_name(args[0]) + " and " + value_type_name(args[1]),
+                             span_);
             return std::nullopt;
         }
 
@@ -770,6 +819,9 @@ private:
                 if (auto found = ctx_.lookup_var(name)) {
                     return *found;
                 }
+            }
+            if (ctx_.is_suppressed_var && ctx_.is_suppressed_var(name)) {
+                return std::nullopt;
             }
             diags_.add_error("E301", "unknown variable '$" + name + "'", span_);
             return std::nullopt;
@@ -984,7 +1036,7 @@ Result<ColorValue> eval_color(std::string_view text, const SourceSpan& span,
 }
 
 Result<std::string> eval_interpolated_string(std::string_view text, const SourceSpan& span,
-                                             const ExprContext& ctx) {
+                                             const ExprContext& ctx, bool strip_length_unit) {
     std::string out;
     out.reserve(text.size());
     Diagnostics diags;
@@ -1021,7 +1073,7 @@ Result<std::string> eval_interpolated_string(std::string_view text, const Source
             auto eval_res = eval_expression(expr_text, span, ctx);
             diags.append(eval_res.take_diagnostics());
             if (eval_res.has_value()) {
-                out += value_to_string(eval_res.value(), ctx);
+                out += value_to_string(eval_res.value(), ctx, strip_length_unit);
             }
             i = close + 1;
             continue;

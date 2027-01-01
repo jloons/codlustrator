@@ -805,8 +805,11 @@ private:
         while (idx_ < lines_.size() && lines_[idx_].indent == expected_indent) {
             const LogicalLine line = lines_[idx_];
             if (is_list_marker(line.text)) {
-                diags_.add_error("E102", "unexpected list item '-' inside object block",
-                                 make_span(line.line_no, line.indent + 1, 1));
+                diags_.add_error(
+                    "E102",
+                    "unexpected list item '-' inside object block (hint: indent block list items "
+                    "deeper than their parent key)",
+                    make_span(line.line_no, line.indent + 1, 1));
                 ++idx_;
                 continue;
             }
@@ -814,7 +817,11 @@ private:
             ++idx_;
             auto hdr = parse_key_header(line.text, line.line_no, line.indent + 1);
             if (!hdr.has_value()) {
-                diags_.add_error("E102", "expected 'key: value' entry",
+                std::string msg = "expected 'key: value' entry";
+                if (!line.text.empty() && line.text.front() == '#') {
+                    msg += " (hint: use '//' for comments, not '#')";
+                }
+                diags_.add_error("E102", std::move(msg),
                                  make_span(line.line_no, line.indent + 1,
                                            static_cast<uint32_t>(line.text.size())));
                 continue;
