@@ -14,6 +14,15 @@ sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev scons
 
 No external system graphics libraries (`libpng`, `libjpeg`, `freetype`, etc.) are required—all third-party dependencies are vendored and built statically from [thirdparty/](../thirdparty/README.md).
 
+### Optional Development Tools (Not Required for Builds or CI)
+
+- **`clang-format`** (recommended for contributors editing C/C++ code so changes match [.clang-format](../.clang-format)):
+  ```bash
+  sudo apt-get install -y clang-format
+  clang-format -i <changed-files...>
+  ```
+  `clang-format` is **not required** to build or run tests for **codlustrator**, so it can be omitted in build-only environments such as GitHub Actions workflows or packaging containers.
+
 ## Common Commands
 
 ```bash

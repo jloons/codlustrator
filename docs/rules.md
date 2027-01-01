@@ -65,7 +65,7 @@ This document establishes the engineering standards for **codlustrator**. All co
 ## 4. C++20 Coding Standards
 
 - **Standard & Compiler:** C++20 compiled with **Clang**.
-- **Formatting:** Follow [.clang-format](../.clang-format). Run `clang-format` before committing C/C++ files.
+- **Formatting:** Follow [.clang-format](../.clang-format). Contributors editing C/C++ files are recommended to run `clang-format` before committing (optional; not required for build-only or CI environments — see [docs/build.md](build.md)).
 - **Memory safety & RAII:**
   - Never use raw owning `new`/`delete` in first-party code. Prefer value semantics, `std::unique_ptr`, `std::vector`, `std::string`, and `std::string_view`.
 - **Error handling:**
