@@ -138,7 +138,7 @@ Node `type` values across three tiers:
 - **Typography & Curved Text (`type: text` & `styles/`):**
   - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height`, `wrap: none|word|character|smart|ellipsis`, `line_height` (multiplier on font native `hhea` line advance, default `1.0`), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), `italic` (`true`/`false` or `0.0..0.5`).
   - Curved `text_path`: `path: "M ... A ..."`, `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`.
-- **Transforms & Strokes:** `origin: center | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale`; `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color.
+- **Transforms & Strokes:** `origin: center | <custom_anchor> | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale` (accepts built-in keywords and custom node/component `anchors:`); `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color.
 - **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
   - `linear`: `angle` (or `from: [x1, y1]` + `to: [x2, y2]`), `spread: pad|reflect|repeat`, `stops[N]{offset,color}:`.
   - `radial`: `center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`, `spread`, `stops[N]{offset,color}:`.
@@ -158,7 +158,7 @@ Node `type` values across three tiers:
 
 ## Composition, Templates & Named Anchors
 
-- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`, and private sequential constants under `vars:` (scalars and `[x, y]` points usable via `$pt`, `$pt.x`, `$pt.y` in expressions, `polygon.points`, `anchors`, `offset`, `origin`).
+- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`, and private sequential constants under `vars:` (scalars, `[x, y]` points usable via `$pt`/`$pt.x`/`$pt.y`, and quoted static or interpolated strings such as reusable SVG paths `"M 0 ${$y0} ..."` usable via `$var` in `path.d`, `pattern.path`, `text.path`, `text.content`).
 - Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`).
 - Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }`.
 - **Global cross-subtree anchors:** `artboard.<anchor>` works at any depth; targets resolve lexically upward (`backdrop.floor_center`) or via qualified paths (`cat.body.neck_socket`).
@@ -196,6 +196,7 @@ timeline:
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
+- **Additive keyframes (`$base`):** Keyframe `value` expressions may reference `$base` for the property's statically evaluated (pre-timeline) value — preserving `pattern` loop math and `overrides` (e.g., `"$base + 8deg"`, `"$base * 1.2"`, `"lighten($base, 0.2)"`).
 - **Easings:** `linear`, `step`, `ease-in`, `ease-out`, `ease-in-out`, `"cubic(x1, y1, x2, y2)"` (quote cells with commas in tabular keyframes).
 - **Render & inspect:** `codlustrator inspect --time 0.5s --anchors --details --check-bounds`, `render --time 0.5s -o pose.png`, `render --storyboard 4x2 -o sheet.png`, `render --fps 15 -o anim.gif`, or `render --fps 24 --frames-dir frames/`.
 

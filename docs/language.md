@@ -64,7 +64,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 - Curved text (`path:`): places glyphs along any SVG path `d` string (including `A`/`a` arcs) with animatable `start_offset` (`%` of arc length or `px`), `text_align`, `side: left | right`, and `path_overflow: clip | wrap | extend` (`clip` default for open paths, `wrap` default for closed `Z` paths).
 
 **Transform Origin, Uniform Scale & Self-Fill Stroke:**
-- `origin:` sets the local transform pivot for `rotate`/`scale`/`scale_x`/`scale_y` (any built-in anchor keyword, `[ox, oy]` in `%`/`px`, or `$point_var`; default `origin`).
+- `origin:` sets the local transform pivot for `rotate`/`scale`/`scale_x`/`scale_y` (any built-in anchor keyword, custom node/component anchor name from `anchors:`, `[ox, oy]` in `%`/`px`, or `$point_var`; default `origin`).
 - `scale:` sets uniform proportional scaling (animatable; overridden per-axis by `scale_x`/`scale_y`).
 - `stroke.color: fill` (inline or via `styles/`) inherits the node's resolved solid `fill` color (`E316` if no solid fill).
 
@@ -100,7 +100,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 ## 5. Composition, Templates, Slots & Theming
 
 - **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
-- **`vars:`** declares sequential graphic-local computed constants (scalars and `[x, y]` points). Parameter-derived `vars:` are evaluated before `artboard:`/`bounds:` (so `bounds: { width: $d }` works), while `%` and `$artboard.*`-dependent `vars:` resolve right after `artboard:`/`bounds:`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
+- **`vars:`** declares sequential graphic-local computed constants: typed scalars, `[x, y]` points, and quoted static or interpolated strings (such as reusable SVG paths `vine_d: "M 10 20 C ..."` or `"M 0 ${$y0} L 100 ${$y1}"`, usable via `$var` in `path.d`, `pattern.path`, `text.path`, and `text.content`; unquoted broken expressions still fail strictly with `E300`/`E301`). Parameter-derived `vars:` are evaluated before `artboard:`/`bounds:` (so `bounds: { width: $d }` works), while `%` and `$artboard.*`-dependent `vars:` resolve right after `artboard:`/`bounds:`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
 - **`use:` / `with:` / `slots:`** instantiates components or templates (either as a top-level scene delegating to a template or via a `type: use` node), passing parameter overrides and injecting child nodes into named `type: slot` placeholders.
 - **Imports:** `@palettes/<id>`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
 

@@ -33,6 +33,7 @@ timeline:
 - **`tracks:`** Sequence of track objects, each with:
   - `target: <node_id>.<property>` (must match a supported animatable property; otherwise `E217`).
   - `keyframes[N]{time,value,ease}:` (or `{time,value}` with default `linear` easing). Keyframe times must be monotonically non-decreasing (`E217` if out of order).
+  - **Relative / additive animation (`$base`):** Keyframe `value` expressions may reference `$base` to evaluate relative to the node's statically evaluated (pre-timeline) value for that property — including values computed by `pattern` loop expressions and `pattern.overrides` (e.g. `"$base + 8deg"`, `"$base + 30px"`, `"lighten($base, 0.2)"`).
   - Because TOON tabular rows are comma-separated, any cell containing commas (such as `"cubic(0.42, 0, 0.58, 1)"` or `"lighten($palette.primary, 20%)"`) must be double-quoted.
 
 ### Animatable Properties

@@ -1,6 +1,6 @@
 # Stage 15 — String `vars:`, Custom-Anchor `origin:`, and Additive Keyframe Animation (`$base`)
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 3  
 **Motivation:** Real-world `v0.2.0` evaluation rounds (`hanging-vine`, `wave-msg`) exposed three high-impact authoring bottlenecks: duplicating long SVG path strings across multiple nodes because `vars:` only evaluates math expressions, inability to pivot a `use` instance around a component's custom anchor via `origin:`, and timeline tracks overwriting computed/overridden `pattern` properties instead of animating relative to them.
 

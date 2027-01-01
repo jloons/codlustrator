@@ -34,7 +34,7 @@ Derived from empirical `v0.2.0` standalone agent evaluation rounds (see [feedbac
 
 | Stage | Spec | Milestone | Status | Focus |
 | --- | --- | --- | --- | --- |
-| 15 | [15_vars_anchors_and_additive_animation.md](15_vars_anchors_and_additive_animation.md) | 3 | `planned` | String `vars:` (reusable paths), custom-anchor `origin:`, and additive `$base` keyframes |
+| 15 | [15_vars_anchors_and_additive_animation.md](15_vars_anchors_and_additive_animation.md) | 3 | `done` | String `vars:` (reusable paths), custom-anchor `origin:`, and additive `$base` keyframes |
 | 16 | [16_advanced_patterns_and_typography.md](16_advanced_patterns_and_typography.md) | 3 | `planned` | Variable path spacing, `items`+`path`/`polar` hybrids, `align_origin`/`$kept_i`/richer `overrides`, `text_baseline`, and `max_height` overflow checks |
 | 17 | [17_agent_cli_inspect_and_debug_overlays.md](17_agent_cli_inspect_and_debug_overlays.md) | 3 | `planned` | Scalable `inspect` (`--depth`, `--filter`, `--summary`), mode-grouped `schema pattern`, `polymesh` geometry checks, `artboard.clip`, and `render --debug-*` overlays |
 | 18 | [18_parametric_paths_and_deformers.md](18_parametric_paths_and_deformers.md) | 3 | `planned` | Named `path.points` & smooth `spline`, composed `segments:`, live `#path_id` refs, `$time`/`$progress`, 1D/2D/`lattice`/`pins`/`spine` deformers, and `codlustrator bake` |

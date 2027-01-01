@@ -389,7 +389,7 @@ constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
     {"type", "String", true, false},                                                               \
     {"x", "Length", false, true, X_NOTE},                                                          \
     {"y", "Length", false, true, Y_NOTE},                                                          \
-    {"origin", "Anchor|Vec2", false, false},                                                       \
+    {"origin", "Anchor|Vec2", false, false, "Built-in or custom anchor name, [x, y], or $point_var"},                                                       \
     {"rotate", "Angle", false, true},                                                              \
     {"scale", "Number", false, true},                                                              \
     {"scale_x", "Number", false, true},                                                            \
@@ -1147,7 +1147,10 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     if (topic == "timeline") {
         std::string out = format_object_schema_table(timeline_schema()) + "\n";
         out += format_object_schema_table(track_schema()) + "\n";
-        out += format_object_schema_table(keyframe_schema());
+        out += format_object_schema_table(keyframe_schema()) + "\n";
+        out += "Note: Keyframe `value` expressions may reference `$base` for the property's "
+               "statically evaluated (pre-timeline) value, including `pattern` loop expressions "
+               "and `overrides` (e.g. `\"$base + 8deg\"`, `\"lighten($base, 0.2)\"`).\n";
         return out;
     }
     if (topic == "gradients") {
@@ -1186,7 +1189,8 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     }
     if (topic == "expr") {
         std::string out = "## Expression Functions & Constants\n\n";
-        out += "- **Constants:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`\n";
+        out += "- **Constants & Context Vars:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, "
+               "`$parent.h`, `$base` (in `timeline.tracks` keyframes)\n";
         out += "- **Functions:** " + join_csv(all_expression_functions()) + "\n";
         return out;
     }
