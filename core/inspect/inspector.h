@@ -49,9 +49,10 @@ void check_scene_glyphs(const eval::EvaluatedScene& scene, Diagnostics& diags, b
 // Emits W410 warnings (or E410 errors when strict == true).
 void check_scene_bounds(const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict = false);
 
-// Animation-aware bounds check: samples timeline keyframes when animated nodes are out of bounds
-// at the evaluated timestamp, emitting N410 notes for nodes that animate into view and W410/E410
-// for static or persistently out-of-bounds nodes.
+// Animation-aware bounds check: samples evenly spaced timeline timestamps (0%, 25%, 50%, 75%,
+// 100%) when animated spatial nodes are present, emitting N410 notes for nodes that start outside
+// and animate into view, W410/E410 for static or persistently out-of-bounds nodes, and W410/E410
+// annotated with exit timestamp(s) when an in-view node leaves artboard bounds during the timeline.
 void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions& base_eval_opts,
                           const eval::EvaluatedScene& scene, Diagnostics& diags,
                           bool strict = false);

@@ -1121,14 +1121,31 @@ void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions&
                            anon_counter, samples);
 
     std::vector<const BoundsSample*> oob;
+    std::unordered_map<std::string, const BoundsSample*> base_by_id;
+    std::unordered_set<std::string> oob_ids;
+    base_by_id.reserve(samples.size());
     for (const auto& s : samples) {
-        if (s.outside) oob.push_back(&s);
+        base_by_id[s.qualified_id] = &s;
+        if (s.outside) {
+            oob.push_back(&s);
+            oob_ids.insert(s.qualified_id);
+        }
     }
-    if (oob.empty()) return;
+    const bool has_animated_spatial =
+        scene.duration_sec > 0.0 && !scene.animated_spatial_nodes.empty();
+    if (oob.empty() && !has_animated_spatial) return;
+
+    struct ExitRecord {
+        std::vector<double> timestamps;
+        double first_t = 0.0;
+        eval::WorldBounds first_bounds;
+    };
 
     std::unordered_set<std::string> enters_view;
     std::unordered_set<std::string> moves_over_time;
-    if (scene.duration_sec > 0.0 && !scene.animated_spatial_nodes.empty()) {
+    std::unordered_map<std::string, ExitRecord> exits_view;
+    std::vector<std::string> exit_order;
+    if (has_animated_spatial) {
         const std::array<double, 5> fracs = {0.0, 0.25, 0.5, 0.75, 1.0};
         for (double frac : fracs) {
             const double t = scene.duration_sec * frac;
@@ -1161,6 +1178,30 @@ void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions&
                     }
                 }
             }
+            for (const auto& fs : frame_samples) {
+                if (!fs.outside || oob_ids.count(fs.qualified_id) > 0) continue;
+                bool is_animated =
+                    id_matches_animated_spatial(fs.qualified_id, scene.animated_spatial_nodes);
+                if (!is_animated) {
+                    auto bit = base_by_id.find(fs.qualified_id);
+                    if (bit != base_by_id.end()) {
+                        const auto& fb = fs.bounds;
+                        const auto& bb = bit->second->bounds;
+                        is_animated = std::fabs(fb.x - bb.x) > 0.5 ||
+                                      std::fabs(fb.y - bb.y) > 0.5 ||
+                                      std::fabs(fb.w - bb.w) > 0.5 ||
+                                      std::fabs(fb.h - bb.h) > 0.5;
+                    }
+                }
+                if (!is_animated) continue;
+                auto [it, inserted] = exits_view.emplace(fs.qualified_id, ExitRecord{});
+                if (inserted) {
+                    exit_order.push_back(fs.qualified_id);
+                    it->second.first_t = t;
+                    it->second.first_bounds = fs.bounds;
+                }
+                it->second.timestamps.push_back(t);
+            }
         }
     }
 
@@ -1184,6 +1225,26 @@ void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions&
             id_matches_animated_spatial(item->qualified_id, scene.animated_spatial_nodes)) {
             msg += " (animated, but remains outside artboard across timeline)";
         }
+        if (strict) {
+            diags.add_error("E410", std::move(msg), {});
+        } else {
+            diags.add_warning("W410", std::move(msg), {});
+        }
+    }
+
+    for (const std::string& qid : exit_order) {
+        const auto& rec = exits_view.at(qid);
+        std::string ts_list;
+        for (size_t i = 0; i < rec.timestamps.size(); ++i) {
+            if (i > 0) ts_list += ", ";
+            ts_list += fmt_num(rec.timestamps[i]) + "s";
+        }
+        const auto& b = rec.first_bounds;
+        std::string msg = "node '" + qid + "' exits artboard [0, 0, " +
+                          fmt_num(scene.artboard_w) + ", " + fmt_num(scene.artboard_h) +
+                          "] at t=" + ts_list + " (at t=" + fmt_num(rec.first_t) + "s bounds [" +
+                          fmt_num(b.x) + ", " + fmt_num(b.y) + ", " + fmt_num(b.x + b.w) + ", " +
+                          fmt_num(b.y + b.h) + "])";
         if (strict) {
             diags.add_error("E410", std::move(msg), {});
         } else {

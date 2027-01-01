@@ -815,3 +815,140 @@ with:
         std::filesystem::remove_all(tmp_dir, ec);
     }
 }
+
+TEST_CASE("Stage 23: check_project_bounds detects in-view animated nodes exiting artboard") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage23_exit_bounds";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+    write_f("project.toon", "name: exit-bounds\nentries:\n  default: @art/main\n");
+
+    // 1. Node exits mid-timeline (t=0.5s) and returns at t=1s; tail exits at t=0.75s, 1s.
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: bouncer
+    type: rect
+    x: 60px
+    y: 20px
+    width: 40px
+    height: 40px
+    fill: #33aaff
+  - id: drifter
+    type: rect
+    x: 40px
+    y: 20px
+    width: 40px
+    height: 40px
+    fill: #ff8800
+  - id: anchor_arm
+    type: rect
+    x: 100px
+    y: 30px
+    width: 40px
+    height: 20px
+    fill: #00cc88
+    anchors:
+      tip: [40px, 10px]
+  - id: attached_tip
+    type: circle
+    r: 10px
+    fill: #ff3366
+    attach:
+      self: center
+      target: anchor_arm.tip
+timeline:
+  duration: 1s
+  tracks:
+    - target: bouncer.x
+      keyframes[3]{time,value,ease}:
+        0s,60px,linear
+        0.5s,220px,linear
+        1s,60px,linear
+    - target: drifter.x
+      keyframes[2]{time,value,ease}:
+        0s,40px,linear
+        1s,220px,linear
+    - target: anchor_arm.x
+      keyframes[3]{time,value,ease}:
+        0s,100px,linear
+        0.5s,155px,linear
+        1s,100px,linear
+)");
+
+    {
+        auto loaded = loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+        eval::EvalOptions eopts;
+        auto ev = eval::evaluate_project(loaded.value(), eopts);
+        REQUIRE(ev.ok());
+
+        // Non-strict emits W410 warnings (no errors).
+        Diagnostics wdiags;
+        inspect::check_project_bounds(loaded.value(), eopts, ev.value(), wdiags, /*strict=*/false);
+        CHECK_FALSE(wdiags.has_errors());
+        const std::string wmsg = wdiags.format_all();
+        INFO(wmsg);
+        CHECK(wmsg.find("W410") != std::string::npos);
+        CHECK(wmsg.find("node 'bouncer' exits artboard") != std::string::npos);
+        CHECK(wmsg.find("t=0.5s") != std::string::npos);
+        CHECK(wmsg.find("node 'drifter' exits artboard") != std::string::npos);
+        CHECK(wmsg.find("t=0.75s, 1s") != std::string::npos);
+        CHECK(wmsg.find("node 'attached_tip' exits artboard") != std::string::npos);
+
+        // Strict promotes exit warnings to E410 errors.
+        Diagnostics ediags;
+        inspect::check_project_bounds(loaded.value(), eopts, ev.value(), ediags, /*strict=*/true);
+        CHECK(ediags.has_errors());
+        const std::string emsg = ediags.format_all();
+        CHECK(emsg.find("E410") != std::string::npos);
+        CHECK(emsg.find("bouncer") != std::string::npos);
+        CHECK(emsg.find("drifter") != std::string::npos);
+        CHECK(emsg.find("attached_tip") != std::string::npos);
+    }
+
+    // 2. artboard.clip: true suppresses exit-bounds warnings completely.
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+  clip: true
+nodes:
+  - id: bouncer
+    type: rect
+    x: 60px
+    y: 20px
+    width: 40px
+    height: 40px
+    fill: #33aaff
+timeline:
+  duration: 1s
+  tracks:
+    - target: bouncer.x
+      keyframes[3]{time,value,ease}:
+        0s,60px,linear
+        0.5s,220px,linear
+        1s,60px,linear
+)");
+    {
+        auto loaded = loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+        eval::EvalOptions eopts;
+        auto ev = eval::evaluate_project(loaded.value(), eopts);
+        REQUIRE(ev.ok());
+
+        Diagnostics diags;
+        inspect::check_project_bounds(loaded.value(), eopts, ev.value(), diags, /*strict=*/true);
+        CHECK(diags.empty());
+    }
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
