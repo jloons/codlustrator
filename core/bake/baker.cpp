@@ -196,6 +196,51 @@ void write_paint(std::ostringstream& out, int depth, std::string_view key,
         out << ind(d) << "src: " << quote_str(im->src_path.string()) << "\n";
         out << ind(d) << "fit: " << image_fit_name(im->fit) << "\n";
         out << ind(d) << "filter: " << image_filter_name(im->filter) << "\n";
+    } else if (const auto* hf = std::get_if<eval::EvaluatedHalftoneFill>(&paint.value)) {
+        out << ind(d) << "type: halftone\n";
+        out << ind(d) << "color: " << expr::format_color_hex(hf->color) << "\n";
+        if (hf->background.has_value()) {
+            out << ind(d) << "background: " << expr::format_color_hex(*hf->background) << "\n";
+        }
+        out << ind(d) << "spacing: " << fmt_px(hf->spacing) << "\n";
+        out << ind(d) << "angle: " << fmt_deg(hf->angle_deg) << "\n";
+        if (hf->shape == ir::HalftoneShape::Diamond) {
+            out << ind(d) << "shape: diamond\n";
+        } else if (hf->shape == ir::HalftoneShape::Square) {
+            out << ind(d) << "shape: square\n";
+        }
+        if (hf->has_fade) {
+            out << ind(d) << "radius_from: " << fmt_px(hf->radius_from) << "\n";
+            out << ind(d) << "radius_to: " << fmt_px(hf->radius_to) << "\n";
+            if (hf->fade == ir::HalftoneFadeMode::Radial) {
+                out << ind(d) << "fade: radial\n";
+                out << ind(d) << "center: [" << fmt_px(hf->cx) << ", " << fmt_px(hf->cy) << "]\n";
+                out << ind(d) << "fade_r: " << fmt_px(hf->fade_r) << "\n";
+            } else {
+                out << ind(d) << "from: [" << fmt_px(hf->x1) << ", " << fmt_px(hf->y1) << "]\n";
+                out << ind(d) << "to: [" << fmt_px(hf->x2) << ", " << fmt_px(hf->y2) << "]\n";
+            }
+        } else {
+            out << ind(d) << "radius: " << fmt_px(hf->radius) << "\n";
+        }
+    } else if (const auto* ht = std::get_if<eval::EvaluatedHatchFill>(&paint.value)) {
+        out << ind(d) << "type: hatch\n";
+        out << ind(d) << "color: " << expr::format_color_hex(ht->color) << "\n";
+        if (ht->background.has_value()) {
+            out << ind(d) << "background: " << expr::format_color_hex(*ht->background) << "\n";
+        }
+        out << ind(d) << "spacing: " << fmt_px(ht->spacing) << "\n";
+        out << ind(d) << "line_width: " << fmt_px(ht->line_width) << "\n";
+        out << ind(d) << "angle: " << fmt_deg(ht->angle_deg) << "\n";
+        if (ht->cross_angle_deg.has_value()) {
+            out << ind(d) << "cross_angle: " << fmt_deg(*ht->cross_angle_deg) << "\n";
+        }
+        if (ht->jitter > 0.0005) {
+            out << ind(d) << "jitter: " << fmt_num(ht->jitter) << "\n";
+        }
+        if (ht->seed != 0) {
+            out << ind(d) << "seed: " << ht->seed << "\n";
+        }
     }
 }
 
@@ -285,6 +330,23 @@ void write_effects(std::ostringstream& out, int depth,
             } else if (bl->direction == ir::BlurDirection::Vertical) {
                 out << ind(d + 1) << "direction: vertical\n";
             }
+        } else if (const auto* gr = std::get_if<eval::EvaluatedGrain>(&ef.value)) {
+            out << ind(d) << "- type: grain\n";
+            out << ind(d + 1) << "amount: " << fmt_num(gr->amount) << "\n";
+            if (std::fabs(gr->scale - 1.0) > 0.001) {
+                out << ind(d + 1) << "scale: " << fmt_num(gr->scale) << "\n";
+            }
+            if (!gr->monochrome) {
+                out << ind(d + 1) << "monochrome: false\n";
+            }
+            if (gr->blend == ir::GrainBlend::SoftLight) {
+                out << ind(d + 1) << "blend: soft-light\n";
+            } else if (gr->blend == ir::GrainBlend::Multiply) {
+                out << ind(d + 1) << "blend: multiply\n";
+            }
+            if (gr->seed != 0) {
+                out << ind(d + 1) << "seed: " << gr->seed << "\n";
+            }
         }
     }
 }
@@ -329,10 +391,13 @@ void write_transform(std::ostringstream& out, int depth, const DecomposedTransfo
 
 bool extract_vector_path(const eval::EvaluatedNode::Payload& payload,
                          std::vector<eval::EvaluatedPathCommand>& out_cmds,
+                         ir::FillRule& out_fill_rule,
                          std::optional<eval::EvaluatedPaint>& out_fill,
                          std::optional<eval::EvaluatedStroke>& out_stroke) {
+    out_fill_rule = ir::FillRule::NonZero;
     if (const auto* p = std::get_if<eval::EvaluatedPath>(&payload)) {
         out_cmds = p->commands;
+        out_fill_rule = p->fill_rule;
         out_fill = p->fill;
         out_stroke = p->stroke;
         return true;
@@ -378,9 +443,10 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
     const std::string nid = id_override.empty() ? node.id : id_override;
 
     std::vector<eval::EvaluatedPathCommand> cmds;
+    ir::FillRule fill_rule = ir::FillRule::NonZero;
     std::optional<eval::EvaluatedPaint> fill;
     std::optional<eval::EvaluatedStroke> stroke;
-    const bool is_vec = extract_vector_path(node.payload, cmds, fill, stroke);
+    const bool is_vec = extract_vector_path(node.payload, cmds, fill_rule, fill, stroke);
 
     bool wrote_first = false;
     auto write_field_head = [&](std::string_view key, const std::string& val) {
@@ -427,6 +493,9 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
                 out << ind(d + 1) << "- id: " << base_id << "_fill\n";
                 out << ind(d + 2) << "type: path\n";
                 out << ind(d + 2) << "d: " << quote_str(eval::format_svg_path_d(cmds)) << "\n";
+                if (fill_rule == ir::FillRule::EvenOdd) {
+                    out << ind(d + 2) << "fill_rule: evenodd\n";
+                }
                 write_paint(out, d + 2, "fill", *fill);
             };
             auto write_stroke_child = [&]() {
@@ -454,6 +523,9 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
             if (can_bake_xform) {
                 const auto baked_cmds = eval::transform_path_commands(cmds, eff_transform);
                 out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(baked_cmds)) << "\n";
+                if (fill_rule == ir::FillRule::EvenOdd) {
+                    out << ind(d) << "fill_rule: evenodd\n";
+                }
                 if (fill.has_value()) write_paint(out, d, "fill", *fill);
                 if (stroke.has_value()) {
                     write_stroke(out, d, *stroke, std::max(0.001, std::fabs(dt.sx)));
@@ -461,6 +533,9 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
             } else {
                 write_transform(out, d, dt);
                 out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(cmds)) << "\n";
+                if (fill_rule == ir::FillRule::EvenOdd) {
+                    out << ind(d) << "fill_rule: evenodd\n";
+                }
                 if (fill.has_value()) write_paint(out, d, "fill", *fill);
                 if (stroke.has_value()) write_stroke(out, d, *stroke, 1.0);
             }
