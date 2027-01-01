@@ -6,7 +6,8 @@ This repository is a declarative vector illustration project built with **codlus
 
 - `project.toon` — Project manifest (paths, default DPI/palette, dependencies, and named `entries`).
 - `palettes/` — Reusable color palettes (`.toon` tables).
-- `styles/` — Reusable visual, typography, blend, and effect styles.
+- `styles/` — Reusable visual, typography, stroke, brush, blend, and effect styles.
+- `brushes/` — Custom vector brushes (`width_profile`, `calligraphic`, `art_brush`) and `brush_group` pools (`codlustrator brushes` lists `@std/brushes/*` and project brushes).
 - `fonts/` — Bundled `.ttf`/`.otf` or system font declarations.
 - `assets/` — PNG, JPEG, and SVG media referenced via `@assets/<path>`.
 - `art/` — Scenes, templates, and reusable components (free folder hierarchy).
@@ -14,7 +15,7 @@ This repository is a declarative vector illustration project built with **codlus
 
 ## Workflow for AI Agents
 
-1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide` and `codlustrator schema [topic]`) for exact `.toon` syntax, fields, units, expressions, and CLI flags.
+1. Read `.agents/skills/codlustrator/SKILL.md` (or run `codlustrator guide`, `codlustrator brushes`, and `codlustrator schema [topic]`) for exact `.toon` syntax, fields, units, expressions, and CLI flags.
 2. Make targeted edits to `.toon` files (spaces only, `//` line comments).
 3. Run `codlustrator check --all --check-bounds` to verify strict schemas (`E220`), imports, parameters, bounds, and anchor graphs.
 4. Run `codlustrator inspect --summary --anchors --details` (or `--depth <N>` / `--filter <glob>`) to check computed bounding boxes, transforms, and catch text overflow or misalignment without flooding context on large `pattern`/`polymesh` scenes.

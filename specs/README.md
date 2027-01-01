@@ -41,7 +41,7 @@ Character-illustration roadmap planning building directly on Milestone 3's live 
 
 | Stage | Spec | Milestone | Status | Focus |
 | --- | --- | --- | --- | --- |
-| 19 | [19_advanced_strokes_and_brushes.md](19_advanced_strokes_and_brushes.md) | 4 | `planned` | `stroke.align`/`miter_limit`/`order`/`trim_start`/`trim_end`, first-party `width_profile`/`calligraphic`/`art_brush` expander, `brushes/` with `variants:`, `@std/brushes/*`, canonical taxonomy, `brush_variant`/`brush_index` expressions, and `codlustrator brushes` |
+| 19 | [19_advanced_strokes_and_brushes.md](19_advanced_strokes_and_brushes.md) | 4 | `done` | `stroke.align`/`miter_limit`/`order`/`trim_start`/`trim_end`, first-party `width_profile`/`calligraphic`/`art_brush` expander, `brushes/` with `variants:`, `@std/brushes/*`, canonical taxonomy, `brush_variant`/`brush_index` expressions, `codlustrator brushes`, and `bake --bake-strokes` |
 | 20 | [20_character_shading_textures_and_clipping.md](20_character_shading_textures_and_clipping.md) | 4 | `planned` | Live `clip: #node_id` clipping masks, `fill_rule: evenodd\|nonzero`, `halftone`/`hatch` manga & comic fills, and procedural `grain` paper effect |
 
 ## Completion Checklist per Stage

@@ -7,8 +7,8 @@
 ```text
 +-----------------------------------------------------------------------+
 | cli/            Thin executable & testable app layer (cli/app.cpp)    |
-|                 Exposes: init, check, render, inspect, bake, deps,    |
-|                 guide, schema (governed by cli/cli_registry.cpp)      |
+|                 Exposes: init, check, render, inspect, bake, brushes, |
+|                 deps, guide, schema (governed by cli/cli_registry.cpp)|
 +-----------------------------------+-----------------------------------+
                                     |
                                     v

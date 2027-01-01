@@ -15,8 +15,9 @@ Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains stri
   - `AnchorDeclIR`: named local anchor socket `{ name, x, y, span }`.
   - `AnchorLinkIR`: connects a node's `self_anchor` to `<target_node_id>.<target_anchor>` in either `AnchorMode::Pin` (position-only) or `AnchorMode::Attach` (rigid transform joint) with optional `[offset_x, offset_y]`.
 - **Resources (`core/ir/resources.h`):**
-  - `ManifestIR`: project name, version, configurable directory paths (`art`, `palettes`, `styles`, `fonts`, `assets`, `renders`), defaults (`dpi`, `palette`), `deps`, and `entries`.
-  - `PaletteIR`, `StyleIR` (including optional `effects`, `blend`, and typography defaults `text_align`/`wrap`/`line_height`/`letter_spacing`/`italic`/`text_baseline`/`baseline_offset`), `StrokeIR` (including `color_from_fill`, `dash`, and `dash_offset`), and `FontDeclIR` (`FontSource::File` or `FontSource::System`).
+  - `ManifestIR`: project name, version, configurable directory paths (`art`, `palettes`, `styles`, `brushes`, `fonts`, `assets`, `renders`), defaults (`dpi`, `palette`), `deps`, and `entries`.
+  - `PaletteIR`, `StyleIR` (including optional `effects`, `blend`, and typography defaults `text_align`/`wrap`/`line_height`/`letter_spacing`/`italic`/`text_baseline`/`baseline_offset`), `StrokeIR` (including `color_from_fill`, `dash`, `dash_offset`, `miter_limit`, `order`, `align`, `trim_start`, `trim_end`, `brush`, `brush_seed`, `brush_variant`, `brush_index`), `BrushIR`/`BrushGroupIR` (with `variants:`, `medium`, `tags`, `custom_tags`, `recommended_width`), and `FontDeclIR` (`FontSource::File` or `FontSource::System`).
+  - **Built-in Brush Catalog (`core/ir/brush_catalog.{h,cpp}`):** Single source of truth for canonical `medium` (8 values) and `tags` (15 values) plus the 17 compiled `@std/brushes/*` parametric brushes.
 - **Effects & Compositing (`core/ir/effects.h`):**
   - `BlendMode` (17 ThorVG blend modes), `MaskMethod` (`alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`), and the 5 standard `EffectIR` types (`DropShadowEffectIR`, `InnerShadowEffectIR`, `OuterGlowEffectIR`, `InnerGlowEffectIR`, `BlurEffectIR`).
 - **Nodes (`core/ir/node.h`):**
@@ -28,7 +29,7 @@ Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains stri
 - **Canonical Schema Registry (`core/ir/schema_registry.{h,cpp}`):** Single source of truth declaring every allowed key per `.toon` context (`project.toon`, `palette`, `style`, `style_collection`, `stroke`, `font`, `font_collection`, `scene`, `template`, `component`, every node `type`, gradients, `image_fill`, `mask`, all 5 `effects`, `pin`/`attach`, `timeline`) and every per-node animatable property (including gradient sub-targets, `fill.offset_x/y/scale/rotate`, `stroke.dash_offset`, and `effects[i].*`). Drives strict `E220` validation with contextual *"did you mean?"* hints and `E218` timeline validation.
 - **Graphics & Project (`core/ir/graphic.h`, `core/ir/project.h`):**
   - `GraphicIR`: represents `scene`, `template`, or `component` files with `params`, sequential local `vars:` (scalars and `[x, y]` points), optional `artboard`/`bounds`, component-level `anchors`, optional top-level `use`/`with`/`slots`, and `nodes`.
-  - `ProjectIR`: aggregates `root_dir`, `ManifestIR`, and deterministic registries for `palettes`, `styles`, `fonts`, and `graphics` with `find_*` lookup helpers.
+  - `ProjectIR`: aggregates `root_dir`, `ManifestIR`, and deterministic registries for `palettes`, `styles`, `brushes`, `brush_groups`, `fonts`, and `graphics` with `find_*` lookup helpers.
 
 ---
 

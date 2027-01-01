@@ -45,7 +45,7 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
    ```bash
    codlustrator schema [topic]   # e.g. text, gradients, effects, pattern, polymesh, timeline, cli
    ```
-2. **Edit** small `.toon` files (`palettes/`, `styles/`, `fonts/`, `assets/`, `art/`).
+2. **Edit** small `.toon` files (`palettes/`, `styles/`, `brushes/`, `fonts/`, `assets/`, `art/`).
 3. **Validate** syntax, strict schemas (`E220`), imports, params, bounds, and anchor cycles:
    ```bash
    codlustrator check [--project <dir>] [--all] [--check-bounds] [--strict]
@@ -69,7 +69,8 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
 | `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
 | `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
-| `bake` | `codlustrator bake [entry] -o <out.toon> [options]` | `--out`, `--node`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Bake deformed/parametric scene or subtree to standalone .toon |
+| `bake` | `codlustrator bake [entry] -o <out.toon> [options]` | `--out`, `--node`, `--bake-strokes`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Bake deformed/parametric scene or subtree to standalone .toon |
+| `brushes` | `codlustrator brushes [options]` | `--tag`, `--medium`, `--project`, `--format` | Discover @std/brushes/*, local brushes/, and deps brushes |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
 | `schema` | `codlustrator schema [topic]` | — | Print live .toon schema & CLI reference compiled into this binary |
@@ -88,6 +89,7 @@ paths:
   art: art
   palettes: palettes
   styles: styles
+  brushes: brushes
   fonts: fonts
   assets: assets
   renders: renders
@@ -105,7 +107,7 @@ entries:
   default: @art/main
 ```
 
-- **Schema dirs:** `palettes/`, `styles/`, `fonts/` hold single-entity or tabular collection `.toon` files.
+- **Schema dirs:** `palettes/`, `styles/`, `brushes/`, `fonts/` hold single-entity or tabular collection `.toon` files.
 - **Asset dir (`assets/` default):** PNG, JPEG, and SVG media referenced via `@assets/<path>` (strict containment, `E321` on escape).
 - **Graphic dir (`art/` default):** free nested folder tree of `kind: scene | template | component` files.
 - **Output dir (`renders/` default):** generated PNG/GIF/storyboard renders (gitignored).
@@ -139,7 +141,8 @@ Node `type` values across three tiers:
 - **Typography & Curved Text (`type: text` & `styles/`):**
   - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height` (`--check-bounds` flags overflows as `W412` / `E412` under `--strict`), `wrap: none|word|character|smart|ellipsis`, `line_height` (multiplier on font native `hhea` line advance, default `1.0`), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), `italic` (`true`/`false` or `0.0..0.5`).
   - Curved `text_path`: `path: "M ... A ..."` (or live `#path_id`), `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`, `text_baseline: alphabetic|middle|top|bottom` (default `alphabetic`), and animatable `baseline_offset: <Length>` (`+` shifts upward above path; `%` resolves to font size; both inheritable via `styles/`).
-- **Transforms & Strokes:** `origin: center | <custom_anchor> | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale` (accepts built-in keywords and custom node/component `anchors:`); `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color.
+- **Transforms & Strokes:** `origin: center | <custom_anchor> | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale` (accepts built-in keywords and custom node/component `anchors:`); `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color. Advanced stroke controls (inheritable via `styles/`): `miter_limit` (default `4.0`), `order: over|under` (default `over`), `align: center|inside|outside|left|right` (default `center`), and animatable `trim_start`/`trim_end` (`0%`–`100%` or `px`; warns `W414` on `text`).
+- **Brushes & Brush Libraries (`brushes/`, `@std/brushes/*`, `codlustrator brushes`):** Reference curated built-in brushes (`@std/brushes/<id>`: `taper`, `taper_in`, `taper_out`, `gpen`, `marupen`, `monoline_soft`, `brush_pen`, `ink_rough`, `dry_brush`, `calligraphy_45`, `calligraphy_30`, `marker`, `cartoon_boil`, `charcoal_fine`, `charcoal_broad`, `flat_bristle`, `soft_pastel`), local `brushes/` (`@brushes/<id>`, `kind: brush | brush_collection | brush_group`), or dependency packs (`@<dep>/brushes/<id>`) via `stroke.brush`. Use `brush_seed` for deterministic flicker-free variation across organic `variants:` or `brush_variant`/`brush_index` expressions (`$i`, `$t`, `$time`, `params:`; e.g., `"floor($time * 8)"` for line boil). Discover canonical `medium:`/`tags:` via `codlustrator brushes [--tag <tag>] [--medium <medium>] [--project <dir>] [--format toon|json]`, inspect schemas via `codlustrator schema brush`, and materialize expanded ribbons into filled `path` nodes via `codlustrator bake --bake-strokes`.
 - **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
   - `linear`: `angle` (or `from: [x1, y1]` + `to: [x2, y2]`), `spread: pad|reflect|repeat`, `stops[N]{offset,color}:`.
   - `radial`: `center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`, `spread`, `stops[N]{offset,color}:`.
@@ -165,7 +168,7 @@ Node `type` values across three tiers:
 
 ## Composition, Templates & Named Anchors
 
-- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`, and private sequential constants under `vars:` (scalars, `[x, y]` points usable via `$pt`/`$pt.x`/`$pt.y`, and quoted static or interpolated strings such as reusable SVG paths `"M 0 ${$y0} ..."` usable via `$var` in `path.d`, `pattern.path`, `text.path`, `text.content`).
+- Declare typed parameters under `params:` (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`, `Brush`) with optional `default:`, and private sequential constants under `vars:` (scalars, `[x, y]` points usable via `$pt`/`$pt.x`/`$pt.y`, and quoted static or interpolated strings such as reusable SVG paths `"M 0 ${$y0} ..."` usable via `$var` in `path.d`, `pattern.path`, `text.path`, `text.content`).
 - Instantiate with `use:` / `with:` / `slots:` (top-level scene delegating to a template, or `type: use` node with `ref:`).
 - Built-in anchors on every node and `artboard`: `origin`, `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`, plus custom `anchors: { socket_name: [x, y] }`.
 - **Global cross-subtree anchors:** `artboard.<anchor>` works at any depth; targets resolve lexically upward (`backdrop.floor_center`) or via qualified paths (`cat.body.neck_socket`).
@@ -194,7 +197,7 @@ timeline:
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
-| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
+| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |
 | Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
 | Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
@@ -214,7 +217,7 @@ timeline:
 Run `codlustrator schema [topic]` on any installed binary for live field tables.
 
 <!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
-- **Entity `kind`s:** `palette`, `style`, `style_collection`, `font`, `font_collection`, `scene`, `template`, `component`
+- **Entity `kind`s:** `palette`, `style`, `style_collection`, `brush`, `brush_collection`, `brush_group`, `font`, `font_collection`, `scene`, `template`, `component`
 - **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`

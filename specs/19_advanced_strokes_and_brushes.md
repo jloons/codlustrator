@@ -1,6 +1,6 @@
 # Stage 19 — Advanced Strokes, Alignment & Brush Libraries (`brushes/`, `@std/brushes/*`)
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 4  
 **Motivation:** Expressive character illustration (anime/manga, comic, cartoon, painterly) requires more than uniform-width centered strokes: authors need inner/outer stroke alignment, miter limits, stroke-behind-fill ordering, animatable trim paths, variable-width & textured vector brushes, built-in per-brush organic shape variation, and discoverable style/medium tags for AI agents — all without adding third-party dependencies.
 

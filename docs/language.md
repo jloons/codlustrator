@@ -7,12 +7,12 @@ This document describes the implemented **codlustrator** project layout and `.to
 ## 1. Project Layout (`project.toon`)
 
 A project is a directory with a root `project.toon` manifest:
-- `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `fonts`, `assets`, `renders`).
+- `paths:` configures project directories (defaults: `art`, `palettes`, `styles`, `brushes`, `fonts`, `assets`, `renders`).
 - `defaults:` sets default `dpi` (default `96`) and active `palette` (e.g., `@palettes/neon-night`).
 - `deps:` maps stable dependency aliases to local project directories (`flyerlib: ../flyer-lib`) or remote Git repositories by tag/commit (`brand: git:github.com/acme/brand-tokens@v1.0.0`, pinned in `codlustrator.lock` via `codlustrator deps sync`).
 - `entries:` declares named entry scenes (e.g., `default: @art/concert-flyer`, `poster: @art/poster`), addressable by short name in `check`, `inspect`, and `render` (or compiled together via `render --all` into `<paths.renders>/`).
 
-Inside schema directories (`palettes/`, `styles/`, `fonts/`), files may define either a single entity (`kind: palette | style | font`) or a collection (`kind: style_collection | font_collection`). Graphic files under `art/` (`kind: scene | template | component`) may be organized in any nested folder hierarchy.
+Inside schema directories (`palettes/`, `styles/`, `brushes/`, `fonts/`), files may define either a single entity (`kind: palette | style | brush | brush_group | font`) or a collection (`kind: style_collection | brush_collection | font_collection`). Graphic files under `art/` (`kind: scene | template | component`) may be organized in any nested folder hierarchy.
 
 ---
 
@@ -68,6 +68,11 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 - `origin:` sets the local transform pivot for `rotate`/`scale`/`scale_x`/`scale_y` (any built-in anchor keyword, custom node/component anchor name from `anchors:`, `[ox, oy]` in `%`/`px`, or `$point_var`; default `origin`).
 - `scale:` sets uniform proportional scaling (animatable; overridden per-axis by `scale_x`/`scale_y`).
 - `stroke.color: fill` (inline or via `styles/`) inherits the node's resolved solid `fill` color (`E316` if no solid fill).
+- **Advanced stroke controls & brush libraries (`brushes/`, `@std/brushes/*`):**
+  - Native & extended controls (inheritable via `styles/`): `miter_limit` (default `4.0`), `order: over | under` (default `over`), `align: center | inside | outside | left | right` (default `center`), and animatable `trim_start` / `trim_end` (`0%`–`100%` or `px`, slicing standard strokes without trimming `fill` and slicing expanded ribbons by arc length; emits `W414` on `text`).
+  - Vector brush references: `brush: @std/brushes/<id> | @brushes/<id> | @<dep>/brushes/<id>` pointing to a `brush` (`width_profile`, `calligraphic`, or `art_brush` with `body_mode: stretch | repeat`) or a `brush_group`.
+  - Deterministic & expression selection: `brush_seed` (default `0`) selects organically from `variants:` / `brush_group` members using a flicker-free hash of the node's qualified ID; `brush_variant` and `brush_index` accept expressions (`$i`, `$t`, `$time`, `params:`, e.g. `"floor($time * 8)"` for animated line boil).
+  - Canonical taxonomy: `medium:` (`ink`, `pen`, `marker`, `pencil`, `charcoal`, `paint`, `pastel`, `geometric`) and `tags:` (`anime`, `manga`, `comic`, `cartoon`, `painterly`, `sketch`, `editorial`, `calligraphy`, `tapered`, `organic`, `textured`, `clean`, `bold`, `fine`, `line-boil`; declare local extras via `custom_tags:`). Discover all available brushes via `codlustrator brushes` and schema fields via `codlustrator schema brush`.
 
 **Gradients (`fill`, `artboard.background`, `styles/`, and `stroke.color`):**
 - Native multi-stop gradients (`stops[N]{offset,color}:`, `spread: pad | reflect | repeat`):
@@ -135,7 +140,7 @@ A `kind: scene` or `kind: template` file may include a `timeline:` block specify
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
-| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |
+| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |
 | Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
 | Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
@@ -155,7 +160,7 @@ See [core/docs/animation.md](../core/docs/animation.md), [examples/flyer/](../ex
 Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 
 <!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
-- **Entity `kind`s:** `palette`, `style`, `style_collection`, `font`, `font_collection`, `scene`, `template`, `component`
+- **Entity `kind`s:** `palette`, `style`, `style_collection`, `brush`, `brush_collection`, `brush_group`, `font`, `font_collection`, `scene`, `template`, `component`
 - **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
