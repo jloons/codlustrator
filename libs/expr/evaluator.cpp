@@ -399,6 +399,9 @@ private:
                 } else if (unit_sv == "pt") {
                     tokens_.push_back(Token{TokKind::Length, num_str + "pt", val, LengthUnit::Pt,
                                             {}});
+                } else if (unit_sv == "em") {
+                    tokens_.push_back(Token{TokKind::Length, num_str + "em", val, LengthUnit::Em,
+                                            {}});
                 } else if (unit_sv == "%") {
                     tokens_.push_back(Token{TokKind::Length, num_str + "%", val,
                                             LengthUnit::Percent, {}});
@@ -432,6 +435,12 @@ private:
     std::optional<double> to_px_checked(const LengthValue& len) {
         if (len.unit == LengthUnit::Percent && !ctx_.allow_percent) {
             diags_.add_error("E305", "percentage unit '%' is not allowed in this context", span_);
+            return std::nullopt;
+        }
+        if (len.unit == LengthUnit::Em && ctx_.em_px <= 0.0) {
+            diags_.add_error(
+                "E305", "unit 'em' is only allowed in font-relative properties (e.g. 'line_height')",
+                span_);
             return std::nullopt;
         }
         return resolve_length_to_px(len, ctx_);
@@ -1034,6 +1043,13 @@ private:
                                  span_);
                 return std::nullopt;
             }
+            if (tok.unit == LengthUnit::Em && ctx_.em_px <= 0.0) {
+                diags_.add_error(
+                    "E305",
+                    "unit 'em' is only allowed in font-relative properties (e.g. 'line_height')",
+                    span_);
+                return std::nullopt;
+            }
             return ParsedVal{ExprValue::length(tok.num, tok.unit), false};
         }
         if (tok.kind == TokKind::Angle) {
@@ -1217,6 +1233,8 @@ double resolve_length_to_px(const LengthValue& len, const ExprContext& ctx) {
             return len.amount * ctx.dpi / 25.4;
         case LengthUnit::Pt:
             return len.amount * ctx.dpi / 72.0;
+        case LengthUnit::Em:
+            return len.amount * ctx.em_px;
         case LengthUnit::Percent: {
             double basis = ctx.ref_w;
             if (ctx.axis == Axis::Vertical) {
@@ -1248,6 +1266,11 @@ Result<double> eval_length_px(std::string_view text, const SourceSpan& span,
         if (v.as_length().unit == LengthUnit::Percent && !ctx.allow_percent) {
             return Result<double>::err("E305", "percentage unit '%' is not allowed in this context",
                                        span);
+        }
+        if (v.as_length().unit == LengthUnit::Em && ctx.em_px <= 0.0) {
+            return Result<double>::err(
+                "E305", "unit 'em' is only allowed in font-relative properties (e.g. 'line_height')",
+                span);
         }
         return Result<double>::ok(resolve_length_to_px(v.as_length(), ctx),
                                   res.take_diagnostics());

@@ -13,6 +13,7 @@ enum class LengthUnit {
     In,
     Pt,
     Percent,
+    Em,
 };
 
 enum class Axis {

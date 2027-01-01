@@ -18,6 +18,7 @@ struct ExprContext {
     double artboard_h = 0.0;
     double time_sec = 0.0;
     double progress = 0.0;
+    double em_px = 0.0;
     Axis axis = Axis::Horizontal;
     bool allow_percent = true;
 
