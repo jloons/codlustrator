@@ -154,6 +154,14 @@ struct EvaluatedPaint {
     bool operator==(const EvaluatedPaint& o) const noexcept { return value == o.value; }
 };
 
+// Normalized concrete Bezier path command (M, L, C, Z).
+struct EvaluatedPathCommand {
+    char op = 'M';
+    double x1 = 0.0, y1 = 0.0;
+    double x2 = 0.0, y2 = 0.0;
+    double x = 0.0, y = 0.0;
+};
+
 struct EvaluatedStroke {
     EvaluatedPaint color{EvaluatedColor{0, 0, 0, 255}};
     double width = 1.0;
@@ -161,14 +169,15 @@ struct EvaluatedStroke {
     std::string join = "miter";
     std::vector<double> dash;
     double dash_offset = 0.0;
-};
-
-// Normalized concrete Bezier path command (M, L, C, Z).
-struct EvaluatedPathCommand {
-    char op = 'M';
-    double x1 = 0.0, y1 = 0.0;
-    double x2 = 0.0, y2 = 0.0;
-    double x = 0.0, y = 0.0;
+    double miter_limit = 4.0;
+    ir::StrokeOrder order = ir::StrokeOrder::Over;
+    ir::StrokeAlign align = ir::StrokeAlign::Center;
+    double trim_start = 0.0; // normalized [0..1]
+    double trim_end = 1.0;   // normalized [0..1]
+    std::string brush_ref;
+    size_t resolved_variant = 0;
+    bool has_expanded_path = false;
+    std::vector<EvaluatedPathCommand> expanded_commands;
 };
 
 struct EvaluatedRect {

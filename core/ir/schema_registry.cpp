@@ -1254,6 +1254,9 @@ bool is_animatable_on_node(std::string_view node_type, std::string_view prop) no
     }
     if (prop == "stroke.color" || prop == "stroke.width" || prop == "stroke.dash_offset" ||
         prop == "stroke.trim_start" || prop == "stroke.trim_end") {
+        if ((prop == "stroke.trim_start" || prop == "stroke.trim_end") && node_type == "text") {
+            return false;
+        }
         for (const auto& f : schema->fields) {
             if (f.name == "stroke") return true;
         }
@@ -1287,8 +1290,10 @@ std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs(
             out.emplace_back(ntype, "stroke.color");
             out.emplace_back(ntype, "stroke.width");
             out.emplace_back(ntype, "stroke.dash_offset");
-            out.emplace_back(ntype, "stroke.trim_start");
-            out.emplace_back(ntype, "stroke.trim_end");
+            if (ntype != "text") {
+                out.emplace_back(ntype, "stroke.trim_start");
+                out.emplace_back(ntype, "stroke.trim_end");
+            }
         }
         if (ntype == "pattern") {
             out.emplace_back(ntype, "step_x");

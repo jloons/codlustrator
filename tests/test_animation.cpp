@@ -439,6 +439,7 @@ timeline:
             }
             if (prop == "opacity") return {"0.2", "0.8"};
             if (prop == "fill" || prop == "stroke.color") return {"#102030", "#f0e0d0"};
+            if (prop == "stroke.trim_start" || prop == "stroke.trim_end") return {"10%", "80%"};
             return {"10px", "50px"};
         };
 
@@ -534,7 +535,8 @@ timeline:
                     changed = (eg0->rx != eg1->rx || eg0->ry != eg1->ry);
                 }
             } else if (prop == "fill" || prop == "stroke.color" || prop == "stroke.width" ||
-                       prop == "stroke.dash_offset") {
+                       prop == "stroke.dash_offset" || prop == "stroke.trim_start" ||
+                       prop == "stroke.trim_end") {
                 auto extract_paint = [&](const eval::EvaluatedNode& nd)
                     -> std::pair<std::optional<eval::EvaluatedPaint>,
                                  std::optional<eval::EvaluatedStroke>> {
@@ -552,7 +554,13 @@ timeline:
                 if (prop == "fill") changed = (f0 != f1);
                 else if (prop == "stroke.color") changed = (s0 && s1 && !(s0->color == s1->color));
                 else if (prop == "stroke.width") changed = (s0 && s1 && s0->width != s1->width);
-                else changed = (s0 && s1 && s0->dash_offset != s1->dash_offset);
+                else if (prop == "stroke.trim_start") {
+                    changed = (s0 && s1 && s0->trim_start != s1->trim_start);
+                } else if (prop == "stroke.trim_end") {
+                    changed = (s0 && s1 && s0->trim_end != s1->trim_end);
+                } else {
+                    changed = (s0 && s1 && s0->dash_offset != s1->dash_offset);
+                }
             }
             CHECK_MESSAGE(changed, "animatable property had no effect: " << ntype << "." << prop);
         }

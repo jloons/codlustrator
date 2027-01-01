@@ -162,6 +162,24 @@ std::string summarize_paint(const eval::EvaluatedPaint& p) {
 std::string summarize_stroke(const std::optional<eval::EvaluatedStroke>& st) {
     if (!st.has_value() || st->width <= 0.0) return "none";
     std::string out = fmt_num(st->width) + "px " + summarize_paint(st->color);
+    if (!st->brush_ref.empty()) {
+        out += " brush(" + st->brush_ref;
+        if (st->resolved_variant > 0) {
+            out += "#" + std::to_string(st->resolved_variant);
+        }
+        out += ")";
+    }
+    if (st->align != ir::StrokeAlign::Center) {
+        out += " ";
+        switch (st->align) {
+            case ir::StrokeAlign::Inside: out += "inside"; break;
+            case ir::StrokeAlign::Outside: out += "outside"; break;
+            case ir::StrokeAlign::Left: out += "left"; break;
+            case ir::StrokeAlign::Right: out += "right"; break;
+            case ir::StrokeAlign::Center: break;
+        }
+    }
+    if (st->order == ir::StrokeOrder::Under) out += " under";
     if (!st->dash.empty()) out += " dashed";
     return out;
 }

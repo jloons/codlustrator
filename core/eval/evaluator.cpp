@@ -1,10 +1,12 @@
 #include "eval/evaluator.h"
 
 #include "eval/animation.h"
+#include "eval/brush_expander.h"
 #include "eval/deformer.h"
 #include "eval/path_utils.h"
 #include "expr/evaluator.h"
 #include "fonts/font_resolver.h"
+#include "ir/brush_catalog.h"
 #include "ir/schema_registry.h"
 #include "loader/project_loader.h"
 #include "pkg/import_resolver.h"
@@ -154,6 +156,8 @@ struct ArenaNode {
     SourceSpan pattern_align_span;
     ScopeFrame scope_snapshot;
     const ir::StyleIR* base_style = nullptr;
+    std::string qualified_id;
+    std::optional<ir::StrokeIR> pending_stroke_ir;
     std::optional<ir::PathIR> deferred_path_ir;
     std::optional<ir::TextIR> deferred_text_ir;
     std::optional<ir::PatternIR> deferred_pattern_ir;
@@ -2331,13 +2335,17 @@ private:
     std::optional<EvaluatedStroke> resolve_stroke(
         const std::optional<ir::StrokeIR>& node_stroke, const ir::StyleIR* base_style,
         const WorldBounds& local_bounds, const ScopeFrame& scope, std::string_view node_id,
-        const std::optional<EvaluatedPaint>& resolved_fill = std::nullopt) {
+        const std::optional<EvaluatedPaint>& resolved_fill = std::nullopt,
+        bool is_text_node = false) {
         const ir::StrokeIR* style_stroke =
             (base_style && base_style->stroke) ? &(*base_style->stroke) : nullptr;
         const auto* tr_color = find_track(scope, node_id, "stroke.color");
         const auto* tr_width = find_track(scope, node_id, "stroke.width");
         const auto* tr_doff = find_track(scope, node_id, "stroke.dash_offset");
-        if (!node_stroke && !style_stroke && !tr_color && !tr_width && !tr_doff) {
+        const auto* tr_ts = find_track(scope, node_id, "stroke.trim_start");
+        const auto* tr_te = find_track(scope, node_id, "stroke.trim_end");
+        if (!node_stroke && !style_stroke && !tr_color && !tr_width && !tr_doff && !tr_ts &&
+            !tr_te) {
             return std::nullopt;
         }
 
@@ -2454,7 +2462,336 @@ private:
             out.dash_offset = eval_length_prop(*style_stroke->dash_offset, dctx).value_or(0.0);
         }
 
+        const ir::NumberProp* ml_prop =
+            (node_stroke && node_stroke->miter_limit)
+                ? &(*node_stroke->miter_limit)
+                : ((style_stroke && style_stroke->miter_limit) ? &(*style_stroke->miter_limit)
+                                                               : nullptr);
+        if (ml_prop) {
+            const double ml = eval_number_prop(*ml_prop, hctx).value_or(4.0);
+            if (ml < 0.0) {
+                diags_.add_error("E221", "stroke 'miter_limit' must be >= 0", ml_prop->span);
+            } else {
+                out.miter_limit = ml;
+            }
+        }
+
+        if (node_stroke && node_stroke->order) out.order = *node_stroke->order;
+        else if (style_stroke && style_stroke->order) out.order = *style_stroke->order;
+
+        if (node_stroke && node_stroke->align) out.align = *node_stroke->align;
+        else if (style_stroke && style_stroke->align) out.align = *style_stroke->align;
+
+        const ir::StringProp* br_prop =
+            (node_stroke && node_stroke->brush)
+                ? &(*node_stroke->brush)
+                : ((style_stroke && style_stroke->brush) ? &(*style_stroke->brush) : nullptr);
+        if (br_prop) {
+            bool str_err = false;
+            out.brush_ref = eval_string_prop(*br_prop, hctx, &str_err);
+        }
+
+        if (is_text_node) {
+            const bool has_trim =
+                tr_ts || tr_te || (node_stroke && (node_stroke->trim_start || node_stroke->trim_end)) ||
+                (style_stroke && (style_stroke->trim_start || style_stroke->trim_end));
+            if (!out.brush_ref.empty() || out.align != ir::StrokeAlign::Center || has_trim) {
+                const SourceSpan sp =
+                    node_stroke ? node_stroke->span
+                                : (style_stroke ? style_stroke->span : SourceSpan{});
+                std::string msg =
+                    "text outlines only support uniform centered strokes (brush/align/trim "
+                    "ignored on text node '" +
+                    std::string(node_id) + "')";
+                if (options_.strict) {
+                    diags_.add_error("E414", std::move(msg), sp);
+                } else {
+                    diags_.add_warning("W414", std::move(msg), sp);
+                }
+            }
+        }
+
         return out;
+    }
+
+    bool resolve_brush_ref(const ir::ProjectIR& owner_proj, std::string_view ref_text,
+                           const SourceSpan& span, const std::string& qualified_id,
+                           int64_t seed, bool has_expr_idx, int64_t expr_idx,
+                           std::unordered_set<std::string>& visited_groups,
+                           const ir::BrushIR*& out_brush, bool& out_consumed_idx) {
+        auto parsed = pkg::parse_at_ref(ref_text, dep_aliases(owner_proj), span);
+        if (!parsed.ok()) {
+            diags_.append(parsed.take_diagnostics());
+            return false;
+        }
+        const auto& pr = parsed.value();
+        if (pr.kind != pkg::RefKind::Brush) {
+            diags_.add_error("E317",
+                             "reference '" + std::string(ref_text) +
+                                 "' is not a brush reference (@std/brushes/..., @brushes/..., or "
+                                 "@<dep>/brushes/...)",
+                             span);
+            return false;
+        }
+        if (pr.package_alias == "std") {
+            const ir::BrushIR* sb = ir::find_std_brush(pr.resource_id);
+            if (!sb) {
+                diags_.add_error("E317",
+                                 "unknown standard brush '" + std::string(ref_text) +
+                                     "' (run 'codlustrator brushes' to list available brushes)",
+                                 span);
+                return false;
+            }
+            out_brush = sb;
+            return true;
+        }
+
+        const ir::ProjectIR* target_proj =
+            pr.package_alias.empty() ? &owner_proj : find_project(pr.package_alias);
+        if (!target_proj) {
+            diags_.add_error("E317",
+                             "unknown package '" + pr.package_alias + "' in brush '" +
+                                 std::string(ref_text) + "'",
+                             span);
+            return false;
+        }
+        if (const ir::BrushIR* b = target_proj->find_brush(pr.resource_id)) {
+            out_brush = b;
+            return true;
+        }
+        if (const ir::BrushGroupIR* grp = target_proj->find_brush_group(pr.resource_id)) {
+            const std::string gkey = pr.package_alias + ":" + grp->id;
+            if (!visited_groups.insert(gkey).second) {
+                diags_.add_error("E317",
+                                 "circular brush_group reference involving '" +
+                                     std::string(ref_text) + "'",
+                                 span);
+                return false;
+            }
+            if (grp->brushes.empty()) {
+                diags_.add_error("E317",
+                                 "brush_group '" + std::string(ref_text) + "' has no members",
+                                 span);
+                visited_groups.erase(gkey);
+                return false;
+            }
+            size_t member_idx = 0;
+            if (has_expr_idx && !out_consumed_idx) {
+                member_idx = select_modulo_index(expr_idx, grp->brushes.size());
+                out_consumed_idx = true;
+            } else {
+                const uint64_t h = deterministic_brush_hash(qualified_id, seed);
+                member_idx = static_cast<size_t>(h % grp->brushes.size());
+            }
+            const bool ok = resolve_brush_ref(*target_proj, grp->brushes[member_idx], span,
+                                              qualified_id, seed + 17, false, 0, visited_groups,
+                                              out_brush, out_consumed_idx);
+            visited_groups.erase(gkey);
+            return ok;
+        }
+        diags_.add_error("E317",
+                         "unknown brush '" + std::string(ref_text) +
+                             "' (run 'codlustrator brushes' to list available brushes)",
+                         span);
+        return false;
+    }
+
+    void finalize_arena_node_stroke(size_t idx) {
+        ArenaNode& an = arena_[idx];
+        std::vector<EvaluatedPathCommand> base_cmds;
+        EvaluatedStroke* stroke_ptr = nullptr;
+        bool is_closed = false;
+
+        if (auto* r = std::get_if<EvaluatedRect>(&an.node.payload)) {
+            if (!r->stroke) return;
+            stroke_ptr = &(*r->stroke);
+            base_cmds = rect_to_path_commands(*r);
+            is_closed = true;
+        } else if (auto* c = std::get_if<EvaluatedCircle>(&an.node.payload)) {
+            if (!c->stroke) return;
+            stroke_ptr = &(*c->stroke);
+            base_cmds = circle_to_path_commands(*c);
+            is_closed = true;
+        } else if (auto* e = std::get_if<EvaluatedEllipse>(&an.node.payload)) {
+            if (!e->stroke) return;
+            stroke_ptr = &(*e->stroke);
+            base_cmds = ellipse_to_path_commands(*e);
+            is_closed = true;
+        } else if (auto* l = std::get_if<EvaluatedLine>(&an.node.payload)) {
+            if (!l->stroke) return;
+            stroke_ptr = &(*l->stroke);
+            base_cmds = line_to_path_commands(*l);
+            is_closed = false;
+        } else if (auto* poly = std::get_if<EvaluatedPolygon>(&an.node.payload)) {
+            if (!poly->stroke) return;
+            stroke_ptr = &(*poly->stroke);
+            base_cmds = polygon_to_path_commands(*poly);
+            is_closed = true;
+        } else if (auto* path = std::get_if<EvaluatedPath>(&an.node.payload)) {
+            if (!path->stroke) return;
+            stroke_ptr = &(*path->stroke);
+            base_cmds = path->commands;
+            for (const auto& cmd : base_cmds) {
+                if (cmd.op == 'Z') {
+                    is_closed = true;
+                    break;
+                }
+            }
+        } else {
+            return;
+        }
+
+        const ScopeFrame& scope = an.scope_snapshot;
+        const ir::StrokeIR* node_stroke =
+            an.pending_stroke_ir ? &(*an.pending_stroke_ir) : nullptr;
+        const ir::StrokeIR* style_stroke =
+            (an.base_style && an.base_style->stroke) ? &(*an.base_style->stroke) : nullptr;
+
+        const ArcLengthPath arc(base_cmds);
+        const double total_len = arc.total_length();
+        ScopeFrame rscope = scope;
+        rscope.ref_w = total_len;
+        rscope.ref_h = total_len;
+        auto rctx = make_expr_ctx(rscope, expr::Axis::Horizontal, true);
+        auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+
+        auto eval_trim = [&](const char* prop_name, const ir::LengthProp* ns_prop,
+                             const ir::LengthProp* ss_prop, double def_frac) -> double {
+            const auto* tr = find_track(scope, an.node.id, prop_name);
+            const ir::LengthProp* src = ns_prop ? ns_prop : ss_prop;
+            if (tr) {
+                std::optional<double> base_px;
+                if (track_uses_base(*tr)) {
+                    base_px = src ? eval_length_prop(*src, rctx).value_or(def_frac * total_len)
+                                  : (def_frac * total_len);
+                }
+                const double val_px =
+                    eval_track_length(*tr, scope.sampled_time_sec, rctx, base_px)
+                        .value_or(def_frac * total_len);
+                return (total_len > 1e-6) ? std::clamp(val_px / total_len, 0.0, 1.0) : def_frac;
+            }
+            if (src) {
+                const double val_px =
+                    eval_length_prop(*src, rctx).value_or(def_frac * total_len);
+                return (total_len > 1e-6) ? std::clamp(val_px / total_len, 0.0, 1.0) : def_frac;
+            }
+            return def_frac;
+        };
+
+        stroke_ptr->trim_start =
+            eval_trim("stroke.trim_start",
+                      node_stroke && node_stroke->trim_start ? &(*node_stroke->trim_start) : nullptr,
+                      style_stroke && style_stroke->trim_start ? &(*style_stroke->trim_start)
+                                                               : nullptr,
+                      0.0);
+        stroke_ptr->trim_end =
+            eval_trim("stroke.trim_end",
+                      node_stroke && node_stroke->trim_end ? &(*node_stroke->trim_end) : nullptr,
+                      style_stroke && style_stroke->trim_end ? &(*style_stroke->trim_end) : nullptr,
+                      1.0);
+
+        const bool has_brush = !stroke_ptr->brush_ref.empty();
+        const bool needs_align_expand =
+            !is_closed && (stroke_ptr->align == ir::StrokeAlign::Left ||
+                           stroke_ptr->align == ir::StrokeAlign::Right);
+        const bool needs_closed_lr_expand =
+            is_closed && (stroke_ptr->align == ir::StrokeAlign::Left ||
+                          stroke_ptr->align == ir::StrokeAlign::Right);
+
+        if (!has_brush && !needs_align_expand && !needs_closed_lr_expand) {
+            return;
+        }
+        if (stroke_ptr->width <= 0.0) {
+            return;
+        }
+
+        StrokeExpandParams ep;
+        ep.width = stroke_ptr->width;
+        ep.cap = stroke_ptr->cap;
+        ep.join = stroke_ptr->join;
+        ep.miter_limit = stroke_ptr->miter_limit;
+        ep.align = stroke_ptr->align;
+        ep.trim_start_frac = stroke_ptr->trim_start;
+        ep.trim_end_frac = stroke_ptr->trim_end;
+
+        if (!has_brush) {
+            stroke_ptr->expanded_commands = expand_stroke_ribbon(base_cmds, ep, nullptr, 0);
+            stroke_ptr->has_expanded_path = true;
+            return;
+        }
+
+        // Resolve brush / brush_group and deterministic or expression-driven variant.
+        const ir::NumberProp* seed_prop =
+            (node_stroke && node_stroke->brush_seed)
+                ? &(*node_stroke->brush_seed)
+                : ((style_stroke && style_stroke->brush_seed) ? &(*style_stroke->brush_seed)
+                                                              : nullptr);
+        const int64_t seed =
+            seed_prop ? static_cast<int64_t>(std::llround(eval_number_prop(*seed_prop, hctx).value_or(0.0)))
+                      : 0;
+
+        const ir::NumberProp* idx_prop =
+            (node_stroke && node_stroke->brush_index)
+                ? &(*node_stroke->brush_index)
+                : ((style_stroke && style_stroke->brush_index) ? &(*style_stroke->brush_index)
+                                                               : nullptr);
+        bool has_expr_idx = false;
+        int64_t expr_idx = 0;
+        if (idx_prop) {
+            if (auto v = eval_number_prop(*idx_prop, hctx)) {
+                has_expr_idx = true;
+                expr_idx = static_cast<int64_t>(std::floor(*v));
+            }
+        }
+
+        const ir::NumberProp* var_prop =
+            (node_stroke && node_stroke->brush_variant)
+                ? &(*node_stroke->brush_variant)
+                : ((style_stroke && style_stroke->brush_variant) ? &(*style_stroke->brush_variant)
+                                                                 : nullptr);
+        bool has_expr_var = false;
+        int64_t expr_var = 0;
+        if (var_prop) {
+            if (auto v = eval_number_prop(*var_prop, hctx)) {
+                has_expr_var = true;
+                expr_var = static_cast<int64_t>(std::floor(*v));
+            }
+        }
+
+        const SourceSpan ref_span =
+            (node_stroke && node_stroke->brush)
+                ? node_stroke->brush->span
+                : ((style_stroke && style_stroke->brush) ? style_stroke->brush->span : SourceSpan{});
+
+        std::unordered_set<std::string> visited_groups;
+        const ir::BrushIR* resolved_brush = nullptr;
+        bool consumed_idx = false;
+        const ir::ProjectIR* owner_proj = scope.project ? scope.project : &root_project_;
+        if (!resolve_brush_ref(*owner_proj, stroke_ptr->brush_ref, ref_span, an.qualified_id, seed,
+                               has_expr_idx, expr_idx, visited_groups, resolved_brush,
+                               consumed_idx) ||
+            !resolved_brush) {
+            return;
+        }
+
+        size_t var_idx = 0;
+        const size_t var_count = resolved_brush->variants.size();
+        if (var_count > 1) {
+            if (has_expr_var) {
+                var_idx = select_modulo_index(expr_var, var_count);
+            } else if (has_expr_idx && !consumed_idx) {
+                var_idx = select_modulo_index(expr_idx, var_count);
+            } else {
+                const uint64_t vh =
+                    deterministic_brush_hash(an.qualified_id, seed ^ 0x517cc1b727220a95LL);
+                var_idx = static_cast<size_t>(vh % var_count);
+            }
+        }
+
+        stroke_ptr->resolved_variant = var_idx;
+        stroke_ptr->expanded_commands =
+            expand_stroke_ribbon(base_cmds, ep, resolved_brush, var_idx);
+        stroke_ptr->has_expanded_path = true;
     }
 
     fs::path resolve_font_path(const ScopeFrame& scope, std::string_view font_ref,
@@ -3011,11 +3348,20 @@ private:
         auto vctx = make_expr_ctx(scope, expr::Axis::Vertical, true);
         auto dctx = make_expr_ctx(scope, expr::Axis::Diagonal, true);
 
-        for (const auto& ir_node : ir_nodes) {
+        for (size_t ni = 0; ni < ir_nodes.size(); ++ni) {
+            const auto& ir_node = ir_nodes[ni];
             const size_t my_idx = arena_.size();
             arena_.emplace_back();
             arena_[my_idx].parent_idx = parent_idx;
             arena_[my_idx].node.id = ir_node.id;
+            const std::string local_key =
+                ir_node.id.empty() ? ("_anon_" + std::to_string(ni)) : ir_node.id;
+            if (parent_idx != kInvalidArenaIdx && !arena_[parent_idx].qualified_id.empty()) {
+                arena_[my_idx].qualified_id = arena_[parent_idx].qualified_id + "." + local_key;
+            } else {
+                arena_[my_idx].qualified_id =
+                    scope.track_prefix.empty() ? local_key : (scope.track_prefix + "." + local_key);
+            }
             arena_[my_idx].anchor_link = ir_node.anchor_link;
             arena_[my_idx].origin_ir = ir_node.origin;
             arena_[my_idx].scope_snapshot = scope;
@@ -3243,6 +3589,7 @@ private:
                 arena_[my_idx].node.local_bounds = lb;
                 er.fill = resolve_fill(r->fill, base_style, lb, scope, ir_node.id, hctx);
                 er.stroke = resolve_stroke(r->stroke, base_style, lb, scope, ir_node.id, er.fill);
+                arena_[my_idx].pending_stroke_ir = r->stroke;
                 arena_[my_idx].node.payload = std::move(er);
             } else if (const auto* c = std::get_if<ir::CircleIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "circle";
@@ -3258,6 +3605,7 @@ private:
                 arena_[my_idx].node.local_bounds = lb;
                 ec.fill = resolve_fill(c->fill, base_style, lb, scope, ir_node.id, hctx);
                 ec.stroke = resolve_stroke(c->stroke, base_style, lb, scope, ir_node.id, ec.fill);
+                arena_[my_idx].pending_stroke_ir = c->stroke;
                 arena_[my_idx].node.payload = std::move(ec);
             } else if (const auto* e = std::get_if<ir::EllipseIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "ellipse";
@@ -3280,6 +3628,7 @@ private:
                 arena_[my_idx].node.local_bounds = lb;
                 ee.fill = resolve_fill(e->fill, base_style, lb, scope, ir_node.id, hctx);
                 ee.stroke = resolve_stroke(e->stroke, base_style, lb, scope, ir_node.id, ee.fill);
+                arena_[my_idx].pending_stroke_ir = e->stroke;
                 arena_[my_idx].node.payload = std::move(ee);
             } else if (const auto* l = std::get_if<ir::LineIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "line";
@@ -3295,6 +3644,7 @@ private:
                 arena_[my_idx].node.local_bounds = lb;
                 el.stroke =
                     resolve_stroke(l->stroke, base_style, lb, scope, ir_node.id, std::nullopt);
+                arena_[my_idx].pending_stroke_ir = l->stroke;
                 arena_[my_idx].node.payload = std::move(el);
             } else if (const auto* poly = std::get_if<ir::PolygonIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "polygon";
@@ -3330,6 +3680,7 @@ private:
                 ep.fill = resolve_fill(poly->fill, base_style, lb, scope, ir_node.id, hctx);
                 ep.stroke =
                     resolve_stroke(poly->stroke, base_style, lb, scope, ir_node.id, ep.fill);
+                arena_[my_idx].pending_stroke_ir = poly->stroke;
                 arena_[my_idx].node.payload = std::move(ep);
             } else if (const auto* path = std::get_if<ir::PathIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "path";
@@ -3448,6 +3799,7 @@ private:
                     ep.fill = resolve_fill(path->fill, base_style, lb, scope, ir_node.id, hctx);
                     ep.stroke =
                         resolve_stroke(path->stroke, base_style, lb, scope, ir_node.id, ep.fill);
+                    arena_[my_idx].pending_stroke_ir = path->stroke;
                     arena_[my_idx].node.payload = std::move(ep);
                 }
             } else if (const auto* txt = std::get_if<ir::TextIR>(&ir_node.payload)) {
@@ -3580,7 +3932,8 @@ private:
 
                 arena_[my_idx].node.local_bounds = lb;
                 et.fill = resolve_fill(txt->fill, base_style, lb, scope, ir_node.id, hctx);
-                et.stroke = resolve_stroke(txt->stroke, base_style, lb, scope, ir_node.id, et.fill);
+                et.stroke = resolve_stroke(txt->stroke, base_style, lb, scope, ir_node.id, et.fill,
+                                           /*is_text_node=*/true);
                 arena_[my_idx].node.payload = std::move(et);
             } else if (const auto* img = std::get_if<ir::ImageIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "image";
@@ -4245,6 +4598,8 @@ private:
                                            hctx);
                     ep.stroke = resolve_stroke(face.stroke, face_style, lb, scope,
                                                arena_[fidx].node.id, ep.fill);
+                    arena_[fidx].pending_stroke_ir = face.stroke;
+                    arena_[fidx].base_style = face_style;
                     arena_[fidx].node.payload = std::move(ep);
 
                     arena_[my_idx].child_by_id[arena_[fidx].node.id] = fidx;
@@ -4516,6 +4871,7 @@ private:
                 arena_[idx].node.local_bounds = lb;
                 ep.fill = resolve_fill(path_ir.fill, base_style, lb, scope, node_id, hctx);
                 ep.stroke = resolve_stroke(path_ir.stroke, base_style, lb, scope, node_id, ep.fill);
+                arena_[idx].pending_stroke_ir = path_ir.stroke;
                 arena_[idx].node.payload = std::move(ep);
                 if (!arena_[idx].custom_anchor_irs.empty()) {
                     arena_[idx].node.anchors.clear();
@@ -4545,7 +4901,8 @@ private:
 
                 arena_[idx].node.local_bounds = lb;
                 et.fill = resolve_fill(txt.fill, base_style, lb, scope, node_id, hctx);
-                et.stroke = resolve_stroke(txt.stroke, base_style, lb, scope, node_id, et.fill);
+                et.stroke = resolve_stroke(txt.stroke, base_style, lb, scope, node_id, et.fill,
+                                           /*is_text_node=*/true);
                 arena_[idx].node.payload = std::move(et);
                 if (!arena_[idx].custom_anchor_irs.empty()) {
                     arena_[idx].node.anchors.clear();
@@ -4962,6 +5319,9 @@ private:
 
         for (size_t i = 0; i < arena_.size(); ++i) {
             resolve_geometry(i);
+        }
+        for (size_t i = 0; i < arena_.size(); ++i) {
+            finalize_arena_node_stroke(i);
         }
         for (size_t i = 0; i < arena_.size(); ++i) {
             resolve_bounds(i);
