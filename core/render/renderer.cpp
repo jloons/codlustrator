@@ -68,6 +68,10 @@ tvg::FilterMethod to_tvg_filter(ir::ImageFilter filter) noexcept {
     return tvg::FilterMethod::Bilinear;
 }
 
+tvg::FillRule to_tvg_fill_rule(ir::FillRule rule) noexcept {
+    return (rule == ir::FillRule::EvenOdd) ? tvg::FillRule::EvenOdd : tvg::FillRule::NonZero;
+}
+
 tvg::TextWrap to_tvg_text_wrap(ir::TextWrapMode mode) noexcept {
     switch (mode) {
         case ir::TextWrapMode::None: return tvg::TextWrap::None;
@@ -197,6 +201,10 @@ tvg::Picture* build_raster_gradient_picture(RenderContext& ctx, const eval::Eval
         rg = rasterize_freeform_gradient(*fg, local_bounds, total_scale);
     } else if (const auto* mg = std::get_if<eval::EvaluatedMeshGradient>(&paint.value)) {
         rg = rasterize_mesh_gradient(*mg, local_bounds, total_scale);
+    } else if (const auto* hf = std::get_if<eval::EvaluatedHalftoneFill>(&paint.value)) {
+        rg = rasterize_halftone_fill(*hf, local_bounds, total_scale);
+    } else if (const auto* ht = std::get_if<eval::EvaluatedHatchFill>(&paint.value)) {
+        rg = rasterize_hatch_fill(*ht, local_bounds, total_scale);
     } else {
         return nullptr;
     }
@@ -420,7 +428,9 @@ tvg::Shape* build_shape_geometry(const eval::EvaluatedNode& node) {
         return shape;
     }
     if (const auto* path = std::get_if<eval::EvaluatedPath>(&node.payload)) {
-        return build_path_shape(path->commands);
+        tvg::Shape* s = build_path_shape(path->commands);
+        if (s) s->fillRule(to_tvg_fill_rule(path->fill_rule));
+        return s;
     }
     return nullptr;
 }
@@ -643,9 +653,30 @@ tvg::Paint* apply_inner_effect(tvg::Paint* current, const eval::WorldBounds& lb,
     return wrapper;
 }
 
-tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
+double node_stroke_pad(const eval::EvaluatedNode& node) noexcept {
+    double sw = 0.0;
+    if (const auto* r = std::get_if<eval::EvaluatedRect>(&node.payload); r && r->stroke) {
+        sw = r->stroke->width;
+    } else if (const auto* c = std::get_if<eval::EvaluatedCircle>(&node.payload); c && c->stroke) {
+        sw = c->stroke->width;
+    } else if (const auto* e = std::get_if<eval::EvaluatedEllipse>(&node.payload); e && e->stroke) {
+        sw = e->stroke->width;
+    } else if (const auto* l = std::get_if<eval::EvaluatedLine>(&node.payload); l && l->stroke) {
+        sw = l->stroke->width;
+    } else if (const auto* p = std::get_if<eval::EvaluatedPolygon>(&node.payload); p && p->stroke) {
+        sw = p->stroke->width;
+    } else if (const auto* p = std::get_if<eval::EvaluatedPath>(&node.payload); p && p->stroke) {
+        sw = p->stroke->width;
+    } else if (const auto* t = std::get_if<eval::EvaluatedText>(&node.payload); t && t->stroke) {
+        sw = t->stroke->width;
+    }
+    return std::max(0.0, sw) + 4.0;
+}
+
+tvg::Paint* apply_effects(RenderContext& ctx, tvg::Paint* paint, const eval::EvaluatedNode& node) {
     if (!paint || node.effects.empty()) return paint;
     tvg::Paint* current = paint;
+    double effect_pad = node_stroke_pad(node);
 
     for (const auto& eff : node.effects) {
         if (const auto* ds = std::get_if<eval::EvaluatedDropShadow>(&eff.value)) {
@@ -665,6 +696,7 @@ tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
             s->add(tvg::SceneEffect::DropShadow, static_cast<int>(ds->color.r),
                    static_cast<int>(ds->color.g), static_cast<int>(ds->color.b), alpha, tvg_angle,
                    dist, ds->blur, ds->quality);
+            effect_pad += std::ceil(3.0 * ds->blur + dist + 2.0);
             current = s;
         } else if (const auto* og = std::get_if<eval::EvaluatedOuterGlow>(&eff.value)) {
             if (og->self_color) {
@@ -680,6 +712,7 @@ tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
                     glow_scene->opacity(opacity_to_u8(og->opacity));
                     wrapper->add(glow_scene);
                     wrapper->add(current);
+                    effect_pad += std::ceil(3.0 * og->blur + 2.0);
                     current = wrapper;
                 } else {
                     if (dup) tvg::Paint::rel(dup);
@@ -695,6 +728,7 @@ tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
                 s->add(tvg::SceneEffect::DropShadow, static_cast<int>(og->color.r),
                        static_cast<int>(og->color.g), static_cast<int>(og->color.b), alpha, 0.0,
                        0.0, og->blur, og->quality);
+                effect_pad += std::ceil(3.0 * og->blur + 2.0);
                 current = s;
             }
         } else if (const auto* bl = std::get_if<eval::EvaluatedBlur>(&eff.value)) {
@@ -706,6 +740,7 @@ tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
             if (bl->direction == ir::BlurDirection::Horizontal) dir = 1;
             else if (bl->direction == ir::BlurDirection::Vertical) dir = 2;
             s->add(tvg::SceneEffect::GaussianBlur, bl->sigma, dir, 0, bl->quality);
+            effect_pad += std::ceil(3.0 * bl->sigma + 2.0);
             current = s;
         } else if (const auto* is = std::get_if<eval::EvaluatedInnerShadow>(&eff.value)) {
             current = apply_inner_effect(current, node.local_bounds, is->color, is->opacity,
@@ -713,6 +748,83 @@ tvg::Paint* apply_effects(tvg::Paint* paint, const eval::EvaluatedNode& node) {
         } else if (const auto* ig = std::get_if<eval::EvaluatedInnerGlow>(&eff.value)) {
             current = apply_inner_effect(current, node.local_bounds, ig->color, ig->opacity, 0.0,
                                          0.0, ig->blur, ig->quality);
+        } else if (const auto* gr = std::get_if<eval::EvaluatedGrain>(&eff.value)) {
+            if (gr->amount <= 0.0) continue;
+            const eval::WorldBounds box{
+                node.local_bounds.x - effect_pad,
+                node.local_bounds.y - effect_pad,
+                node.local_bounds.w + 2.0 * effect_pad,
+                node.local_bounds.h + 2.0 * effect_pad,
+            };
+            if (box.w <= 0.0 || box.h <= 0.0 || !std::isfinite(box.w) || !std::isfinite(box.h)) {
+                continue;
+            }
+            const double total_scale = ctx.render_scale * matrix_max_scale(node.world_transform);
+            double raw_w = std::ceil(box.w * std::max(total_scale, 1e-3));
+            double raw_h = std::ceil(box.h * std::max(total_scale, 1e-3));
+            const double max_raw = std::max(raw_w, raw_h);
+            constexpr double kMaxGrainDim = 4096.0;
+            if (max_raw > kMaxGrainDim) {
+                const double shrink = kMaxGrainDim / max_raw;
+                raw_w *= shrink;
+                raw_h *= shrink;
+            }
+            const uint32_t rw = static_cast<uint32_t>(std::max<long>(1L, std::lround(raw_w)));
+            const uint32_t rh = static_cast<uint32_t>(std::max<long>(1L, std::lround(raw_h)));
+
+            std::vector<uint32_t> buf(static_cast<size_t>(rw) * static_cast<size_t>(rh), 0u);
+            auto sub_canvas = std::unique_ptr<tvg::SwCanvas>(tvg::SwCanvas::gen());
+            if (!sub_canvas) continue;
+            if (sub_canvas->target(buf.data(), rw, rw, rh, tvg::ColorSpace::ABGR8888) !=
+                tvg::Result::Success) {
+                continue;
+            }
+            auto* sub_root = tvg::Scene::gen();
+            if (!sub_root) continue;
+            sub_root->add(current);
+            const double sx = static_cast<double>(rw) / box.w;
+            const double sy = static_cast<double>(rh) / box.h;
+            sub_root->transform(to_tvg_matrix(eval::Matrix3x3::multiply(
+                eval::Matrix3x3::scale(sx, sy), eval::Matrix3x3::translate(-box.x, -box.y))));
+            if (sub_canvas->add(sub_root) != tvg::Result::Success) {
+                tvg::Paint::rel(sub_root);
+                current = nullptr;
+                break;
+            }
+            if (sub_canvas->draw(true) != tvg::Result::Success ||
+                sub_canvas->sync() != tvg::Result::Success) {
+                current = nullptr;
+                break;
+            }
+            sub_canvas.reset();
+
+            apply_grain_to_buffer(buf, rw, rh, box, *gr);
+
+            ctx.owned_buffers.push_back(std::move(buf));
+            const auto& owned = ctx.owned_buffers.back();
+            auto* pic = tvg::Picture::gen();
+            if (!pic) {
+                current = nullptr;
+                break;
+            }
+            if (pic->load(owned.data(), rw, rw, rh, tvg::ColorSpace::ABGR8888,
+                          /*userOwned=*/true) != tvg::Result::Success) {
+                tvg::Paint::rel(pic);
+                current = nullptr;
+                break;
+            }
+            pic->transform(to_tvg_matrix(eval::Matrix3x3::multiply(
+                eval::Matrix3x3::translate(box.x, box.y),
+                eval::Matrix3x3::scale(box.w / static_cast<double>(rw),
+                                       box.h / static_cast<double>(rh)))));
+            auto* out_scene = tvg::Scene::gen();
+            if (!out_scene) {
+                tvg::Paint::rel(pic);
+                current = nullptr;
+                break;
+            }
+            out_scene->add(pic);
+            current = out_scene;
         }
     }
     return current;
@@ -957,8 +1069,12 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
 
     // Apply ordered visual effects stack in node-local space.
     if (!node.effects.empty()) {
-        paint = apply_effects(paint, node);
-        needs_transform_wrapper = false;
+        tvg::Paint* effected = apply_effects(ctx, paint, node);
+        if (!effected) return nullptr;
+        if (effected != paint) {
+            paint = effected;
+            needs_transform_wrapper = false;
+        }
     }
 
     // ThorVG evaluates Paint::clip() and Paint::mask() in the parent matrix space (not including
