@@ -63,6 +63,13 @@ Evaluates the scene and writes artboard metadata, dot-qualified hierarchical wor
 - `--time <t>`: Evaluate scene at animation timestamp `t` (e.g., `0.5s`, `500ms`)
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
+### `codlustrator bake [entry] -o <out.toon>`
+Evaluates the target scene (or subtree `--node <qualified_id>`) at `--time <t>`, flattens deformed shapes, splines, composed segments, and expanded patterns into compact normalized cubic Bézier `type: path` nodes (`d: "M ... C ... Z"`), strips `deform:`, and writes a standalone round-trip parseable `kind: scene` or `kind: component` `.toon` file atomically. Always requires `-o`/`--out` and never mutates source `.toon` files in-place.
+- `-o, --out <path>`: Output baked `.toon` file path (required)
+- `--node <qualified_id>`: Bake a single node or subtree as a standalone `kind: component`
+- `--time <t>`: Evaluate scene at animation timestamp `t` before baking
+- Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
+
 ### `codlustrator deps sync` / `codlustrator deps update [alias]`
 Manages remote `git:` dependencies declared in `project.toon` and pinned in `codlustrator.lock`.
 - `deps sync [-p/--project <dir>]`: Fetches missing direct and transitive remote dependencies into the local cache (`~/.cache/codlustrator/pkgs/` or `$CODLUSTRATOR_CACHE_DIR`) and writes `codlustrator.lock` atomically, preserving already-pinned commits.

@@ -1,6 +1,6 @@
 # Stage 18 — Parametric Paths, Smooth Splines, Composed Segments, Deformers & `codlustrator bake`
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 3  
 **Motivation:** Authoring and animating organic shapes (vines, character hair, capes, tails, limbs, shared curved borders) in `v0.2.x` is blocked by three gaps: SVG `d` strings have no addressable/animatable control points, paths cannot be composed from shared curved segments (unlike straight-edged `polymesh`), and animating organic sway/stretch requires rewriting dozens of Bézier handles per keyframe.
 

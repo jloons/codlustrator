@@ -39,3 +39,16 @@
 | `E405` | Unknown anchor target node or anchor name |
 | `E406` | Unknown parameter key passed in `with:` |
 | `E407` | Pattern instance count negative or exceeds safety cap (`4096`) |
+
+## Parametric Curves, Live `#path_id` Graph & Vector Deformers (`Stage 18`)
+
+- **Spline & segment utilities (`core/eval/path_utils.{h,cpp}`):**
+  - Centripetal Catmull-Rom ($\alpha = 0.5$) spline builder with natural open-endpoint reflection, cyclic closure, and local relative handle overrides (`in_x`/`in_y`/`out_x`/`out_y`).
+  - Exact cubic Bézier reversal (`reverse_path_commands`), arc-length De Casteljau slicing (`slice_path_commands`), watertight segment stitching (`stitch_path_segments`), primitive-to-cubic normalization (`rect`, `circle`, `ellipse`, `line`, `polygon`), and compact SVG `d` serialization (`format_svg_path_d`).
+- **Demand-driven `#path_id` resolution:**
+  - `SceneEvaluator` resolves `#<node_path>` references on demand inside `solve_global_anchors()` with a shared DFS cycle guard (`E404`) and missing-target diagnostics (`E405`), projecting referenced curves into the consumer's parent space (`consumer_parent_world.inverse() * target_world`).
+  - Supports forward references, `visible: false` construction guides, chained `segments:` → `deform:` → `pattern`/`text.path`/`spine` pipelines, and read-only `$time`/`$progress` expression context variables.
+- **Composable vector deformers (`core/eval/deformer.{h,cpp}`):**
+  - Pure C++20 adaptive cubic subdivision (`<= 0.25px` error tolerance via 4-point cubic interpolation and De Casteljau splitting) implementing `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, deterministic 2D gradient-noise `roughen`, bicubic/bilinear `lattice`, Similarity MLS `pins`, and curve-guided `spine` on vector primitives, `polymesh`, and `group`/`use` subtrees.
+- **Non-destructive baking (`core/bake/baker.{h,cpp}`):**
+  - Serializes an evaluated scene (`kind: scene`) or subtree (`--node <qualified_id>` → `kind: component`) into standalone TOON parseable by `libs/toon/` with `deform:` stripped and geometry flattened to compact `type: path` commands.

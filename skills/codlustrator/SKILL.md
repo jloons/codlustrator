@@ -155,6 +155,12 @@ Node `type` values across three tiers:
   - `mask:`: `{ method: alpha|inv-alpha|luma|inv-luma|add|subtract|intersect|difference|lighten|darken, node: { ... } }`.
   - `blend:`: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`.
   - `effects:` (ordered list, inheritable via `styles/`): `drop_shadow`, `inner_shadow`, `outer_glow` (`color: self` or color), `inner_glow`, `blur` (`sigma`, `direction: both|horizontal|vertical`).
+- **Parametric Paths, Shared Segments, Live `#path_id` Refs & Deformers (`codlustrator schema path` / `deform`):**
+  - `path` supports 4 mutually exclusive geometry modes (`E212` if mixed): `d:`, `commands:`, `points[N]{id,x,y,in_x,in_y,out_x,out_y}:` (`curve: smooth|polyline`, `closed: true|false`, relative handle offsets `in_*`/`out_*` where `0px, 0px` gives a sharp cusp, animatable via `points.<pid>.*`), and `segments:` (`[{ ref: #path_id|$var, reverse: true|false, range: [start, end] }]`, `closed: true|false`) for watertight shared curved borders.
+  - **Live `#path_id` references:** `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide` accept `#<node_path>` (including `visible: false` guides and forward references), evaluated dynamically at `time_sec` with `E404` cycle detection.
+  - **Time variables:** read-only `$time` (seconds) and `$progress` (`0..1` timeline phase) are available in all expressions.
+  - **`deform:` stack** (on `path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polymesh`, `group`, `use`): `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice` (`rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{id,x,y}:`), `pins` (MLS Puppet Warp `pins[N]{id,rest_x,rest_y,x,y,radius,weight,rotate}:`), and `spine` (`guide: #path_id`, `rest_axis: x|y`, `stretch: true|false`). All parameters & control points/pins are animatable via `deform[i].*`.
+  - **Non-destructive baking:** `codlustrator bake [entry] [--node <qualified_id>] [--time <t>] -o <out.toon>` writes a standalone `kind: scene` or `kind: component` with deformed/parametric shapes flattened to compact cubic `type: path` (`d:`) and `deform:` stripped (never mutates source files).
 - Fonts (`fonts/*.toon`): `source: file` (`path: assets/font.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
 
 ## Composition, Templates & Named Anchors

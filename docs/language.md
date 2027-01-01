@@ -95,6 +95,14 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
   - `outer_glow` (`color` or `self`, `opacity`, `blur`, `quality`)
   - `inner_glow` (`color`, `opacity`, `blur`, `quality`)
   - `blur` (`sigma`, `direction: both | horizontal | vertical`, `quality`)
+- **Parametric paths, composed segments & live `#path_id` curves:**
+  - `type: path` supports four mutually exclusive geometry modes (`E212` if mixed): `d:`, `commands:`, `points[N]{id,x,y,in_x,in_y,out_x,out_y}:` (`curve: smooth | polyline`, `closed: true | false`, centripetal Catmull-Rom C1 tangents with optional relative handle overrides `in_*`/`out_*`, animatable via `points.<pid>.*`), and `segments:` (`ref`, `reverse`, `range: [start, end]`, `closed: true | false`) for watertight shared curved contours.
+  - `#<node_path>` live curve references work in `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide`, evaluating referenced paths at `time_sec` (including point animations and deformers) with `E404` cycle detection.
+  - Read-only `$time` (seconds) and `$progress` (`0..1` normalized timeline phase) are exposed in all expressions.
+- **Composable vector `deform:` stack** (on `path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polymesh`, `group`, `use`; applied sequentially in node-local space with `<= 0.25px` adaptive cubic subdivision):
+  - 1D: `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`.
+  - 2D: `roughen` (deterministic seeded gradient noise), `lattice` (2D FFD control grid, `smooth` bicubic Catmull-Rom or `linear`), `pins` (Moving Least Squares Puppet Warp).
+  - Curve-guided 2D: `spine` (`guide: #path_id`, `rest_axis: x|y`, `stretch: false|true`).
 
 ---
 
