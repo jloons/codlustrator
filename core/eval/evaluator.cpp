@@ -985,7 +985,8 @@ private:
                     break;
                 }
                 case ir::ParamType::Font:
-                case ir::ParamType::Style: {
+                case ir::ParamType::Style:
+                case ir::ParamType::Brush: {
                     if (!from_default && raw_text.starts_with("$")) {
                         auto res = expr::eval_expression(raw_text, val_span, eval_ctx);
                         if (res.ok() && res.value().is_string()) {

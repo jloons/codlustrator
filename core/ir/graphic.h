@@ -27,6 +27,7 @@ enum class ParamType {
     Palette,
     Font,
     Style,
+    Brush,
 };
 
 struct ParamDeclIR {

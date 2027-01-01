@@ -1,5 +1,7 @@
 #include "ir/schema_registry.h"
 
+#include "ir/brush_catalog.h"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -20,10 +22,11 @@ constexpr std::array<FieldSpec, 6> kManifestFields = {{
     {"entries", "Object", false, false},
 }};
 
-constexpr std::array<FieldSpec, 6> kManifestPathsFields = {{
+constexpr std::array<FieldSpec, 7> kManifestPathsFields = {{
     {"art", "String", false, false},
     {"palettes", "String", false, false},
     {"styles", "String", false, false},
+    {"brushes", "String", false, false},
     {"fonts", "String", false, false},
     {"assets", "String", false, false},
     {"renders", "String", false, false},
@@ -44,7 +47,7 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 20> kStyleFields = {{
+constexpr std::array<FieldSpec, 29> kStyleFields = {{
     {"kind", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -53,6 +56,15 @@ constexpr std::array<FieldSpec, 20> kStyleFields = {{
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
     {"stroke.dash_offset", "Length", false, false},
+    {"stroke.miter_limit", "Number", false, false},
+    {"stroke.order", "StrokeOrder", false, false},
+    {"stroke.align", "StrokeAlign", false, false},
+    {"stroke.trim_start", "Length|Percent", false, false},
+    {"stroke.trim_end", "Length|Percent", false, false},
+    {"stroke.brush", "BrushRef", false, false},
+    {"stroke.brush_seed", "Int", false, false},
+    {"stroke.brush_variant", "Expr", false, false},
+    {"stroke.brush_index", "Expr", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
@@ -72,7 +84,7 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 19> kStyleEntryFields = {{
+constexpr std::array<FieldSpec, 28> kStyleEntryFields = {{
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
@@ -80,6 +92,15 @@ constexpr std::array<FieldSpec, 19> kStyleEntryFields = {{
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
     {"stroke.dash_offset", "Length", false, false},
+    {"stroke.miter_limit", "Number", false, false},
+    {"stroke.order", "StrokeOrder", false, false},
+    {"stroke.align", "StrokeAlign", false, false},
+    {"stroke.trim_start", "Length|Percent", false, false},
+    {"stroke.trim_end", "Length|Percent", false, false},
+    {"stroke.brush", "BrushRef", false, false},
+    {"stroke.brush_seed", "Int", false, false},
+    {"stroke.brush_variant", "Expr", false, false},
+    {"stroke.brush_index", "Expr", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
@@ -94,7 +115,7 @@ constexpr std::array<FieldSpec, 19> kStyleEntryFields = {{
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 20> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 29> kStyleRowFields = {{
     {"id", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -103,6 +124,15 @@ constexpr std::array<FieldSpec, 20> kStyleRowFields = {{
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
     {"stroke.dash_offset", "Length", false, false},
+    {"stroke.miter_limit", "Number", false, false},
+    {"stroke.order", "StrokeOrder", false, false},
+    {"stroke.align", "StrokeAlign", false, false},
+    {"stroke.trim_start", "Length|Percent", false, false},
+    {"stroke.trim_end", "Length|Percent", false, false},
+    {"stroke.brush", "BrushRef", false, false},
+    {"stroke.brush_seed", "Int", false, false},
+    {"stroke.brush_variant", "Expr", false, false},
+    {"stroke.brush_index", "Expr", false, false},
     {"opacity", "Number", false, false},
     {"font", "FontRef", false, false},
     {"size", "Length", false, false},
@@ -117,13 +147,100 @@ constexpr std::array<FieldSpec, 20> kStyleRowFields = {{
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 6> kStrokeFields = {{
+constexpr std::array<FieldSpec, 15> kStrokeFields = {{
     {"color", "Paint", false, true},
     {"width", "Length", false, true},
     {"cap", "String", false, false},
     {"join", "String", false, false},
     {"dash", "LengthList", false, false},
     {"dash_offset", "Length", false, true},
+    {"miter_limit", "Number", false, false, "Default 4.0 (>= 0)"},
+    {"order", "StrokeOrder", false, false, "over | under (default over)"},
+    {"align", "StrokeAlign", false, false,
+     "center | inside | outside | left | right (default center)"},
+    {"trim_start", "Length|Percent", false, true, "Default 0%"},
+    {"trim_end", "Length|Percent", false, true, "Default 100%"},
+    {"brush", "BrushRef", false, false,
+     "@std/brushes/<id>, @brushes/<id>, @<dep>/brushes/<id>, or brush_group"},
+    {"brush_seed", "Int", false, false, "Deterministic variant hash seed (default 0)"},
+    {"brush_variant", "Expr", false, false,
+     "Explicit variant index expression (supports $i, $t, $time, params)"},
+    {"brush_index", "Expr", false, false,
+     "Explicit brush_group member (or variant) index expression"},
+}};
+
+constexpr std::array<FieldSpec, 17> kBrushFields = {{
+    {"kind", "String", true, false, "'brush'"},
+    {"type", "BrushType", true, false, "width_profile | calligraphic | art_brush"},
+    {"medium", "BrushMedium", true, false, "Canonical medium enum"},
+    {"tags", "StringList", false, false, "Canonical tags (or declared in custom_tags)"},
+    {"custom_tags", "StringList", false, false, "Optional local custom tag declarations"},
+    {"recommended_width", "Range2", false, false, "[min, max] width hint in px"},
+    {"description", "String", false, false},
+    {"variants", "VariantList", false, false, "Optional organic variant pool"},
+    {"profile", "Table", false, false, "profile[N]{t,width} or {t,left,right}"},
+    {"interpolation", "String", false, false, "smooth | linear (default smooth)"},
+    {"nib_angle", "Angle", false, false, "Calligraphic nib angle (default 45deg)"},
+    {"roundness", "Number", false, false, "Calligraphic nib roundness 0.05..1.0"},
+    {"silhouette", "String", false, false, "Normalized SVG path d (u in [0,1], v in [-1,1])"},
+    {"body_mode", "String", false, false, "stretch | repeat (default stretch)"},
+    {"cap_start", "Number", false, false, "Art brush start cap ratio (default 0.15)"},
+    {"cap_end", "Number", false, false, "Art brush end cap ratio (default 0.15)"},
+    {"grain_scale", "Number", false, false, "Repeat body grain scale > 0 (default 1.0)"},
+}};
+
+constexpr std::array<FieldSpec, 3> kBrushCollectionFields = {{
+    {"kind", "String", true, false, "'brush_collection'"},
+    {"custom_tags", "StringList", false, false, "Local custom tags shared by entries"},
+    {"brushes", "Object", true, false, "Map of brush_id -> brush entry"},
+}};
+
+constexpr std::array<FieldSpec, 16> kBrushEntryFields = {{
+    {"type", "BrushType", true, false, "width_profile | calligraphic | art_brush"},
+    {"medium", "BrushMedium", true, false, "Canonical medium enum"},
+    {"tags", "StringList", false, false, "Canonical tags (or declared in custom_tags)"},
+    {"custom_tags", "StringList", false, false, "Optional local custom tag declarations"},
+    {"recommended_width", "Range2", false, false, "[min, max] width hint in px"},
+    {"description", "String", false, false},
+    {"variants", "VariantList", false, false, "Optional organic variant pool"},
+    {"profile", "Table", false, false, "profile[N]{t,width} or {t,left,right}"},
+    {"interpolation", "String", false, false, "smooth | linear (default smooth)"},
+    {"nib_angle", "Angle", false, false, "Calligraphic nib angle (default 45deg)"},
+    {"roundness", "Number", false, false, "Calligraphic nib roundness 0.05..1.0"},
+    {"silhouette", "String", false, false, "Normalized SVG path d (u in [0,1], v in [-1,1])"},
+    {"body_mode", "String", false, false, "stretch | repeat (default stretch)"},
+    {"cap_start", "Number", false, false, "Art brush start cap ratio (default 0.15)"},
+    {"cap_end", "Number", false, false, "Art brush end cap ratio (default 0.15)"},
+    {"grain_scale", "Number", false, false, "Repeat body grain scale > 0 (default 1.0)"},
+}};
+
+constexpr std::array<FieldSpec, 9> kBrushVariantFields = {{
+    {"profile", "Table", false, false, "profile[N]{t,width} or {t,left,right}"},
+    {"interpolation", "String", false, false, "smooth | linear"},
+    {"nib_angle", "Angle", false, false},
+    {"roundness", "Number", false, false},
+    {"silhouette", "String", false, false},
+    {"body_mode", "String", false, false, "stretch | repeat"},
+    {"cap_start", "Number", false, false},
+    {"cap_end", "Number", false, false},
+    {"grain_scale", "Number", false, false},
+}};
+
+constexpr std::array<FieldSpec, 4> kBrushProfileRowFields = {{
+    {"t", "Number", true, false, "Normalized arc length 0..1"},
+    {"width", "Number", false, false, "Symmetric width multiplier (>= 0)"},
+    {"left", "Number", false, false, "Asymmetric left half-width multiplier"},
+    {"right", "Number", false, false, "Asymmetric right half-width multiplier"},
+}};
+
+constexpr std::array<FieldSpec, 7> kBrushGroupFields = {{
+    {"kind", "String", true, false, "'brush_group'"},
+    {"brushes", "StringList", true, false, "Member brush refs (non-empty)"},
+    {"medium", "BrushMedium", false, false},
+    {"tags", "StringList", false, false},
+    {"custom_tags", "StringList", false, false},
+    {"recommended_width", "Range2", false, false},
+    {"description", "String", false, false},
 }};
 
 constexpr std::array<FieldSpec, 6> kFontFileFields = {{
@@ -495,7 +612,7 @@ constexpr std::array<FieldSpec, 3> kPolyMeshVertexRowFields = {{
     {"y", "Length", true, false},
 }};
 
-constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
+constexpr std::array<FieldSpec, 15> kPolyMeshFaceRowFields = {{
     {"vertices", "String", true, false, "Space-separated vertex IDs (e.g. \"v1 v2 v3\", >= 3)"},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -504,6 +621,10 @@ constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
     {"stroke.cap", "String", false, false},
     {"stroke.join", "String", false, false},
     {"stroke.dash_offset", "Length", false, false},
+    {"stroke.miter_limit", "Number", false, false},
+    {"stroke.order", "StrokeOrder", false, false},
+    {"stroke.align", "StrokeAlign", false, false},
+    {"stroke.brush", "BrushRef", false, false},
     {"opacity", "Number", false, false},
     {"style", "StyleRef", false, false, "Overrides polymesh-level inherited style"},
     {"id", "String", false, false, "Default face_0, face_1, ..."},
@@ -697,6 +818,12 @@ constexpr ObjectSchema kStyleCollectionSchema{"style_collection", kStyleCollecti
 constexpr ObjectSchema kStyleEntrySchema{"style entry", kStyleEntryFields};
 constexpr ObjectSchema kStyleRowSchema{"style_collection row", kStyleRowFields};
 constexpr ObjectSchema kStrokeSchema{"stroke", kStrokeFields};
+constexpr ObjectSchema kBrushSchema{"brush", kBrushFields};
+constexpr ObjectSchema kBrushCollectionSchema{"brush_collection", kBrushCollectionFields};
+constexpr ObjectSchema kBrushEntrySchema{"brush entry", kBrushEntryFields};
+constexpr ObjectSchema kBrushVariantSchema{"brush variant", kBrushVariantFields};
+constexpr ObjectSchema kBrushProfileRowSchema{"brush profile row", kBrushProfileRowFields};
+constexpr ObjectSchema kBrushGroupSchema{"brush_group", kBrushGroupFields};
 constexpr ObjectSchema kFontFileSchema{"font", kFontFileFields};
 constexpr ObjectSchema kFontCollectionSchema{"font_collection", kFontCollectionFields};
 constexpr ObjectSchema kFontRowSchema{"font_collection row", kFontRowFields};
@@ -827,6 +954,12 @@ const ObjectSchema& style_collection_schema() noexcept { return kStyleCollection
 const ObjectSchema& style_entry_schema() noexcept { return kStyleEntrySchema; }
 const ObjectSchema& style_row_schema() noexcept { return kStyleRowSchema; }
 const ObjectSchema& stroke_schema() noexcept { return kStrokeSchema; }
+const ObjectSchema& brush_schema() noexcept { return kBrushSchema; }
+const ObjectSchema& brush_collection_schema() noexcept { return kBrushCollectionSchema; }
+const ObjectSchema& brush_entry_schema() noexcept { return kBrushEntrySchema; }
+const ObjectSchema& brush_variant_schema() noexcept { return kBrushVariantSchema; }
+const ObjectSchema& brush_profile_row_schema() noexcept { return kBrushProfileRowSchema; }
+const ObjectSchema& brush_group_schema() noexcept { return kBrushGroupSchema; }
 const ObjectSchema& font_file_schema() noexcept { return kFontFileSchema; }
 const ObjectSchema& font_collection_schema() noexcept { return kFontCollectionSchema; }
 const ObjectSchema& font_row_schema() noexcept { return kFontRowSchema; }
@@ -1076,10 +1209,11 @@ bool is_known_animatable_property(std::string_view prop) noexcept {
     if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" || prop == "scale_x" ||
         prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
         prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" || prop == "stroke.color" ||
-        prop == "stroke.width" || prop == "stroke.dash_offset" || prop == "start_offset" ||
-        prop == "end_offset" || prop == "baseline_offset" || prop == "line_height" ||
-        prop == "letter_spacing" || prop == "radius" || prop == "start_angle" || prop == "sweep" ||
-        prop == "step_x" || prop == "step_y") {
+        prop == "stroke.width" || prop == "stroke.dash_offset" || prop == "stroke.trim_start" ||
+        prop == "stroke.trim_end" || prop == "start_offset" || prop == "end_offset" ||
+        prop == "baseline_offset" || prop == "line_height" || prop == "letter_spacing" ||
+        prop == "radius" || prop == "start_angle" || prop == "sweep" || prop == "step_x" ||
+        prop == "step_y") {
         return true;
     }
     return parse_gradient_track_prop(prop).has_value() ||
@@ -1118,7 +1252,8 @@ bool is_animatable_on_node(std::string_view node_type, std::string_view prop) no
         }
         return false;
     }
-    if (prop == "stroke.color" || prop == "stroke.width" || prop == "stroke.dash_offset") {
+    if (prop == "stroke.color" || prop == "stroke.width" || prop == "stroke.dash_offset" ||
+        prop == "stroke.trim_start" || prop == "stroke.trim_end") {
         for (const auto& f : schema->fields) {
             if (f.name == "stroke") return true;
         }
@@ -1152,6 +1287,8 @@ std::vector<std::pair<std::string_view, std::string_view>> all_animatable_pairs(
             out.emplace_back(ntype, "stroke.color");
             out.emplace_back(ntype, "stroke.width");
             out.emplace_back(ntype, "stroke.dash_offset");
+            out.emplace_back(ntype, "stroke.trim_start");
+            out.emplace_back(ntype, "stroke.trim_end");
         }
         if (ntype == "pattern") {
             out.emplace_back(ntype, "step_x");
@@ -1228,8 +1365,8 @@ std::string format_object_schema_table(const ObjectSchema& s) {
 } // namespace
 
 std::vector<std::string_view> all_entity_kinds() {
-    return {"palette", "style", "style_collection", "font",
-            "font_collection", "scene", "template", "component"};
+    return {"palette", "style", "style_collection", "brush", "brush_collection", "brush_group",
+            "font",    "font_collection", "scene",  "template", "component"};
 }
 
 std::vector<std::string_view> all_node_types() {
@@ -1268,7 +1405,7 @@ std::vector<std::string_view> all_expression_functions() {
 }
 
 std::vector<std::string_view> all_schema_topics() {
-    return {"project",    "palette",    "style",       "stroke",      "font",
+    return {"project",    "palette",    "style",       "stroke",      "brush",       "font",
             "scene",      "template",   "component",   "timeline",    "pin",
             "rect",       "circle",     "ellipse",     "line",        "polygon",
             "path",       "text",       "image",       "group",       "use",
@@ -1284,6 +1421,7 @@ const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
     if (topic == "palette") return &palette_schema();
     if (topic == "style") return &style_schema();
     if (topic == "stroke") return &stroke_schema();
+    if (topic == "brush") return &brush_schema();
     if (topic == "font") return &font_file_schema();
     if (topic == "scene") return &graphic_schema(GraphicKind::Scene);
     if (topic == "template") return &graphic_schema(GraphicKind::Template);
@@ -1339,6 +1477,21 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         out += format_object_schema_table(style_entry_schema()) + "\n";
         out += format_object_schema_table(style_row_schema()) + "\n";
         out += format_object_schema_table(stroke_schema());
+        return out;
+    }
+    if (topic == "brush") {
+        std::string out = "## Brush Library Schemas (`brushes/` & `@std/brushes/*`)\n\n";
+        std::vector<std::string_view> mediums(all_brush_mediums().begin(),
+                                              all_brush_mediums().end());
+        std::vector<std::string_view> tags(all_brush_tags().begin(), all_brush_tags().end());
+        out += "- **Canonical `medium:`:** " + join_csv(mediums) + "\n";
+        out += "- **Canonical `tags:`:** " + join_csv(tags) + "\n\n";
+        out += format_object_schema_table(brush_schema()) + "\n";
+        out += format_object_schema_table(brush_collection_schema()) + "\n";
+        out += format_object_schema_table(brush_entry_schema()) + "\n";
+        out += format_object_schema_table(brush_variant_schema()) + "\n";
+        out += format_object_schema_table(brush_profile_row_schema()) + "\n";
+        out += format_object_schema_table(brush_group_schema());
         return out;
     }
     if (topic == "font") {
@@ -1553,7 +1706,7 @@ std::string format_animatable_markdown_reference() {
     out += "| --- | --- | --- |\n";
     out += "| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |\n";
     out += "| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |\n";
-    out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |\n";
+    out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |\n";
     out += "| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
     out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
     out += "| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";

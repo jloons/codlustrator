@@ -3,6 +3,7 @@ Import("firstparty_env", "thorvg_inc")
 # Core IR, loader, evaluator, and inspector compile strictly without <thorvg.h> or -DTVG_STATIC.
 core_objs = firstparty_env.StaticObject(
     source=[
+        "ir/brush_catalog.cpp",
         "ir/schema_registry.cpp",
         "loader/project_loader.cpp",
         "eval/animation.cpp",

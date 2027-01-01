@@ -15,6 +15,8 @@ struct ProjectIR {
 
     std::vector<PaletteIR> palettes;
     std::vector<StyleIR> styles;
+    std::vector<BrushIR> brushes;
+    std::vector<BrushGroupIR> brush_groups;
     std::vector<FontDeclIR> fonts;
     std::vector<GraphicIR> graphics;
 
@@ -31,6 +33,24 @@ struct ProjectIR {
         for (const auto& s : styles) {
             if (s.id == id) {
                 return &s;
+            }
+        }
+        return nullptr;
+    }
+
+    const BrushIR* find_brush(std::string_view id) const noexcept {
+        for (const auto& b : brushes) {
+            if (b.id == id) {
+                return &b;
+            }
+        }
+        return nullptr;
+    }
+
+    const BrushGroupIR* find_brush_group(std::string_view id) const noexcept {
+        for (const auto& bg : brush_groups) {
+            if (bg.id == id) {
+                return &bg;
             }
         }
         return nullptr;

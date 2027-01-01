@@ -17,6 +17,7 @@ struct PathsIR {
     std::string art = "art";
     std::string palettes = "palettes";
     std::string styles = "styles";
+    std::string brushes = "brushes";
     std::string fonts = "fonts";
     std::string assets = "assets";
     std::string renders = "renders";
@@ -88,6 +89,90 @@ enum class TextBaseline {
     Bottom,
 };
 
+enum class StrokeOrder {
+    Over,
+    Under,
+};
+
+enum class StrokeAlign {
+    Center,
+    Inside,
+    Outside,
+    Left,
+    Right,
+};
+
+enum class BrushMedium {
+    Ink,
+    Pen,
+    Marker,
+    Pencil,
+    Charcoal,
+    Paint,
+    Pastel,
+    Geometric,
+};
+
+enum class BrushType {
+    WidthProfile,
+    Calligraphic,
+    ArtBrush,
+};
+
+enum class BrushInterpolation {
+    Smooth,
+    Linear,
+};
+
+enum class ArtBrushBodyMode {
+    Stretch,
+    Repeat,
+};
+
+struct WidthProfileSampleIR {
+    double t = 0.0;
+    std::optional<double> width;
+    std::optional<double> left;
+    std::optional<double> right;
+    SourceSpan span;
+};
+
+struct BrushVariantIR {
+    std::vector<WidthProfileSampleIR> profile;
+    BrushInterpolation interpolation = BrushInterpolation::Smooth;
+    double nib_angle_deg = 45.0;
+    double roundness = 0.25;
+    std::string silhouette_d;
+    ArtBrushBodyMode body_mode = ArtBrushBodyMode::Stretch;
+    double cap_start = 0.15;
+    double cap_end = 0.15;
+    double grain_scale = 1.0;
+    SourceSpan span;
+};
+
+struct BrushIR {
+    std::string id;
+    BrushType type = BrushType::WidthProfile;
+    BrushMedium medium = BrushMedium::Ink;
+    std::vector<std::string> tags;
+    std::vector<std::string> custom_tags;
+    std::optional<std::pair<double, double>> recommended_width;
+    std::string description;
+    std::vector<BrushVariantIR> variants;
+    SourceSpan span;
+};
+
+struct BrushGroupIR {
+    std::string id;
+    std::optional<BrushMedium> medium;
+    std::vector<std::string> tags;
+    std::vector<std::string> custom_tags;
+    std::optional<std::pair<double, double>> recommended_width;
+    std::string description;
+    std::vector<std::string> brushes;
+    SourceSpan span;
+};
+
 struct StrokeIR {
     std::optional<PaintIR> color;
     bool color_from_fill = false;
@@ -96,6 +181,15 @@ struct StrokeIR {
     std::string join;
     std::vector<LengthProp> dash;
     std::optional<LengthProp> dash_offset;
+    std::optional<NumberProp> miter_limit;
+    std::optional<StrokeOrder> order;
+    std::optional<StrokeAlign> align;
+    std::optional<LengthProp> trim_start;
+    std::optional<LengthProp> trim_end;
+    std::optional<StringProp> brush;
+    std::optional<NumberProp> brush_seed;
+    std::optional<NumberProp> brush_variant;
+    std::optional<NumberProp> brush_index;
     SourceSpan span;
 };
 
