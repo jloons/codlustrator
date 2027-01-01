@@ -144,7 +144,15 @@ void write_paint(std::ostringstream& out, int depth, std::string_view key,
     } else if (const auto* rg = std::get_if<eval::EvaluatedRadialGradient>(&paint.value)) {
         out << ind(d) << "type: radial\n";
         out << ind(d) << "center: [" << fmt_px(rg->cx) << ", " << fmt_px(rg->cy) << "]\n";
-        out << ind(d) << "r: " << fmt_px(rg->r) << "\n";
+        if (rg->elliptical) {
+            out << ind(d) << "rx: " << fmt_px(rg->rx) << "\n";
+            out << ind(d) << "ry: " << fmt_px(rg->ry) << "\n";
+            if (std::abs(rg->angle_deg) > 1e-4) {
+                out << ind(d) << "angle: " << fmt_deg(rg->angle_deg) << "\n";
+            }
+        } else {
+            out << ind(d) << "r: " << fmt_px(rg->r) << "\n";
+        }
         if (std::hypot(rg->fx - rg->cx, rg->fy - rg->cy) > 0.01) {
             out << ind(d) << "focal: [" << fmt_px(rg->fx) << ", " << fmt_px(rg->fy) << "]\n";
         }

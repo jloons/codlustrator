@@ -167,9 +167,27 @@ tvg::Fill* build_tvg_fill(const eval::EvaluatedPaint& paint) {
     if (const auto* rg = std::get_if<eval::EvaluatedRadialGradient>(&paint.value)) {
         auto* g = tvg::RadialGradient::gen();
         if (!g) return nullptr;
-        g->radial(static_cast<float>(rg->cx), static_cast<float>(rg->cy), static_cast<float>(rg->r),
-                  static_cast<float>(rg->fx), static_cast<float>(rg->fy),
-                  static_cast<float>(rg->fr));
+        if (rg->elliptical) {
+            if (rg->rx <= 1e-6 || rg->ry <= 1e-6) {
+                g->radial(static_cast<float>(rg->cx), static_cast<float>(rg->cy), 0.0f,
+                          static_cast<float>(rg->cx), static_cast<float>(rg->cy), 0.0f);
+            } else {
+                const double r_base = std::max(rg->rx, rg->ry);
+                const eval::Matrix3x3 m = eval::Matrix3x3::multiply(
+                    eval::Matrix3x3::translate(rg->cx, rg->cy),
+                    eval::Matrix3x3::multiply(
+                        eval::Matrix3x3::rotate_deg(rg->angle_deg),
+                        eval::Matrix3x3::scale(rg->rx / r_base, rg->ry / r_base)));
+                const eval::Vec2 gf = m.inverse().transform_point(eval::Vec2{rg->fx, rg->fy});
+                g->radial(0.0f, 0.0f, static_cast<float>(r_base), static_cast<float>(gf.x),
+                          static_cast<float>(gf.y), static_cast<float>(rg->fr));
+                g->transform(to_tvg_matrix(m));
+            }
+        } else {
+            g->radial(static_cast<float>(rg->cx), static_cast<float>(rg->cy),
+                      static_cast<float>(rg->r), static_cast<float>(rg->fx),
+                      static_cast<float>(rg->fy), static_cast<float>(rg->fr));
+        }
         g->spread(to_tvg_spread(rg->spread));
         apply_tvg_stops(g, rg->stops);
         return g;
