@@ -403,4 +403,16 @@ TEST_CASE("Schema CLI suggests singular/closest topics and emits semantic Notes"
     CHECK(invoke_cli({"schema", "polymesh"}, out, err) == 0);
     CHECK(out.find("Space-separated vertex IDs") != std::string::npos);
     CHECK(out.find("top left right") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"schema", "pattern"}, out, err) == 0);
+    CHECK(out.find("Mode: `linear`") != std::string::npos);
+    CHECK(out.find("Mode: `polar`") != std::string::npos);
+    CHECK(out.find("Mode: `grid`") != std::string::npos);
+    CHECK(out.find("Mode: `path`") != std::string::npos);
+    CHECK(out.find("Mode: `items`") != std::string::npos);
+    CHECK(out.find("Loop Variables") != std::string::npos);
+    CHECK(out.find("`$step_x`") != std::string::npos);
+    CHECK(out.find("`$item.<col>`") != std::string::npos);
 }

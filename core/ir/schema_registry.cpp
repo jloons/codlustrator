@@ -177,10 +177,12 @@ constexpr std::array<FieldSpec, 6> kComponentFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 3> kArtboardFields = {{
+constexpr std::array<FieldSpec, 4> kArtboardFields = {{
     {"width", "Length", true, false},
     {"height", "Length", true, false},
     {"background", "Color", false, false},
+    {"clip", "Bool", false, false,
+     "When true, suppress W410 bleed warnings in --check-bounds for elements extending past the artboard"},
 }};
 
 constexpr std::array<FieldSpec, 2> kBoundsFields = {{
@@ -1120,7 +1122,56 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         return out;
     }
     if (topic == "pattern") {
-        std::string out = format_object_schema_table(*node_schema("pattern")) + "\n";
+        const ObjectSchema& s = *node_schema("pattern");
+        auto find_field = [&](std::string_view name) -> const FieldSpec* {
+            for (const auto& f : s.fields) {
+                if (f.name == name) return &f;
+            }
+            return nullptr;
+        };
+        auto append_subset_table = [&](std::string& dst, std::string_view heading,
+                                       std::initializer_list<std::string_view> names) {
+            dst += "### " + std::string(heading) + "\n\n";
+            dst += "| Field | Type | Required | Animatable | Notes |\n";
+            dst += "| --- | --- | --- | --- | --- |\n";
+            for (std::string_view name : names) {
+                const FieldSpec* f = find_field(name);
+                if (!f) continue;
+                dst += "| `" + std::string(f->name) + "` | `" + std::string(f->type_desc) +
+                       "` | " + (f->required ? "yes" : "no") + " | " +
+                       (f->animatable ? "yes" : "no") + " | " +
+                       (f->notes.empty() ? "—" : std::string(f->notes)) + " |\n";
+            }
+            dst += "\n";
+        };
+
+        std::string out;
+        out += "## `pattern` Node Schema (Grouped by Mode)\n\n";
+        append_subset_table(out, "Core & Common Fields (all modes)",
+                            {"id", "type", "mode", "node", "skip", "overrides", "x", "y", "origin",
+                             "rotate", "scale", "scale_x", "scale_y", "opacity", "visible", "style",
+                             "clip", "mask", "effects", "blend", "anchors", "pin", "attach"});
+        append_subset_table(out, "Mode: `linear`", {"count", "step"});
+        append_subset_table(out, "Mode: `polar`",
+                            {"count", "radius", "start_angle", "sweep", "align_rotation"});
+        append_subset_table(out, "Mode: `grid`", {"rows", "cols", "step"});
+        append_subset_table(out, "Mode: `path`",
+                            {"count", "path", "start_offset", "end_offset", "align_rotation"});
+        append_subset_table(out, "Mode: `items`", {"items"});
+
+        out += "### Loop Variables (available inside `node:` & `overrides:` expressions)\n\n";
+        out += "| Variable | Type | Modes | Description |\n";
+        out += "| --- | --- | --- | --- |\n";
+        out += "| `$i` | `Number` | all | 0-based instance index (`0 .. count - 1`) |\n";
+        out += "| `$count` | `Number` | all | Total instance count before `skip` |\n";
+        out += "| `$t` | `Number` | all | Normalized progress `0.0 .. 1.0` (`i / (count - 1)`) |\n";
+        out += "| `$step_x` | `Length` | all | Computed X layout offset for this instance (`px`) |\n";
+        out += "| `$step_y` | `Length` | all | Computed Y layout offset for this instance (`px`) |\n";
+        out += "| `$angle` | `Angle` | `polar`, `path` | Polar angle or sampled path tangent angle (`deg`) |\n";
+        out += "| `$row` | `Number` | `grid` | 0-based grid row index |\n";
+        out += "| `$col` | `Number` | `grid` | 0-based grid column index |\n";
+        out += "| `$item.<col>` | `Expr` | `items` | Column `<col>` value from the current `items` row |\n\n";
+
         out += format_object_schema_table(pattern_override_schema());
         return out;
     }

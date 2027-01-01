@@ -315,6 +315,20 @@ struct EvaluatedAnchor {
     Vec2 world_pos;
 };
 
+struct EvaluatedPathSample {
+    double distance_px = 0.0;
+    Vec2 local_point{};
+    Vec2 world_point{};
+    double local_tangent_deg = 0.0;
+    double world_tangent_deg = 0.0;
+};
+
+struct EvaluatedMeshVertex {
+    std::string id;
+    Vec2 local_pos{};
+    Vec2 world_pos{};
+};
+
 struct EvaluatedNode {
     using Payload =
         std::variant<EvaluatedRect, EvaluatedCircle, EvaluatedEllipse, EvaluatedLine,
@@ -333,6 +347,8 @@ struct EvaluatedNode {
     std::optional<EvaluatedMask> mask;
     std::vector<EvaluatedEffect> effects;
     std::vector<EvaluatedAnchor> anchors;
+    std::optional<EvaluatedPathSample> path_sample;
+    std::vector<EvaluatedMeshVertex> mesh_vertices;
     Payload payload;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {
@@ -357,12 +373,14 @@ struct EvaluatedNode {
 struct EvaluatedScene {
     double artboard_w = 0.0;
     double artboard_h = 0.0;
+    bool artboard_clip = false;
     double dpi = 96.0;
     double time_sec = 0.0;
     double duration_sec = 0.0;
     bool loop = false;
     std::string active_palette_id;
     std::optional<EvaluatedPaint> background;
+    std::vector<std::string> animated_spatial_nodes;
     std::vector<EvaluatedNode> nodes;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {

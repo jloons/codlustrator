@@ -2354,6 +2354,13 @@ private:
                     if (const auto* bg = ab->get("background")) {
                         a.background = parse_paint_prop(*bg, true);
                     }
+                    if (const auto* cl = ab->get("clip")) {
+                        if (cl->is_bool()) {
+                            a.clip = cl->as_bool();
+                        } else {
+                            diags_.add_error("E203", "artboard 'clip' must be a boolean", cl->span);
+                        }
+                    }
                     a.span = ab->span;
                     graphic.artboard = std::move(a);
                 }

@@ -40,6 +40,7 @@ struct ArtboardIR {
     LengthProp width;
     LengthProp height;
     std::optional<PaintIR> background;
+    bool clip = false;
     SourceSpan span;
 };
 

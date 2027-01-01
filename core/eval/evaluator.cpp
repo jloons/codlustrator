@@ -84,6 +84,21 @@ void propagate_world_transforms(EvaluatedNode& node, const Matrix3x3& parent_wor
     for (auto& a : node.anchors) {
         a.world_pos = node.world_transform.transform_point(a.local_pos);
     }
+    for (auto& mv : node.mesh_vertices) {
+        mv.world_pos = node.world_transform.transform_point(mv.local_pos);
+    }
+    if (node.path_sample.has_value()) {
+        node.path_sample->world_point =
+            parent_world.transform_point(node.path_sample->local_point);
+        const double rad = node.path_sample->local_tangent_deg * std::numbers::pi / 180.0;
+        const double vx = std::cos(rad);
+        const double vy = std::sin(rad);
+        const double wx = parent_world.e11 * vx + parent_world.e12 * vy;
+        const double wy = parent_world.e21 * vx + parent_world.e22 * vy;
+        node.path_sample->world_tangent_deg =
+            (std::hypot(wx, wy) > 1e-9) ? (std::atan2(wy, wx) * 180.0 / std::numbers::pi)
+                                        : node.path_sample->local_tangent_deg;
+    }
     if (auto* g = std::get_if<EvaluatedGroup>(&node.payload)) {
         for (auto& child : g->children) {
             propagate_world_transforms(child, node.world_transform);
@@ -298,6 +313,7 @@ public:
             auto h_res = eval_length_prop(ab.height, h_ctx);
             if (w_res.has_value()) scene.artboard_w = *w_res;
             if (h_res.has_value()) scene.artboard_h = *h_res;
+            scene.artboard_clip = ab.clip;
 
             artboard_w_ = scene.artboard_w;
             artboard_h_ = scene.artboard_h;
@@ -358,6 +374,15 @@ public:
         }
 
         // 7. Validate all timeline track targets against evaluated scene nodes.
+        auto is_spatial_track_prop = [](std::string_view prop) noexcept -> bool {
+            return prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" ||
+                   prop == "scale_x" || prop == "scale_y" || prop == "width" || prop == "height" ||
+                   prop == "r" || prop == "rx" || prop == "ry" || prop == "start_offset" ||
+                   prop == "end_offset" || prop == "radius" || prop == "start_angle" ||
+                   prop == "sweep" || prop == "step_x" || prop == "step_y" ||
+                   prop.starts_with("vertices.");
+        };
+        std::unordered_set<std::string> spatial_nodes_seen;
         for (const ir::TrackIR* tr : active_tracks) {
             const EvaluatedNode* target_node = scene.find_by_id(tr->target_node_id);
             if (!target_node) {
@@ -375,6 +400,10 @@ public:
                                      target_node->type_name + "' node '" + tr->target_node_id + "'",
                                  tr->span);
                 continue;
+            }
+            if (is_spatial_track_prop(tr->property_name) &&
+                spatial_nodes_seen.insert(tr->target_node_id).second) {
+                scene.animated_spatial_nodes.push_back(tr->target_node_id);
             }
             if (auto gprop = ir::parse_gradient_track_prop(tr->property_name)) {
                 validate_gradient_track(*target_node, *tr, *gprop);
@@ -2877,7 +2906,7 @@ private:
                 }
                 arena_[my_idx].child_indices = std::move(ch);
             } else if (const auto* use = std::get_if<ir::UseIR>(&ir_node.payload)) {
-                arena_[my_idx].node.type_name = "group";
+                arena_[my_idx].node.type_name = "use";
                 auto comp = resolve_graphic_ref(*scope.project, scope.graphic_id, use->ref,
                                                 use->ref_span);
                 EvaluatedGroup eg;
@@ -3139,6 +3168,7 @@ private:
                         double layout_y = 0.0;
                         double layout_angle = 0.0;
                         double extra_rot = 0.0;
+                        std::optional<EvaluatedPathSample> inst_path_sample;
 
                         if (pat->mode == ir::PatternMode::Linear) {
                             double sx = 0.0, sy = 0.0;
@@ -3237,6 +3267,8 @@ private:
                             layout_x = ps.pos.x;
                             layout_y = ps.pos.y;
                             layout_angle = ps.angle_deg;
+                            inst_path_sample = EvaluatedPathSample{s, ps.pos, ps.pos, ps.angle_deg,
+                                                                   ps.angle_deg};
                             if (pat->align_rotation) {
                                 extra_rot = ps.angle_deg;
                             }
@@ -3302,6 +3334,9 @@ private:
                         std::vector<size_t> built =
                             build_arena_list(single, inst_scope, my_idx, depth + 1);
                         for (size_t cidx : built) {
+                            if (inst_path_sample.has_value()) {
+                                arena_[cidx].node.path_sample = *inst_path_sample;
+                            }
                             if (!arena_[cidx].anchor_link.has_value()) {
                                 arena_[cidx].local_x += layout_x;
                                 arena_[cidx].local_y += layout_y;
@@ -3341,6 +3376,8 @@ private:
                     }
                     vmap[v.id] = Vec2{vx, vy};
                     vid_set.insert(v.id);
+                    arena_[my_idx].node.mesh_vertices.push_back(
+                        EvaluatedMeshVertex{v.id, Vec2{vx, vy}, Vec2{vx, vy}});
                 }
                 if (!ir_node.id.empty()) {
                     const std::string qmesh =
@@ -3350,6 +3387,8 @@ private:
                     polymesh_vertices_[qmesh] = std::move(vid_set);
                 }
 
+                const std::string mesh_label =
+                    ir_node.id.empty() ? std::string("<unnamed>") : ir_node.id;
                 std::vector<size_t> ch;
                 ch.reserve(pm->faces.size());
                 for (size_t fi = 0; fi < pm->faces.size(); ++fi) {
@@ -3397,7 +3436,12 @@ private:
                     ep.points.reserve(face.vertex_ids.size());
                     bool any = false;
                     double min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+                    std::unordered_set<std::string_view> seen_face_vids;
+                    std::string dup_vid;
                     for (const auto& vid : face.vertex_ids) {
+                        if (!seen_face_vids.insert(vid).second && dup_vid.empty()) {
+                            dup_vid = vid;
+                        }
                         auto it = vmap.find(vid);
                         if (it == vmap.end()) continue;
                         const Vec2 pt = it->second;
@@ -3411,6 +3455,27 @@ private:
                             max_x = std::max(max_x, pt.x);
                             min_y = std::min(min_y, pt.y);
                             max_y = std::max(max_y, pt.y);
+                        }
+                    }
+                    if (!dup_vid.empty()) {
+                        diags_.add_warning(
+                            "W413",
+                            "polymesh '" + mesh_label + "' face '" + arena_[fidx].node.id +
+                                "' contains duplicate vertex '" + dup_vid + "'",
+                            face.span);
+                    } else if (ep.points.size() >= 3) {
+                        double twice_area = 0.0;
+                        for (size_t k = 0; k < ep.points.size(); ++k) {
+                            const Vec2& p0 = ep.points[k];
+                            const Vec2& p1 = ep.points[(k + 1) % ep.points.size()];
+                            twice_area += (p0.x * p1.y - p1.x * p0.y);
+                        }
+                        if (0.5 * std::fabs(twice_area) < 1e-3) {
+                            diags_.add_warning(
+                                "W413",
+                                "polymesh '" + mesh_label + "' face '" + arena_[fidx].node.id +
+                                    "' is degenerate/collinear (area < 1e-3 px^2)",
+                                face.span);
                         }
                     }
                     const WorldBounds lb =

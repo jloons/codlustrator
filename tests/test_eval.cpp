@@ -1386,3 +1386,96 @@ nodes:
     CHECK(err_msg.find("E214") != std::string::npos);
     CHECK(err_msg.find("did you mean 'petiole_base'?") != std::string::npos);
 }
+
+TEST_CASE("Stage 17: artboard.clip, polymesh W413 geometry warnings, path_sample & mesh_vertices") {
+    TempProject tmp("eval_stage17_meta_w413");
+    tmp.write_file("project.toon", "name: s17\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/comp.toon", R"(kind: component
+bounds:
+  width: 40px
+  height: 20px
+nodes:
+  - id: body
+    type: rect
+    width: 40px
+    height: 20px
+    fill: #4488ff
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+  clip: true
+nodes:
+  - id: inst
+    type: use
+    ref: @art/comp
+    x: 10px
+    y: 10px
+  - id: beads
+    type: pattern
+    mode: path
+    count: 3
+    path: "M 0 0 L 100 0"
+    x: 20px
+    y: 40px
+    node:
+      type: circle
+      r: 4px
+      fill: #ffaa00
+  - id: mesh
+    type: polymesh
+    x: 10px
+    y: 20px
+    vertices[4]{id,x,y}:
+      a,0px,0px
+      b,50px,0px
+      c,100px,0px
+      d,50px,40px
+    faces[3]{vertices,fill,id}:
+      "a b d",#11aa66,good
+      "a a b",#cc2244,dup
+      "a b c",#3344cc,collinear
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto& scene = res.value();
+    CHECK(scene.artboard_clip == true);
+
+    const auto* inst = scene.find_by_id("inst");
+    REQUIRE(inst != nullptr);
+    CHECK(inst->type_name == "use");
+
+    // Path pattern child carries world-transformed path_sample metadata
+    const auto* bead1 = scene.find_by_id("beads.1");
+    REQUIRE(bead1 != nullptr);
+    REQUIRE(bead1->path_sample.has_value());
+    CHECK(bead1->path_sample->distance_px == doctest::Approx(50.0));
+    CHECK(bead1->path_sample->world_point.x == doctest::Approx(70.0));
+    CHECK(bead1->path_sample->world_point.y == doctest::Approx(40.0));
+    CHECK(bead1->path_sample->world_tangent_deg == doctest::Approx(0.0));
+
+    // Polymesh preserves world-transformed vertices for debug overlays
+    const auto* mesh = scene.find_by_id("mesh");
+    REQUIRE(mesh != nullptr);
+    REQUIRE(mesh->mesh_vertices.size() == 4);
+    CHECK(mesh->mesh_vertices[0].id == "a");
+    CHECK(mesh->mesh_vertices[0].world_pos.x == doctest::Approx(10.0));
+    CHECK(mesh->mesh_vertices[0].world_pos.y == doctest::Approx(20.0));
+
+    // W413 emitted for duplicate vertex face and collinear zero-area face (not for 'good')
+    const std::string wmsg = res.diagnostics().format_all();
+    CHECK(wmsg.find("W413") != std::string::npos);
+    CHECK(wmsg.find("face 'dup'") != std::string::npos);
+    CHECK(wmsg.find("duplicate vertex 'a'") != std::string::npos);
+    CHECK(wmsg.find("face 'collinear'") != std::string::npos);
+    CHECK(wmsg.find("degenerate/collinear") != std::string::npos);
+    CHECK(wmsg.find("face 'good'") == std::string::npos);
+}
