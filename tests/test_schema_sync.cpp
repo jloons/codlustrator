@@ -260,12 +260,16 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"gradients", &ir::mesh_gradient_schema()},
         {"gradients", &ir::mesh_point_row_schema()},
         {"image_fill", &ir::image_fill_schema()},
+        {"halftone", &ir::halftone_fill_schema()},
+        {"hatch", &ir::hatch_fill_schema()},
         {"mask", &ir::mask_schema()},
         {"effects", &ir::drop_shadow_effect_schema()},
         {"effects", &ir::inner_shadow_effect_schema()},
         {"effects", &ir::outer_glow_effect_schema()},
         {"effects", &ir::inner_glow_effect_schema()},
         {"effects", &ir::blur_effect_schema()},
+        {"effects", &ir::grain_effect_schema()},
+        {"grain", &ir::grain_effect_schema()},
     };
     for (const auto& entry : topic_schemas) {
         const std::string_view topic = entry.first;

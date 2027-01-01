@@ -783,7 +783,8 @@ nodes:
     CHECK_FALSE(bad_clip_res.ok());
     const std::string cmsg = bad_clip_res.diagnostics().format_all();
     CHECK(cmsg.find("E220") != std::string::npos);
-    CHECK(cmsg.find("use 'clip: { type: path, d: ... }' instead") != std::string::npos);
+    CHECK(cmsg.find("use 'clip: { type: path, d: ... }' or 'clip: #node_id' instead") !=
+          std::string::npos);
     CHECK(cmsg.find("E203") != std::string::npos);
 }
 
@@ -1252,4 +1253,181 @@ TEST_CASE("Stage 19 loader rejects invalid brush mediums, tags, duplicates, and 
                 "E221");
     expect_code("empty_group",
                 "kind: brush_group\nbrushes: []\n", "E221");
+}
+
+TEST_CASE("Stage 20 loader parses clip_ref, fill_rule, halftone, hatch, and grain") {
+    TempDir tmp("stage20_loader_ok");
+    tmp.write_file("project.toon", "name: s20\nentries:\n  default: @art/main\n");
+    tmp.write_file("styles/hole.toon", "kind: style\nfill_rule: evenodd\nfill: #112233\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: base
+    type: path
+    style: @styles/hole
+    fill_rule: evenodd
+    d: "M 10 10 H 190 V 190 H 10 Z M 50 50 H 150 V 150 H 50 Z"
+  - id: shade
+    type: group
+    clip: #base
+    effects:
+      - type: grain
+        amount: 0.25
+        scale: 2.0
+        monochrome: false
+        blend: soft-light
+        seed: 7
+    nodes:
+      - id: dots
+        type: rect
+        width: 200px
+        height: 200px
+        fill:
+          type: halftone
+          color: #000000
+          background: #ffffff
+          spacing: 8px
+          angle: 45deg
+          shape: diamond
+          radius_from: 50%
+          radius_to: 10%
+          fade: radial
+          center: [50%, 50%]
+          fade_r: 80px
+      - id: lines
+        type: rect
+        width: 200px
+        height: 200px
+        fill:
+          type: hatch
+          color: #222222
+          spacing: 6px
+          line_width: 1.5px
+          angle: 45deg
+          cross_angle: -45deg
+          jitter: 0.8
+          seed: 3
+)");
+    auto res = loader::load_project(tmp.path);
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+    const auto& p = res.value();
+    REQUIRE(p.styles.size() == 1);
+    REQUIRE(p.styles[0].fill_rule.has_value());
+    CHECK(*p.styles[0].fill_rule == ir::FillRule::EvenOdd);
+
+    REQUIRE(p.graphics.size() == 1);
+    const auto& nodes = p.graphics[0].nodes;
+    REQUIRE(nodes.size() == 2);
+    const auto* path = std::get_if<ir::PathIR>(&nodes[0].payload);
+    REQUIRE(path != nullptr);
+    REQUIRE(path->fill_rule.has_value());
+    CHECK(*path->fill_rule == ir::FillRule::EvenOdd);
+
+    REQUIRE(nodes[1].clip_ref.has_value());
+    CHECK(nodes[1].clip_ref->is_literal());
+    CHECK(*nodes[1].clip_ref->as_literal() == "#base");
+    REQUIRE(nodes[1].effects.size() == 1);
+    const auto* gr = std::get_if<ir::GrainEffectIR>(&nodes[1].effects[0].value);
+    REQUIRE(gr != nullptr);
+    CHECK(gr->blend == ir::GrainBlend::SoftLight);
+
+    const auto* grp = std::get_if<ir::GroupIR>(&nodes[1].payload);
+    REQUIRE(grp != nullptr);
+    REQUIRE(grp->children.size() == 2);
+    const auto* r0 = std::get_if<ir::RectIR>(&grp->children[0].payload);
+    REQUIRE(r0 != nullptr);
+    REQUIRE(r0->fill.has_value());
+    const auto* hf = std::get_if<ir::HalftoneFillIR>(&r0->fill->value);
+    REQUIRE(hf != nullptr);
+    CHECK(hf->shape == ir::HalftoneShape::Diamond);
+    CHECK(hf->fade == ir::HalftoneFadeMode::Radial);
+
+    const auto* r1 = std::get_if<ir::RectIR>(&grp->children[1].payload);
+    REQUIRE(r1 != nullptr);
+    REQUIRE(r1->fill.has_value());
+    const auto* ht = std::get_if<ir::HatchFillIR>(&r1->fill->value);
+    REQUIRE(ht != nullptr);
+    CHECK(ht->cross_angle.has_value());
+}
+
+TEST_CASE("Stage 20 loader validates errors on clip_ref, fill_rule, halftone, hatch, and grain") {
+    auto expect_err = [](const std::string& tag, const std::string& scene_toon,
+                         const std::string& code) {
+        TempDir bad("stage20_bad_" + tag);
+        bad.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+        bad.write_file("art/main.toon", scene_toon);
+        auto res = loader::load_project(bad.path);
+        INFO("case: " << tag << "\n" << res.diagnostics().format_all());
+        CHECK_FALSE(res.ok());
+        CHECK(res.diagnostics().format_all().find(code) != std::string::npos);
+    };
+
+    expect_err("bad_clip_str", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 10px
+    height: 10px
+    clip: missing_hash
+)",
+               "E221");
+    expect_err("bad_fill_rule", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: path
+    d: "M 0 0 L 10 10 Z"
+    fill_rule: winding
+)",
+               "E222");
+    expect_err("halftone_stroke", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    stroke: { width: 2px, color: { type: halftone, color: #000 } }
+)",
+               "E221");
+    expect_err("halftone_mix_radius", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    fill: { type: halftone, color: #000, radius: 2px, radius_from: 4px, radius_to: 1px }
+)",
+               "E221");
+    expect_err("halftone_mix_fade", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    fill: { type: halftone, color: #000, radius_from: 4px, radius_to: 1px, fade_angle: 45deg, center: [50%, 50%] }
+)",
+               "E221");
+    expect_err("hatch_stroke", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    stroke: { width: 2px, color: { type: hatch, color: #000 } }
+)",
+               "E221");
+    expect_err("bad_grain_blend", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 20px
+    height: 20px
+    fill: #888
+    effects:
+      - type: grain
+        blend: screen
+)",
+               "E221");
 }

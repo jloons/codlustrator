@@ -2309,3 +2309,126 @@ nodes:
     CHECK_FALSE(bc_e.ok());
     CHECK(bc_e.diagnostics().format_all().find("E317") != std::string::npos);
 }
+
+TEST_CASE("Stage 20 eval resolves live clip #node_id, cycles, fill_rule inheritance, and deform preservation") {
+    TempProject ok("stage20_eval_ok");
+    ok.write_file("project.toon", "name: s20\nentries:\n  default: @art/main\n");
+    ok.write_file("styles/eo.toon", "kind: style\nfill_rule: evenodd\nfill: #224466\n");
+    ok.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: char
+    type: group
+    x: 20px
+    y: 30px
+    nodes:
+      - id: base
+        type: rect
+        x: 10px
+        y: 10px
+        width: 80px
+        height: 60px
+        fill: #ffcc00
+  - id: shade
+    type: rect
+    x: 0px
+    y: 0px
+    width: 200px
+    height: 200px
+    fill: #ff0000
+    clip: #char.base
+  - id: donut
+    type: path
+    style: @styles/eo
+    d: "M 0 0 H 100 V 100 H 0 Z M 25 25 H 75 V 75 H 25 Z"
+    deform:
+      - type: sway
+        amplitude: 4px
+)");
+    auto l = loader::load_project(ok.path);
+    REQUIRE(l.ok());
+    auto ev = eval::evaluate_project(l.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto* shade = ev.value().find_by_id("shade");
+    REQUIRE(shade != nullptr);
+    REQUIRE(shade->clip_node != nullptr);
+    // World bounds of shade must be intersected with char.base at (30, 40, 80, 60)
+    CHECK(shade->world_bounds.x == doctest::Approx(30.0));
+    CHECK(shade->world_bounds.y == doctest::Approx(40.0));
+    CHECK(shade->world_bounds.w == doctest::Approx(80.0));
+    CHECK(shade->world_bounds.h == doctest::Approx(60.0));
+
+    // fill_rule inherited from style and preserved across deform
+    const auto* donut = ev.value().find_by_id("donut");
+    REQUIRE(donut != nullptr);
+    const auto* dpath = std::get_if<eval::EvaluatedPath>(&donut->payload);
+    REQUIRE(dpath != nullptr);
+    CHECK(dpath->fill_rule == ir::FillRule::EvenOdd);
+
+    // Error cases: E405 unknown, E222 non-shape, E404 self-cycle, E404 transitive cycle
+    auto expect_eval_code = [](const std::string& tag, const std::string& scene_toon,
+                               const std::string& code) {
+        TempProject bad("stage20_eval_bad_" + tag);
+        bad.write_file("project.toon", "name: bad\nentries:\n  default: @art/main\n");
+        bad.write_file("art/main.toon", scene_toon);
+        auto bl = loader::load_project(bad.path);
+        REQUIRE(bl.ok());
+        auto be = eval::evaluate_project(bl.value());
+        INFO("case: " << tag << "\n" << be.diagnostics().format_all());
+        CHECK_FALSE(be.ok());
+        CHECK(be.diagnostics().format_all().find(code) != std::string::npos);
+    };
+
+    expect_eval_code("unknown", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: s
+    type: rect
+    width: 10px
+    height: 10px
+    clip: #missing
+)",
+                     "E405");
+    expect_eval_code("non_shape", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: g
+    type: group
+    nodes: []
+  - id: s
+    type: rect
+    width: 10px
+    height: 10px
+    clip: #g
+)",
+                     "E222");
+    expect_eval_code("self_cycle", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: a
+    type: rect
+    width: 10px
+    height: 10px
+    clip: #a
+)",
+                     "E404");
+    expect_eval_code("transitive_cycle", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - id: a
+    type: rect
+    width: 10px
+    height: 10px
+    clip: #b
+  - id: b
+    type: rect
+    width: 10px
+    height: 10px
+    clip: #a
+)",
+                     "E404");
+}

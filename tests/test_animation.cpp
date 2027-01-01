@@ -1208,3 +1208,104 @@ timeline:
     CHECK(bmsg.find("is not valid for sway deform[0]") != std::string::npos);
     CHECK(bmsg.find("deform index 3 out of range") != std::string::npos);
 }
+
+TEST_CASE("Stage 20 animates halftone, hatch, and grain tracks including $base") {
+    TempProject tmp("stage20_anim");
+    tmp.write_file("project.toon", "name: s20a\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: dots
+    type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: halftone
+      color: #000000
+      spacing: 10px
+      angle: 0deg
+      radius: 2px
+    effects:
+      - type: grain
+        amount: 0.2
+        seed: 10
+  - id: lines
+    type: rect
+    x: 100px
+    width: 100px
+    height: 100px
+    fill:
+      type: hatch
+      color: #111111
+      spacing: 8px
+      line_width: 1px
+      angle: 30deg
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: dots.fill.angle
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,"$base + 90deg"
+    - target: dots.fill.spacing
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,20px
+    - target: dots.fill.radius
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,6px
+    - target: dots.fill.color
+      keyframes[2]{time,value}:
+        0s,#000000
+        1s,#ff0000
+    - target: dots.effects[0].amount
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,0.8
+    - target: dots.effects[0].seed
+      keyframes[2]{time,value}:
+        0s,10
+        1s,20
+    - target: lines.fill.line_width
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,5px
+)TOON");
+    auto l = loader::load_project(tmp.path);
+    REQUIRE(l.ok());
+    eval::EvalOptions o;
+    o.time_sec = 0.5;
+    auto ev = eval::evaluate_project(l.value(), o);
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto* dots = ev.value().find_by_id("dots");
+    REQUIRE(dots != nullptr);
+    const auto* dr = std::get_if<eval::EvaluatedRect>(&dots->payload);
+    REQUIRE(dr != nullptr);
+    REQUIRE(dr->fill.has_value());
+    const auto* hf = std::get_if<eval::EvaluatedHalftoneFill>(&dr->fill->value);
+    REQUIRE(hf != nullptr);
+    CHECK(hf->angle_deg == doctest::Approx(45.0));
+    CHECK(hf->spacing == doctest::Approx(15.0));
+    CHECK(hf->radius == doctest::Approx(4.0));
+    CHECK(hf->color.r > 120);
+
+    REQUIRE(dots->effects.size() == 1);
+    const auto* gr = std::get_if<eval::EvaluatedGrain>(&dots->effects[0].value);
+    REQUIRE(gr != nullptr);
+    CHECK(gr->amount == doctest::Approx(0.5));
+    CHECK(gr->seed == 15);
+
+    const auto* lines = ev.value().find_by_id("lines");
+    REQUIRE(lines != nullptr);
+    const auto* lr = std::get_if<eval::EvaluatedRect>(&lines->payload);
+    REQUIRE(lr != nullptr);
+    REQUIRE(lr->fill.has_value());
+    const auto* ht = std::get_if<eval::EvaluatedHatchFill>(&lr->fill->value);
+    REQUIRE(ht != nullptr);
+    CHECK(ht->line_width == doctest::Approx(3.0));
+}

@@ -1786,3 +1786,269 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 20 renders live clip #node_id, fill_rule evenodd, halftone, hatch, and grain") {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "codlustrator_stage20_render";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "fonts");
+
+    auto write_f = [&](const std::string& rel, const std::string& content) {
+        std::filesystem::create_directories((tmp_dir / rel).parent_path());
+        std::ofstream f(tmp_dir / rel, std::ios::binary);
+        f << content;
+    };
+    write_f("project.toon", "name: s20r\nentries:\n  default: @art/main\n");
+    write_f("fonts/sans.toon", "kind: font\nsource: system\nfamily: DejaVu Sans\nweight: 700\n");
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    auto render_toon = [&](const std::string& scene_src,
+                           double scale = 1.0) -> render::ImageBuffer {
+        write_f("art/main.toon", scene_src);
+        auto loaded = loader::load_project(tmp_dir);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+        auto ev = eval::evaluate_project(loaded.value());
+        INFO(ev.diagnostics().format_all());
+        REQUIRE(ev.ok());
+        render::RenderOptions ropts;
+        ropts.scale = scale;
+        auto img = render::render_scene(session, ev.value(), ropts);
+        INFO(img.diagnostics().format_all());
+        REQUIRE(img.ok());
+        return img.take_value();
+    };
+
+    auto px_rgba = [](const render::ImageBuffer& img, int x, int y) {
+        const uint32_t p = img.pixels[static_cast<size_t>(y) * img.width + static_cast<size_t>(x)];
+        struct C { uint8_t r, g, b, a; };
+        return C{static_cast<uint8_t>(p & 0xFFu), static_cast<uint8_t>((p >> 8) & 0xFFu),
+                 static_cast<uint8_t>((p >> 16) & 0xFFu), static_cast<uint8_t>((p >> 24) & 0xFFu)};
+    };
+
+    // 1. Live clip: #base on a transformed + deformed shape
+    const auto img_clip = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: base
+    type: rect
+    x: 40px
+    y: 40px
+    width: 100px
+    height: 100px
+    fill: #00ff00
+    deform:
+      - type: skew
+        angle: 15deg
+        axis: x
+        anchor: start
+  - id: shading
+    type: group
+    clip: #base
+    nodes:
+      - type: rect
+        x: 0px
+        y: 0px
+        width: 200px
+        height: 200px
+        fill: #ff0000
+)");
+    CHECK(px_rgba(img_clip, 90, 90).r > 220);
+    CHECK(px_rgba(img_clip, 90, 90).g < 30);
+    CHECK(px_rgba(img_clip, 10, 10).a == 0);
+    CHECK(px_rgba(img_clip, 190, 190).a == 0);
+
+    // 2. fill_rule: nonzero vs evenodd on concentric CW subpaths + clip honoring hole
+    const auto img_nz = render_toon(R"(kind: scene
+artboard: { width: 120px, height: 120px }
+nodes:
+  - id: donut
+    type: path
+    fill_rule: nonzero
+    fill: #0000ff
+    d: "M 10 10 H 110 V 110 H 10 Z M 35 35 H 85 V 85 H 35 Z"
+)");
+    const auto img_eo = render_toon(R"(kind: scene
+artboard: { width: 120px, height: 120px }
+nodes:
+  - id: donut
+    type: path
+    fill_rule: evenodd
+    fill: #0000ff
+    d: "M 10 10 H 110 V 110 H 10 Z M 35 35 H 85 V 85 H 35 Z"
+  - id: overlay
+    type: rect
+    width: 120px
+    height: 120px
+    fill: #ff0000
+    clip: #donut
+)");
+    CHECK(px_rgba(img_nz, 60, 60).b > 220);  // nonzero fills inner CW subpath
+    CHECK(px_rgba(img_eo, 20, 60).r > 220);  // evenodd ring clipped red
+    CHECK(px_rgba(img_eo, 60, 60).a == 0);   // evenodd hole stays strictly transparent
+
+    // 3. Halftone uniform (circle/diamond/square) at scale 1 and 2 + linear & radial fade + text & background
+    auto count_ink = [](const render::ImageBuffer& img, int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                const uint32_t p =
+                    img.pixels[static_cast<size_t>(y) * img.width + static_cast<size_t>(x)];
+                if (((p >> 24) & 0xFFu) > 128 && (p & 0xFFu) < 100) ++n;
+            }
+        }
+        return n;
+    };
+
+    const auto img_ht_fade = render_toon(R"(kind: scene
+artboard:
+  width: 200px
+  height: 120px
+  background:
+    type: halftone
+    color: #cccccc
+    background: #ffffff
+    spacing: 12px
+    angle: 0deg
+    shape: square
+    radius: 25%
+nodes:
+  - type: rect
+    width: 200px
+    height: 80px
+    fill:
+      type: halftone
+      color: #000000
+      spacing: 10px
+      angle: 0deg
+      shape: circle
+      radius_from: 48%
+      radius_to: 10%
+      fade_angle: 0deg
+  - type: text
+    x: 10px
+    y: 80px
+    content: "TONE"
+    font: @fonts/sans
+    size: 36px
+    fill:
+      type: halftone
+      color: #111111
+      spacing: 6px
+      shape: diamond
+      radius: 35%
+)");
+    const int left_ink = count_ink(img_ht_fade, 0, 0, 80, 80);
+    const int right_ink = count_ink(img_ht_fade, 120, 0, 200, 80);
+    CHECK(left_ink > right_ink * 2);
+    CHECK(px_rgba(img_ht_fade, 195, 115).a == 255); // background halftone rendered
+
+    const auto img_ht_2x = render_toon(R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: halftone
+      color: #000000
+      spacing: 10px
+      angle: 0deg
+      radius: 30%
+)",
+                                       2.0);
+    CHECK(img_ht_2x.width == 200);
+    CHECK(img_ht_2x.height == 200);
+    CHECK(count_ink(img_ht_2x, 0, 0, 200, 200) > 1000);
+
+    // 4. Hatch parallel, cross-hatch, and deterministic jitter + seed
+    auto make_hatch_scene = [](const std::string& extra) {
+        return R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: rect
+    width: 100px
+    height: 100px
+    fill:
+      type: hatch
+      color: #000000
+      spacing: 10px
+      line_width: 2px
+      angle: 45deg
+)" + extra;
+    };
+    const auto img_h_par = render_toon(make_hatch_scene(""));
+    const auto img_h_cross = render_toon(make_hatch_scene("      cross_angle: -45deg\n"));
+    CHECK(count_ink(img_h_cross, 0, 0, 100, 100) > count_ink(img_h_par, 0, 0, 100, 100));
+
+    const auto img_h_j1a =
+        render_toon(make_hatch_scene("      jitter: 1.5\n      seed: 42\n"));
+    const auto img_h_j1b =
+        render_toon(make_hatch_scene("      jitter: 1.5\n      seed: 42\n"));
+    const auto img_h_j2 =
+        render_toon(make_hatch_scene("      jitter: 1.5\n      seed: 99\n"));
+    CHECK(img_h_j1a.pixels == img_h_j1b.pixels);
+    CHECK(img_h_j1a.pixels != img_h_j2.pixels);
+
+    // 5. Grain effect: deterministic, alpha-masked, monochrome vs RGB, all blend modes
+    auto make_grain_scene = [](const std::string& opts) {
+        return R"(kind: scene
+artboard: { width: 120px, height: 120px }
+nodes:
+  - type: rect
+    x: 20px
+    y: 20px
+    width: 80px
+    height: 80px
+    fill: #808080
+    effects:
+      - type: grain
+)" + opts;
+    };
+    const auto img_g1a =
+        render_toon(make_grain_scene("        amount: 0.6\n        seed: 7\n        blend: overlay\n"));
+    const auto img_g1b =
+        render_toon(make_grain_scene("        amount: 0.6\n        seed: 7\n        blend: overlay\n"));
+    const auto img_g2 =
+        render_toon(make_grain_scene("        amount: 0.6\n        seed: 8\n        blend: overlay\n"));
+    const auto img_g_rgb = render_toon(make_grain_scene(
+        "        amount: 0.6\n        seed: 7\n        monochrome: false\n        blend: soft-light\n"));
+    const auto img_g_mul = render_toon(
+        make_grain_scene("        amount: 0.6\n        seed: 7\n        blend: multiply\n"));
+
+    CHECK(img_g1a.pixels == img_g1b.pixels);
+    CHECK(img_g1a.pixels != img_g2.pixels);
+    // Transparent border outside node MUST stay strictly zero
+    for (int y = 0; y < 12; ++y) {
+        for (int x = 0; x < 120; ++x) {
+            CHECK(img_g1a.pixels[static_cast<size_t>(y) * 120 + static_cast<size_t>(x)] == 0u);
+        }
+    }
+    // Monochrome gray stays R==G==B; RGB differs in at least one pixel
+    bool mono_ok = true;
+    bool rgb_diff = false;
+    bool mul_darker = false;
+    int sum_base_gray = 0;
+    int sum_mul_gray = 0;
+    for (int y = 30; y < 90; ++y) {
+        for (int x = 30; x < 90; ++x) {
+            const auto cm = px_rgba(img_g1a, x, y);
+            if (!(cm.r == cm.g && cm.g == cm.b)) mono_ok = false;
+            const auto cr = px_rgba(img_g_rgb, x, y);
+            if (cr.r != cr.g || cr.g != cr.b) rgb_diff = true;
+            sum_base_gray += 128;
+            sum_mul_gray += px_rgba(img_g_mul, x, y).r;
+        }
+    }
+    if (sum_mul_gray < sum_base_gray) mul_darker = true;
+    CHECK(mono_ok);
+    CHECK(rgb_diff);
+    CHECK(mul_darker);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
