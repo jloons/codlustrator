@@ -25,9 +25,15 @@ All Milestone 2 stages `09`–`14` have been implemented, verified under ASan + 
 - **Stage 13 (`check --all`, Rich `inspect`, `--storyboard`, `CliRegistry`, `codlustrator schema` & Anti-Drift CI):** [cli/docs/cli.md](../cli/docs/cli.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md), [docs/language.md](../docs/language.md)
 - **Stage 14 (Parametric `pattern` & Indexed `polymesh`):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-## Upcoming Stages
+## Upcoming Stages — Milestone 3 (`15`–`17`, Planned)
 
-No active roadmap specs are currently queued. Future Milestone 3 specifications will start at `15_...`.
+Derived from empirical `v0.2.0` standalone agent evaluation rounds (see [feedback/friction-log.md](../feedback/friction-log.md) for tracked non-bug frictions and deferred items):
+
+| Stage | Spec | Status | Focus |
+| --- | --- | --- | --- |
+| 15 | [15_vars_anchors_and_additive_animation.md](15_vars_anchors_and_additive_animation.md) | `planned` | String `vars:` (reusable paths), custom-anchor `origin:`, and additive `$base` keyframes |
+| 16 | [16_advanced_patterns_and_typography.md](16_advanced_patterns_and_typography.md) | `planned` | Variable path spacing, `items`+`path`/`polar` hybrids, `align_origin`/`$kept_i`/richer `overrides`, `text_baseline`, and `max_height` overflow checks |
+| 17 | [17_agent_cli_inspect_and_debug_overlays.md](17_agent_cli_inspect_and_debug_overlays.md) | `planned` | Scalable `inspect` (`--depth`, `--filter`, `--summary`), mode-grouped `schema pattern`, `polymesh` geometry checks, `artboard.clip`, and `render --debug-*` overlays |
 
 ## Completion Checklist per Stage
 
