@@ -19,6 +19,7 @@ struct DocNode {
 
     SourceSpan span;
     Value value;
+    bool was_quoted = false;
 
     DocNode();
     ~DocNode();

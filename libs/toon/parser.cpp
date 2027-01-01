@@ -555,6 +555,7 @@ private:
         }
         if (s.text.front() == '"') {
             node.value = parse_quoted_string(s.text, line_no, s.col);
+            node.was_quoted = true;
             return node;
         }
         if (s.text == "true") {

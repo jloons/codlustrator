@@ -1201,3 +1201,87 @@ nodes:
     CHECK(col_res.diagnostics().warning_count() >= 1);
     CHECK(col_res.diagnostics().format_all().find("W411") != std::string::npos);
 }
+
+TEST_CASE("Stage 15: vars supports static and interpolated strings while strictly rejecting broken expressions") {
+    TempProject tmp("eval_stage15_string_vars");
+    tmp.write_file("project.toon", "name: s15vars\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+vars:
+  y0: 30
+  vine_d: "M 10 30 L 110 30"
+  interp_d: "M 10 ${$y0} L ${$artboard.w / 1px - 50} ${$y0}"
+  banner_txt: "Hello Stage 15"
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: stem
+    type: path
+    d: $vine_d
+    stroke: { color: #226633, width: 3px }
+  - id: stem2
+    type: path
+    d: $interp_d
+    stroke: { color: #226633, width: 2px }
+  - id: beads
+    type: pattern
+    mode: path
+    count: 3
+    path: $vine_d
+    node:
+      type: circle
+      r: 2px
+      fill: #ff0000
+  - id: lbl
+    type: text
+    content: $banner_txt
+    size: 14px
+    fill: #000000
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* stem = res.value().find_by_id("stem");
+    REQUIRE(stem != nullptr);
+    CHECK(stem->world_bounds.x == doctest::Approx(10.0));
+    CHECK(stem->world_bounds.w == doctest::Approx(100.0));
+
+    const auto* stem2 = res.value().find_by_id("stem2");
+    REQUIRE(stem2 != nullptr);
+    CHECK(stem2->world_bounds.w == doctest::Approx(140.0));
+
+    const auto* bead1 = res.value().find_by_id("beads.1");
+    REQUIRE(bead1 != nullptr);
+    CHECK(bead1->world_bounds.x == doctest::Approx(60.0));
+
+    const auto* lbl = res.value().find_by_id("lbl");
+    REQUIRE(lbl != nullptr);
+    CHECK(std::get<eval::EvaluatedText>(lbl->payload).content == "Hello Stage 15");
+
+    // Broken unquoted math and broken quoted $var / bad function args must still fail strictly
+    TempProject bad("eval_stage15_bad_vars");
+    bad.write_file("project.toon", "name: s15bad\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"TOON(kind: scene
+vars:
+  unquoted_bad: foo + 1
+  unknown_var: "$missing * 2"
+  bad_call: "mix(#ffffff, #000000)"
+artboard:
+  width: 100px
+  height: 100px
+nodes: []
+)TOON");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_res = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_res.ok());
+    const std::string bad_msg = bad_res.diagnostics().format_all();
+    CHECK(bad_msg.find("E300") != std::string::npos);
+    CHECK(bad_msg.find("E301") != std::string::npos);
+    CHECK(bad_msg.find("E304") != std::string::npos);
+}

@@ -2318,6 +2318,7 @@ private:
                                 f.key,
                                 ir::RawExpr{node_to_raw_text(f.value), f.value.span},
                                 f.key_span,
+                                f.value.was_quoted,
                             });
                         } else {
                             diags_.add_error(

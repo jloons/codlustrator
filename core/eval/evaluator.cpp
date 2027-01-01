@@ -643,6 +643,62 @@ private:
         return expr_uses_bounds_context(p.as_expr()->text, check_artboard);
     }
 
+    static bool has_semantic_expr_error(const Diagnostics& diags) noexcept {
+        for (const auto& d : diags.items()) {
+            if (d.code == "E301" || d.code == "E302" || d.code == "E303" || d.code == "E304" ||
+                d.code == "E305") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool starts_with_var_sigil(std::string_view sv) noexcept {
+        size_t i = 0;
+        while (i < sv.size() && (sv[i] == ' ' || sv[i] == '\t')) ++i;
+        return i < sv.size() && sv[i] == '$';
+    }
+
+    bool eval_var_scalar(const ir::VarDeclIR& v, const ir::RawExpr& raw,
+                         const expr::ExprContext& hctx, ScopeFrame& scope, bool check_artboard,
+                         bool defer_mode) {
+        if (v.quoted && raw.text.find("${") != std::string::npos) {
+            if (defer_mode && expr_uses_bounds_context(raw.text, check_artboard)) {
+                return false;
+            }
+            auto res = expr::eval_interpolated_string(raw.text, raw.span, hctx);
+            if (res.ok()) {
+                scope.params[v.name] = expr::ExprValue::string(res.take_value());
+                return true;
+            }
+            if (!defer_mode) {
+                diags_.append(res.take_diagnostics());
+            }
+            return false;
+        }
+        if (v.quoted && raw.text.empty()) {
+            scope.params[v.name] = expr::ExprValue::string("");
+            return true;
+        }
+        if (defer_mode && expr_uses_bounds_context(raw.text, check_artboard)) {
+            return false;
+        }
+        auto res = expr::eval_expression(raw.text, raw.span, hctx);
+        if (res.ok()) {
+            scope.params[v.name] = res.take_value();
+            return true;
+        }
+        if (v.quoted && !has_semantic_expr_error(res.diagnostics()) &&
+            !starts_with_var_sigil(raw.text)) {
+            scope.params[v.name] = expr::ExprValue::string(raw.text);
+            return true;
+        }
+        if (!defer_mode) {
+            diags_.append(res.take_diagnostics());
+        }
+        return false;
+    }
+
     std::vector<const ir::VarDeclIR*> eval_graphic_vars_pre_bounds(
         const std::vector<ir::VarDeclIR>& vars, ScopeFrame& scope, bool check_artboard) {
         std::vector<const ir::VarDeclIR*> deferred;
@@ -675,14 +731,7 @@ private:
                     deferred.push_back(&v);
                 }
             } else if (const auto* raw = std::get_if<ir::RawExpr>(&v.value)) {
-                if (expr_uses_bounds_context(raw->text, check_artboard)) {
-                    deferred.push_back(&v);
-                    continue;
-                }
-                auto res = expr::eval_expression(raw->text, raw->span, hctx);
-                if (res.ok()) {
-                    scope.params[v.name] = res.take_value();
-                } else {
+                if (!eval_var_scalar(v, *raw, hctx, scope, check_artboard, /*defer_mode=*/true)) {
                     deferred.push_back(&v);
                 }
             }
@@ -701,12 +750,8 @@ private:
                 const double py = eval_length_prop(pt->y, vctx).value_or(0.0);
                 scope.point_vars[v.name] = Vec2{px, py};
             } else if (const auto* raw = std::get_if<ir::RawExpr>(&v.value)) {
-                auto res = expr::eval_expression(raw->text, raw->span, hctx);
-                if (res.ok()) {
-                    scope.params[v.name] = res.take_value();
-                } else {
-                    diags_.append(res.take_diagnostics());
-                }
+                (void)eval_var_scalar(v, *raw, hctx, scope, /*check_artboard=*/false,
+                                      /*defer_mode=*/false);
             }
         }
     }

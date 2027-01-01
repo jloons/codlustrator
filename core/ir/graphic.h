@@ -53,6 +53,7 @@ struct VarDeclIR {
     std::string name;
     std::variant<RawExpr, PointExprIR> value;
     SourceSpan span;
+    bool quoted = false;
 };
 
 struct GraphicIR {

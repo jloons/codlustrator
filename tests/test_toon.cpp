@@ -226,4 +226,12 @@ nested: { outer: { inner: true, "quoted.key": 42 } }
         CHECK(r.diagnostics().items()[0].code == "E106");
         CHECK(r.diagnostics().items()[0].message.find("double quotes") != std::string::npos);
     }
+
+    SUBCASE("DocNode preserves was_quoted metadata for string scalars") {
+        auto r = parse_string("a: \"hello\"\nb: hello\nc: 42\n", "quoted.toon");
+        REQUIRE(r.ok());
+        CHECK(r.value().get("a")->was_quoted == true);
+        CHECK(r.value().get("b")->was_quoted == false);
+        CHECK(r.value().get("c")->was_quoted == false);
+    }
 }
