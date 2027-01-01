@@ -45,6 +45,21 @@ const ObjectSchema& bounds_schema() noexcept;
 const ObjectSchema& param_decl_schema() noexcept;
 const ObjectSchema& anchor_link_schema() noexcept;
 const ObjectSchema& path_command_row_schema() noexcept;
+const ObjectSchema& path_point_row_schema() noexcept;
+const ObjectSchema& path_segment_schema() noexcept;
+const ObjectSchema& sway_deform_schema() noexcept;
+const ObjectSchema& wave_deform_schema() noexcept;
+const ObjectSchema& bend_deform_schema() noexcept;
+const ObjectSchema& bulge_deform_schema() noexcept;
+const ObjectSchema& taper_deform_schema() noexcept;
+const ObjectSchema& twist_deform_schema() noexcept;
+const ObjectSchema& skew_deform_schema() noexcept;
+const ObjectSchema& roughen_deform_schema() noexcept;
+const ObjectSchema& lattice_deform_schema() noexcept;
+const ObjectSchema& lattice_point_row_schema() noexcept;
+const ObjectSchema& pins_deform_schema() noexcept;
+const ObjectSchema& pin_row_schema() noexcept;
+const ObjectSchema& spine_deform_schema() noexcept;
 const ObjectSchema& point_object_schema() noexcept;
 const ObjectSchema& timeline_schema() noexcept;
 const ObjectSchema& track_schema() noexcept;
@@ -126,9 +141,47 @@ struct ParsedPolyMeshTrackProp {
     bool is_y = false;
 };
 
+enum class PathPointTrackField {
+    X,
+    Y,
+    InX,
+    InY,
+    OutX,
+    OutY,
+};
+
+struct ParsedPathPointTrackProp {
+    std::string point_id;
+    PathPointTrackField field = PathPointTrackField::X;
+};
+
+enum class DeformTrackField {
+    Amplitude,
+    Power,
+    Frequency,
+    Phase,
+    Angle,
+    Amount,
+    Center,
+    Detail,
+    PointX,
+    PointY,
+    PinX,
+    PinY,
+    PinRotate,
+};
+
+struct ParsedDeformTrackProp {
+    size_t index = 0;
+    DeformTrackField field = DeformTrackField::Amplitude;
+    std::string item_id;
+};
+
 std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_view prop) noexcept;
 std::optional<ParsedEffectTrackProp> parse_effect_track_prop(std::string_view prop) noexcept;
 std::optional<ParsedPolyMeshTrackProp> parse_polymesh_track_prop(std::string_view prop);
+std::optional<ParsedPathPointTrackProp> parse_path_point_track_prop(std::string_view prop);
+std::optional<ParsedDeformTrackProp> parse_deform_track_prop(std::string_view prop);
 
 // Animatable property registry (single source of truth for loader and evaluator).
 bool is_known_animatable_property(std::string_view prop) noexcept;
@@ -140,6 +193,7 @@ std::vector<std::string_view> all_entity_kinds();
 std::vector<std::string_view> all_node_types();
 std::vector<std::string_view> all_gradient_types();
 std::vector<std::string_view> all_effect_types();
+std::vector<std::string_view> all_deform_types();
 std::vector<std::string_view> all_mask_methods();
 std::vector<std::string_view> all_blend_modes();
 std::vector<std::string_view> all_expression_functions();

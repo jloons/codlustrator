@@ -211,6 +211,120 @@ constexpr std::array<FieldSpec, 7> kPathCommandRowFields = {{
     {"y", "Number", false, false},
 }};
 
+constexpr std::array<FieldSpec, 8> kPathPointRowFields = {{
+    {"id", "String", false, false, "Optional point ID (defaults to p0, p1, ...); animatable via points.<id>.*"},
+    {"x", "Length", false, true, "Point X coordinate (required unless 'point: $var' is given)"},
+    {"y", "Length", false, true, "Point Y coordinate (required unless 'point: $var' is given)"},
+    {"point", "PointVar", false, false, "Optional $point_var shorthand setting both x and y"},
+    {"in_x", "Length", false, true, "Optional incoming handle X offset relative to (x, y); 0px for sharp cusp"},
+    {"in_y", "Length", false, true, "Optional incoming handle Y offset relative to (x, y)"},
+    {"out_x", "Length", false, true, "Optional outgoing handle X offset relative to (x, y); 0px for sharp cusp"},
+    {"out_y", "Length", false, true, "Optional outgoing handle Y offset relative to (x, y)"},
+}};
+
+constexpr std::array<FieldSpec, 3> kPathSegmentFields = {{
+    {"ref", "String", true, false, "Live '#path_id' reference, '$string_var', or SVG path string"},
+    {"reverse", "Bool", false, false, "Reverse segment direction (default false)"},
+    {"range", "Range2", false, false, "Optional [start, end] arc-length slice (Length or %, default [0%, 100%])"},
+}};
+
+constexpr std::array<FieldSpec, 5> kSwayDeformFields = {{
+    {"type", "String", true, false, "'sway'"},
+    {"amplitude", "Length", true, true, "Maximum displacement at the free end"},
+    {"anchor", "DeformAnchor", false, false, "start | center | end (default start)"},
+    {"axis", "DeformAxis", false, false, "x | y | normal (default x)"},
+    {"power", "Number", false, true, "Progressive bend exponent (default 2.0)"},
+}};
+
+constexpr std::array<FieldSpec, 6> kWaveDeformFields = {{
+    {"type", "String", true, false, "'wave'"},
+    {"amplitude", "Length", true, true, "Wave peak displacement"},
+    {"frequency", "Number", false, true, "Full sine cycles across length (default 1.0)"},
+    {"phase", "Angle", false, true, "Phase offset (default 0deg)"},
+    {"fade", "DeformFade", false, false, "none | start | end | both (default none)"},
+    {"axis", "DeformAxis", false, false, "x | y | normal (default y)"},
+}};
+
+constexpr std::array<FieldSpec, 4> kBendDeformFields = {{
+    {"type", "String", true, false, "'bend'"},
+    {"angle", "Angle", true, true, "Total circular arc bend angle"},
+    {"axis", "DeformAxis", false, false, "x | y (default x)"},
+    {"anchor", "DeformAnchor", false, false, "start | center | end (default center)"},
+}};
+
+constexpr std::array<FieldSpec, 4> kBulgeDeformFields = {{
+    {"type", "String", true, false, "'bulge'"},
+    {"amount", "Number", true, true, "Perpendicular scale delta at center (e.g. 0.4 = +40%, -0.3 = pinch)"},
+    {"axis", "DeformAxis", false, false, "x | y (default y)"},
+    {"center", "Number|Percent", false, true, "Peak position along axis 0..1 / 0%..100% (default 0.5)"},
+}};
+
+constexpr std::array<FieldSpec, 5> kTaperDeformFields = {{
+    {"type", "String", true, false, "'taper'"},
+    {"amount", "Number", true, true, "End width scale delta (e.g. -0.8 narrows to 20%)"},
+    {"axis", "DeformAxis", false, false, "x | y (default y)"},
+    {"anchor", "DeformAnchor", false, false, "start | center | end (default start)"},
+    {"center", "Number|Percent", false, true, "Optional pivot position along axis 0..1"},
+}};
+
+constexpr std::array<FieldSpec, 4> kTwistDeformFields = {{
+    {"type", "String", true, false, "'twist'"},
+    {"angle", "Angle", true, true, "Progressive rotation angle from anchor"},
+    {"axis", "DeformAxis", false, false, "x | y (default y)"},
+    {"anchor", "DeformAnchor", false, false, "start | center | end (default center)"},
+}};
+
+constexpr std::array<FieldSpec, 4> kSkewDeformFields = {{
+    {"type", "String", true, false, "'skew'"},
+    {"angle", "Angle", true, true, "Shear angle (-89deg..89deg)"},
+    {"axis", "DeformAxis", false, false, "x | y (default x)"},
+    {"anchor", "DeformAnchor", false, false, "start | center | end (default start)"},
+}};
+
+constexpr std::array<FieldSpec, 4> kRoughenDeformFields = {{
+    {"type", "String", true, false, "'roughen'"},
+    {"amount", "Length", true, true, "Maximum hand-drawn displacement amplitude"},
+    {"detail", "Number", false, true, "Perturbation frequency per 100px (default 4.0)"},
+    {"seed", "Int", false, false, "Deterministic noise seed (default 0)"},
+}};
+
+constexpr std::array<FieldSpec, 5> kLatticeDeformFields = {{
+    {"type", "String", true, false, "'lattice'"},
+    {"rows", "Int", true, false, "Grid rows (>= 2)"},
+    {"cols", "Int", true, false, "Grid columns (>= 2)"},
+    {"interpolation", "String", false, false, "smooth | linear (default smooth)"},
+    {"points", "Table", true, false, "points[R*C]{id,x,y}: (animatable via deform[i].points.<pid>.x/y)"},
+}};
+
+constexpr std::array<FieldSpec, 3> kLatticePointRowFields = {{
+    {"id", "String", true, false},
+    {"x", "Length", true, true},
+    {"y", "Length", true, true},
+}};
+
+constexpr std::array<FieldSpec, 2> kPinsDeformFields = {{
+    {"type", "String", true, false, "'pins'"},
+    {"pins", "Table", true, false, "pins[N]{id,rest_x,rest_y,x,y,radius,weight,rotate}:"},
+}};
+
+constexpr std::array<FieldSpec, 8> kPinRowFields = {{
+    {"id", "String", true, false},
+    {"rest_x", "Length", true, false},
+    {"rest_y", "Length", true, false},
+    {"x", "Length", false, true, "Target X (defaults to rest_x)"},
+    {"y", "Length", false, true, "Target Y (defaults to rest_y)"},
+    {"radius", "Length", false, false, "Optional Gaussian falloff radius (0 = global)"},
+    {"weight", "Number", false, false, "Relative pin weight (default 1.0)"},
+    {"rotate", "Angle", false, true, "Optional local pin rotation (default 0deg)"},
+}};
+
+constexpr std::array<FieldSpec, 4> kSpineDeformFields = {{
+    {"type", "String", true, false, "'spine'"},
+    {"guide", "String", true, false, "Live '#path_id' reference, '$string_var', or SVG path string"},
+    {"rest_axis", "DeformAxis", false, false, "x | y (default y)"},
+    {"stretch", "Bool", false, false, "Stretch geometry to fill full guide length (default false)"},
+}};
+
 constexpr std::array<FieldSpec, 2> kPointObjectFields = {{
     {"x", "Length", true, false},
     {"y", "Length", true, false},
@@ -409,7 +523,7 @@ constexpr std::array<FieldSpec, 11> kPolyMeshFaceRowFields = {{
 
 #define CODLUSTRATOR_COMMON_NODE_FIELDS CODLUSTRATOR_COMMON_NODE_FIELDS_EX("", "", "")
 
-constexpr std::array<FieldSpec, 25> kRectNodeFields = {{
+constexpr std::array<FieldSpec, 26> kRectNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", true, true},
     {"height", "Length", true, true},
@@ -417,18 +531,20 @@ constexpr std::array<FieldSpec, 25> kRectNodeFields = {{
     {"ry", "Length", false, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kCircleNodeFields = {{
+constexpr std::array<FieldSpec, 23> kCircleNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
         "Top-left X of 2r x 2r box (center is x+r; use pin: { self: center, ... } to center)",
         "Top-left Y of 2r x 2r box (center is y+r; use pin: { self: center, ... } to center)", ""),
     {"r", "Length", true, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kEllipseNodeFields = {{
+constexpr std::array<FieldSpec, 24> kEllipseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
         "Top-left X of 2rx x 2ry box (center is x+rx; use pin: { self: center, ... } to center)",
         "Top-left Y of 2rx x 2ry box (center is y+ry; use pin: { self: center, ... } to center)", ""),
@@ -436,30 +552,38 @@ constexpr std::array<FieldSpec, 23> kEllipseNodeFields = {{
     {"ry", "Length", true, true},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 24> kLineNodeFields = {{
+constexpr std::array<FieldSpec, 25> kLineNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"x1", "Length", true, false},
     {"y1", "Length", true, false},
     {"x2", "Length", true, false},
     {"y2", "Length", true, false},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kPolygonNodeFields = {{
+constexpr std::array<FieldSpec, 23> kPolygonNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"points", "PointList", true, false},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 23> kPathNodeFields = {{
+constexpr std::array<FieldSpec, 28> kPathNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
-    {"d", "String", false, false},
-    {"commands", "Table", false, false},
+    {"d", "String", false, false, "SVG path string (mutually exclusive with commands/points/segments)"},
+    {"commands", "Table", false, false, "Explicit M/L/C/Z table (mutually exclusive with d/points/segments)"},
+    {"points", "Table|PointList", false, false, "Named parametric spline/polyline points (mutually exclusive with d/commands/segments)"},
+    {"curve", "String", false, false, "smooth | polyline (for points:, default smooth)"},
+    {"closed", "Bool", false, false, "Close path contour (for points: and segments:, default false)"},
+    {"segments", "SegmentList", false, false, "Composed curve segments referencing #path_id or $var (mutually exclusive with d/commands/points)"},
     {"fill", "Paint", false, true},
     {"stroke", "Stroke", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
 constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
@@ -476,7 +600,7 @@ constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
     {"line_height", "Number", false, true, "Multiplier on font native hhea line advance (default 1.0)"},
     {"letter_spacing", "Number", false, true, "Advance multiplier (default 1.0 = normal, NOT additive)"},
     {"italic", "Bool|Number", false, false, "true/false or shear 0.0..0.5"},
-    {"path", "String", false, false, "SVG path string (supports $var and \"${expr}\")"},
+    {"path", "String", false, false, "Live '#path_id' reference, SVG path string, $var, or \"${expr}\""},
     {"start_offset", "Length", false, true, "Distance along path (% resolves to path arc length)"},
     {"side", "TextPathSide", false, false, "left | right"},
     {"path_overflow", "TextPathOverflow", false, false, "clip | wrap | extend"},
@@ -492,20 +616,22 @@ constexpr std::array<FieldSpec, 25> kImageNodeFields = {{
     {"filter", "ImageFilter", false, false},
 }};
 
-constexpr std::array<FieldSpec, 24> kGroupNodeFields = {{
+constexpr std::array<FieldSpec, 25> kGroupNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"width", "Length", false, true},
     {"height", "Length", false, true},
     {"rx", "Length", false, true},
     {"ry", "Length", false, true},
     {"nodes", "NodeList", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 22> kUseNodeFields = {{
+constexpr std::array<FieldSpec, 23> kUseNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"ref", "GraphicRef", true, false},
     {"with", "Object", false, false},
     {"slots", "Object", false, false},
+    {"deform", "DeformList", false, false},
 }};
 
 constexpr std::array<FieldSpec, 21> kSlotNodeFields = {{
@@ -524,7 +650,7 @@ constexpr std::array<FieldSpec, 35> kPatternNodeFields = {{
     {"sweep", "Angle", false, true, "Polar sweep angle (default 360deg)"},
     {"rows", "Int", false, false, "Required for grid"},
     {"cols", "Int", false, false, "Required for grid"},
-    {"path", "String", false, false, "Required for path (supports $var and \"${expr}\")"},
+    {"path", "String", false, false, "Required for path (live '#path_id', SVG string, $var, or \"${expr}\")"},
     {"start_offset", "Length", false, true, "Path start distance from 0 (supports %)"},
     {"end_offset", "Length", false, true, "Absolute distance from path start, NOT end margin (supports %, e.g. 90% or \"100% - 24px\")"},
     {"align_rotation", "Bool", false, false, "0deg = +X; path aligns to tangent, polar adds angle + 90deg"},
@@ -534,11 +660,12 @@ constexpr std::array<FieldSpec, 35> kPatternNodeFields = {{
     {"node", "Node", true, false, "Prototype node instantiated per item"},
 }};
 
-constexpr std::array<FieldSpec, 21> kPolyMeshNodeFields = {{
+constexpr std::array<FieldSpec, 22> kPolyMeshNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
         "", "", "Inherited by all faces (e.g. stroke: { color: fill, width: 0.4px } to seal AA seams)"),
     {"vertices", "Table", true, false, "vertices[M]{id,x,y}:"},
     {"faces", "Table", true, false, "faces[N]{vertices,fill,...}: (space-separated vertex IDs)"},
+    {"deform", "DeformList", false, false},
 }};
 
 #undef CODLUSTRATOR_COMMON_NODE_FIELDS
@@ -565,6 +692,21 @@ constexpr ObjectSchema kBoundsSchema{"bounds", kBoundsFields};
 constexpr ObjectSchema kParamDeclSchema{"param declaration", kParamDeclFields};
 constexpr ObjectSchema kAnchorLinkSchema{"anchor constraint", kAnchorLinkFields};
 constexpr ObjectSchema kPathCommandRowSchema{"path command row", kPathCommandRowFields};
+constexpr ObjectSchema kPathPointRowSchema{"path point row", kPathPointRowFields};
+constexpr ObjectSchema kPathSegmentSchema{"path segment", kPathSegmentFields};
+constexpr ObjectSchema kSwayDeformSchema{"sway deformer", kSwayDeformFields};
+constexpr ObjectSchema kWaveDeformSchema{"wave deformer", kWaveDeformFields};
+constexpr ObjectSchema kBendDeformSchema{"bend deformer", kBendDeformFields};
+constexpr ObjectSchema kBulgeDeformSchema{"bulge deformer", kBulgeDeformFields};
+constexpr ObjectSchema kTaperDeformSchema{"taper deformer", kTaperDeformFields};
+constexpr ObjectSchema kTwistDeformSchema{"twist deformer", kTwistDeformFields};
+constexpr ObjectSchema kSkewDeformSchema{"skew deformer", kSkewDeformFields};
+constexpr ObjectSchema kRoughenDeformSchema{"roughen deformer", kRoughenDeformFields};
+constexpr ObjectSchema kLatticeDeformSchema{"lattice deformer", kLatticeDeformFields};
+constexpr ObjectSchema kLatticePointRowSchema{"lattice point row", kLatticePointRowFields};
+constexpr ObjectSchema kPinsDeformSchema{"pins deformer", kPinsDeformFields};
+constexpr ObjectSchema kPinRowSchema{"pin control row", kPinRowFields};
+constexpr ObjectSchema kSpineDeformSchema{"spine deformer", kSpineDeformFields};
 constexpr ObjectSchema kPointObjectSchema{"point", kPointObjectFields};
 constexpr ObjectSchema kTimelineSchema{"timeline", kTimelineFields};
 constexpr ObjectSchema kTrackSchema{"timeline track", kTrackFields};
@@ -687,6 +829,21 @@ const ObjectSchema& bounds_schema() noexcept { return kBoundsSchema; }
 const ObjectSchema& param_decl_schema() noexcept { return kParamDeclSchema; }
 const ObjectSchema& anchor_link_schema() noexcept { return kAnchorLinkSchema; }
 const ObjectSchema& path_command_row_schema() noexcept { return kPathCommandRowSchema; }
+const ObjectSchema& path_point_row_schema() noexcept { return kPathPointRowSchema; }
+const ObjectSchema& path_segment_schema() noexcept { return kPathSegmentSchema; }
+const ObjectSchema& sway_deform_schema() noexcept { return kSwayDeformSchema; }
+const ObjectSchema& wave_deform_schema() noexcept { return kWaveDeformSchema; }
+const ObjectSchema& bend_deform_schema() noexcept { return kBendDeformSchema; }
+const ObjectSchema& bulge_deform_schema() noexcept { return kBulgeDeformSchema; }
+const ObjectSchema& taper_deform_schema() noexcept { return kTaperDeformSchema; }
+const ObjectSchema& twist_deform_schema() noexcept { return kTwistDeformSchema; }
+const ObjectSchema& skew_deform_schema() noexcept { return kSkewDeformSchema; }
+const ObjectSchema& roughen_deform_schema() noexcept { return kRoughenDeformSchema; }
+const ObjectSchema& lattice_deform_schema() noexcept { return kLatticeDeformSchema; }
+const ObjectSchema& lattice_point_row_schema() noexcept { return kLatticePointRowSchema; }
+const ObjectSchema& pins_deform_schema() noexcept { return kPinsDeformSchema; }
+const ObjectSchema& pin_row_schema() noexcept { return kPinRowSchema; }
+const ObjectSchema& spine_deform_schema() noexcept { return kSpineDeformSchema; }
 const ObjectSchema& point_object_schema() noexcept { return kPointObjectSchema; }
 const ObjectSchema& timeline_schema() noexcept { return kTimelineSchema; }
 const ObjectSchema& track_schema() noexcept { return kTrackSchema; }
@@ -838,6 +995,67 @@ std::optional<ParsedPolyMeshTrackProp> parse_polymesh_track_prop(std::string_vie
     return ParsedPolyMeshTrackProp{std::string(vid), axis == "y"};
 }
 
+std::optional<ParsedPathPointTrackProp> parse_path_point_track_prop(std::string_view prop) {
+    if (!prop.starts_with("points.")) return std::nullopt;
+    std::string_view rest = prop.substr(7);
+    const size_t dot = rest.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) return std::nullopt;
+    const std::string_view pid = rest.substr(0, dot);
+    const std::string_view member = rest.substr(dot + 1);
+    if (member == "x") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::X};
+    if (member == "y") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::Y};
+    if (member == "in_x") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::InX};
+    if (member == "in_y") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::InY};
+    if (member == "out_x") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::OutX};
+    if (member == "out_y") return ParsedPathPointTrackProp{std::string(pid), PathPointTrackField::OutY};
+    return std::nullopt;
+}
+
+std::optional<ParsedDeformTrackProp> parse_deform_track_prop(std::string_view prop) {
+    constexpr std::string_view kPrefix = "deform[";
+    if (!prop.starts_with(kPrefix)) return std::nullopt;
+    std::string_view tail = prop.substr(kPrefix.size());
+    const size_t rbrack = tail.find("].");
+    if (rbrack == std::string_view::npos || rbrack == 0) return std::nullopt;
+    std::string_view idx_sv = tail.substr(0, rbrack);
+    size_t idx = 0;
+    const auto res = std::from_chars(idx_sv.data(), idx_sv.data() + idx_sv.size(), idx);
+    if (res.ec != std::errc{} || res.ptr != idx_sv.data() + idx_sv.size()) return std::nullopt;
+
+    std::string_view member = tail.substr(rbrack + 2);
+    if (member == "amplitude") return ParsedDeformTrackProp{idx, DeformTrackField::Amplitude, ""};
+    if (member == "power") return ParsedDeformTrackProp{idx, DeformTrackField::Power, ""};
+    if (member == "frequency") return ParsedDeformTrackProp{idx, DeformTrackField::Frequency, ""};
+    if (member == "phase") return ParsedDeformTrackProp{idx, DeformTrackField::Phase, ""};
+    if (member == "angle") return ParsedDeformTrackProp{idx, DeformTrackField::Angle, ""};
+    if (member == "amount") return ParsedDeformTrackProp{idx, DeformTrackField::Amount, ""};
+    if (member == "center") return ParsedDeformTrackProp{idx, DeformTrackField::Center, ""};
+    if (member == "detail") return ParsedDeformTrackProp{idx, DeformTrackField::Detail, ""};
+
+    if (member.starts_with("points.")) {
+        std::string_view rest = member.substr(7);
+        const size_t dot = rest.rfind('.');
+        if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) return std::nullopt;
+        const std::string_view pid = rest.substr(0, dot);
+        const std::string_view axis = rest.substr(dot + 1);
+        if (axis == "x") return ParsedDeformTrackProp{idx, DeformTrackField::PointX, std::string(pid)};
+        if (axis == "y") return ParsedDeformTrackProp{idx, DeformTrackField::PointY, std::string(pid)};
+        return std::nullopt;
+    }
+    if (member.starts_with("pins.")) {
+        std::string_view rest = member.substr(5);
+        const size_t dot = rest.rfind('.');
+        if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) return std::nullopt;
+        const std::string_view pid = rest.substr(0, dot);
+        const std::string_view sub = rest.substr(dot + 1);
+        if (sub == "x") return ParsedDeformTrackProp{idx, DeformTrackField::PinX, std::string(pid)};
+        if (sub == "y") return ParsedDeformTrackProp{idx, DeformTrackField::PinY, std::string(pid)};
+        if (sub == "rotate") return ParsedDeformTrackProp{idx, DeformTrackField::PinRotate, std::string(pid)};
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 bool is_known_animatable_property(std::string_view prop) noexcept {
     if (prop == "x" || prop == "y" || prop == "rotate" || prop == "scale" || prop == "scale_x" ||
         prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
@@ -850,7 +1068,9 @@ bool is_known_animatable_property(std::string_view prop) noexcept {
     }
     return parse_gradient_track_prop(prop).has_value() ||
            parse_effect_track_prop(prop).has_value() ||
-           parse_polymesh_track_prop(prop).has_value();
+           parse_polymesh_track_prop(prop).has_value() ||
+           parse_path_point_track_prop(prop).has_value() ||
+           parse_deform_track_prop(prop).has_value();
 }
 
 bool is_animatable_on_node(std::string_view node_type, std::string_view prop) noexcept {
@@ -861,6 +1081,15 @@ bool is_animatable_on_node(std::string_view node_type, std::string_view prop) no
     }
     if (parse_polymesh_track_prop(prop).has_value()) {
         return node_type == "polymesh";
+    }
+    if (parse_path_point_track_prop(prop).has_value()) {
+        return node_type == "path";
+    }
+    if (parse_deform_track_prop(prop).has_value()) {
+        for (const auto& f : schema->fields) {
+            if (f.name == "deform") return true;
+        }
+        return false;
     }
     if (node_type == "pattern" && (prop == "step_x" || prop == "step_y")) {
         return true;
@@ -1000,6 +1229,11 @@ std::vector<std::string_view> all_effect_types() {
     return {"drop_shadow", "inner_shadow", "outer_glow", "inner_glow", "blur"};
 }
 
+std::vector<std::string_view> all_deform_types() {
+    return {"sway", "wave", "bend",    "bulge", "taper", "twist",
+            "skew", "roughen", "lattice", "pins",  "spine"};
+}
+
 std::vector<std::string_view> all_mask_methods() {
     return {"alpha",     "inv-alpha",  "luma",       "inv-luma", "add",
             "subtract",  "intersect",  "difference", "lighten",  "darken"};
@@ -1025,7 +1259,7 @@ std::vector<std::string_view> all_schema_topics() {
             "slot",       "pattern",    "polymesh",    "gradients",   "linear",
             "radial",     "conic",      "freeform",    "mesh",        "image_fill",
             "mask",       "effects",    "drop_shadow", "inner_shadow","outer_glow",
-            "inner_glow", "blur",       "expr",        "cli"};
+            "inner_glow", "blur",       "deform",      "expr",        "cli"};
 }
 
 const ObjectSchema* schema_by_topic(std::string_view topic) noexcept {
@@ -1062,6 +1296,7 @@ std::string format_schema_overview() {
     out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
     out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
     out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
+    out += "- **Deformer types:** " + join_csv(all_deform_types()) + "\n";
     out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";
     out += "- **Blend modes:** " + join_csv(all_blend_modes()) + "\n";
     out += "- **Expression functions:** " + join_csv(all_expression_functions()) + "\n\n";
@@ -1118,7 +1353,26 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     }
     if (topic == "path") {
         std::string out = format_object_schema_table(*node_schema("path")) + "\n";
-        out += format_object_schema_table(path_command_row_schema());
+        out += format_object_schema_table(path_command_row_schema()) + "\n";
+        out += format_object_schema_table(path_point_row_schema()) + "\n";
+        out += format_object_schema_table(path_segment_schema());
+        return out;
+    }
+    if (topic == "deform") {
+        std::string out = "## Vector Deformer Schemas (`deform:`)\n\n";
+        out += format_object_schema_table(sway_deform_schema()) + "\n";
+        out += format_object_schema_table(wave_deform_schema()) + "\n";
+        out += format_object_schema_table(bend_deform_schema()) + "\n";
+        out += format_object_schema_table(bulge_deform_schema()) + "\n";
+        out += format_object_schema_table(taper_deform_schema()) + "\n";
+        out += format_object_schema_table(twist_deform_schema()) + "\n";
+        out += format_object_schema_table(skew_deform_schema()) + "\n";
+        out += format_object_schema_table(roughen_deform_schema()) + "\n";
+        out += format_object_schema_table(lattice_deform_schema()) + "\n";
+        out += format_object_schema_table(lattice_point_row_schema()) + "\n";
+        out += format_object_schema_table(pins_deform_schema()) + "\n";
+        out += format_object_schema_table(pin_row_schema()) + "\n";
+        out += format_object_schema_table(spine_deform_schema());
         return out;
     }
     if (topic == "pattern") {
@@ -1241,7 +1495,8 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     if (topic == "expr") {
         std::string out = "## Expression Functions & Constants\n\n";
         out += "- **Constants & Context Vars:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, "
-               "`$parent.h`, `$base` (in `timeline.tracks` keyframes)\n";
+               "`$parent.h`, `$time` (seconds), `$progress` (0..1 timeline phase), `$base` (in "
+               "`timeline.tracks` keyframes)\n";
         out += "- **Functions:** " + join_csv(all_expression_functions()) + "\n";
         return out;
     }
@@ -1285,6 +1540,8 @@ std::string format_animatable_markdown_reference() {
     out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";
     out += "| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |\n";
     out += "| PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |\n";
+    out += "| Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |\n";
+    out += "| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x/y`, `deform[i].pins.<pid>.x/y/rotate` | Resolved `px` / degrees / scalar after easing |\n";
     return out;
 }
 
@@ -1294,6 +1551,7 @@ std::string format_schema_markdown_reference() {
     out += "- **Node `type`s:** " + join_csv(all_node_types()) + "\n";
     out += "- **Gradient types:** " + join_csv(all_gradient_types()) + "\n";
     out += "- **Effect types:** " + join_csv(all_effect_types()) + "\n";
+    out += "- **Deformer types:** " + join_csv(all_deform_types()) + "\n";
     out += "- **Mask methods:** " + join_csv(all_mask_methods()) + "\n";
     out += "- **Blend modes:** " + join_csv(all_blend_modes()) + "\n";
     out += "- **Expression functions:** " + join_csv(all_expression_functions()) + "\n\n";

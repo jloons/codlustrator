@@ -194,6 +194,8 @@ timeline:
 | Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
 | Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
+| Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |
+| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x/y`, `deform[i].pins.<pid>.x/y/rotate` | Resolved `px` / degrees / scalar after easing |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
 - **Additive keyframes (`$base`):** Keyframe `value` expressions may reference `$base` for the property's statically evaluated (pre-timeline) value — preserving `pattern` loop math and `overrides` (e.g., `"$base + 8deg"`, `"$base * 1.2"`, `"lighten($base, 0.2)"`).
@@ -209,23 +211,24 @@ Run `codlustrator schema [topic]` on any installed binary for live field tables.
 - **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
+- **Deformer types:** `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice`, `pins`, `spine`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
 - **Blend modes:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`
 - **Expression functions:** `abs`, `round`, `floor`, `ceil`, `min`, `max`, `clamp`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`, `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`
 
 | Node Type | Fields |
 | --- | --- |
-| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke` |
-| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke` |
-| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke` |
-| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke` |
-| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke` |
-| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `fill`, `stroke` |
+| `rect` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `fill`, `stroke`, `deform` |
+| `circle` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `r`, `fill`, `stroke`, `deform` |
+| `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke`, `deform` |
+| `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke`, `deform` |
+| `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke`, `deform` |
+| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `points`, `curve`, `closed`, `segments`, `fill`, `stroke`, `deform` |
 | `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow` |
 | `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
-| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes` |
-| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots` |
+| `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes`, `deform` |
+| `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots`, `deform` |
 | `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
 | `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `items`, `skip`, `overrides`, `node` |
-| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces` |
+| `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces`, `deform` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->

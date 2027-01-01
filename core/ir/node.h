@@ -2,6 +2,7 @@
 
 #include "common/source_span.h"
 #include "ir/anchor.h"
+#include "ir/deform.h"
 #include "ir/effects.h"
 #include "ir/prop.h"
 #include "ir/resources.h"
@@ -27,14 +28,54 @@ struct PathCommandIR {
     SourceSpan span;
 };
 
+enum class PathCurveMode {
+    Smooth,
+    Polyline,
+};
+
+struct PathPointIR {
+    std::string id;
+    LengthProp x = LengthProp::literal(0.0);
+    LengthProp y = LengthProp::literal(0.0);
+    std::optional<RawExpr> point_ref;
+    std::optional<LengthProp> in_x;
+    std::optional<LengthProp> in_y;
+    std::optional<LengthProp> out_x;
+    std::optional<LengthProp> out_y;
+    SourceSpan span;
+};
+
+struct PathPointsIR {
+    PathCurveMode curve = PathCurveMode::Smooth;
+    bool closed = false;
+    std::vector<PathPointIR> points;
+    SourceSpan span;
+};
+
+struct PathSegmentIR {
+    StringProp ref;
+    BoolProp reverse = BoolProp::literal(false);
+    std::optional<LengthProp> range_start;
+    std::optional<LengthProp> range_end;
+    SourceSpan span;
+};
+
+struct PathSegmentsIR {
+    std::vector<PathSegmentIR> segments;
+    bool closed = false;
+    SourceSpan span;
+};
+
 struct PathDataIR {
-    std::variant<StringProp, std::vector<PathCommandIR>> data;
+    std::variant<StringProp, std::vector<PathCommandIR>, PathPointsIR, PathSegmentsIR> data;
     SourceSpan span;
 
     bool is_svg_d() const noexcept { return std::holds_alternative<StringProp>(data); }
     bool is_command_table() const noexcept {
         return std::holds_alternative<std::vector<PathCommandIR>>(data);
     }
+    bool is_points() const noexcept { return std::holds_alternative<PathPointsIR>(data); }
+    bool is_segments() const noexcept { return std::holds_alternative<PathSegmentsIR>(data); }
 };
 
 struct RectIR {
@@ -251,6 +292,7 @@ struct NodeIR {
     std::shared_ptr<NodeIR> clip_node;
     std::optional<MaskIR> mask;
     std::vector<EffectIR> effects;
+    std::vector<DeformIR> deforms;
     std::optional<BlendMode> blend;
 
     std::vector<AnchorDeclIR> anchors;
