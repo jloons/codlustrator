@@ -26,6 +26,10 @@ struct InspectOptions {
 
 std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOptions& options = {});
 
+// Checks non-whitespace Unicode codepoints in evaluated text nodes against each assigned font's
+// SFNT cmap table. Emits W311 warnings (or E311 errors when strict == true).
+void check_scene_glyphs(const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict = false);
+
 // Checks visible unclipped nodes against artboard bounds [0, 0, artboard_w, artboard_h].
 // Suppresses warnings when scene.artboard_clip is true.
 // Emits W410 warnings (or E410 errors when strict == true).

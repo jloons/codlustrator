@@ -734,6 +734,11 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
                                               parsed.eval_opts.strict);
                 emit_diagnostics(bdiags, err);
                 if (bdiags.has_errors()) any_error = true;
+            } else {
+                Diagnostics gdiags;
+                inspect::check_scene_glyphs(ev.value(), gdiags, parsed.eval_opts.strict);
+                emit_diagnostics(gdiags, err);
+                if (gdiags.has_errors()) any_error = true;
             }
         }
         if (any_error) return 1;
@@ -761,6 +766,11 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
                                           parsed.eval_opts.strict);
             emit_diagnostics(bdiags, err);
             if (bdiags.has_errors()) return 1;
+        } else {
+            Diagnostics gdiags;
+            inspect::check_scene_glyphs(scene, gdiags, parsed.eval_opts.strict);
+            emit_diagnostics(gdiags, err);
+            if (gdiags.has_errors()) return 1;
         }
         const long w = std::lround(scene.artboard_w);
         const long h = std::lround(scene.artboard_h);

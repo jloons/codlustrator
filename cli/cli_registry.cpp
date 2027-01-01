@@ -33,7 +33,8 @@ constexpr std::array<FlagSpec, 9> kCheckFlags = {{
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
-    {"", "--strict", "", "Treat warnings (W310/W410) as errors", false},
+    {"", "--strict", "",
+     "Treat warnings (W310/W311/W410/W412/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
@@ -64,7 +65,8 @@ constexpr std::array<FlagSpec, 14> kInspectFlags = {{
     {"", "--format", "<toon|json>", "Output format (default: toon)", false},
     {"", "--anchors", "",
      "Include resolved custom named anchor coordinates (declared via 'anchors:')", false},
-    {"", "--details", "", "Include local transform (rotate/scale) and fill/stroke summaries",
+    {"", "--details", "",
+     "Include transform, fill/stroke, text line_advance_px, and curved path_length/path_overflow summaries",
      false},
     {"", "--depth", "<N>", "Limit node tree traversal depth (1 = top-level only)", false},
     {"", "--filter", "<glob>", "Filter nodes by glob/prefix on qualified ID (e.g. '*.eye*')",
@@ -78,7 +80,8 @@ constexpr std::array<FlagSpec, 14> kInspectFlags = {{
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
-    {"", "--strict", "", "Treat warnings (W310/W410) as errors", false},
+    {"", "--strict", "",
+     "Treat warnings (W310/W311/W410/W412/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 

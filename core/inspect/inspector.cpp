@@ -1,5 +1,7 @@
 #include "inspect/inspector.h"
 
+#include "fonts/sfnt_reader.h"
+
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -26,7 +28,21 @@ struct FlatNode {
     std::string fill_summary;
     std::string stroke_summary;
     std::optional<eval::EvaluatedPathSample> path_sample;
+    std::optional<double> line_advance_px;
+    std::optional<double> text_path_length;
+    std::optional<std::string> text_path_overflow_mode;
+    std::optional<bool> text_path_clipped;
 };
+
+const char* text_path_overflow_name(ir::TextPathOverflow mode) noexcept {
+    switch (mode) {
+        case ir::TextPathOverflow::Wrap: return "wrap";
+        case ir::TextPathOverflow::Extend: return "extend";
+        case ir::TextPathOverflow::Clip:
+        case ir::TextPathOverflow::Auto: return "clip";
+    }
+    return "clip";
+}
 
 bool glob_match(std::string_view pat, std::string_view text) noexcept {
     size_t pi = 0;
@@ -237,6 +253,14 @@ void flatten_nodes(const std::vector<eval::EvaluatedNode>& nodes, const std::str
             decompose_local_transform(n.local_transform, fn.rotate_deg, fn.scale_x, fn.scale_y);
             extract_node_paints(n, fn.fill_summary, fn.stroke_summary);
             fn.path_sample = n.path_sample;
+            if (const auto* txt = std::get_if<eval::EvaluatedText>(&n.payload)) {
+                fn.line_advance_px = txt->line_advance_px;
+                if (txt->on_path) {
+                    fn.text_path_length = txt->path_length;
+                    fn.text_path_overflow_mode = text_path_overflow_name(txt->path_overflow_mode);
+                    fn.text_path_clipped = txt->path_clipped;
+                }
+            }
             out_nodes.push_back(std::move(fn));
 
             for (const auto& a : n.anchors) {
@@ -321,12 +345,13 @@ std::string format_toon(const eval::EvaluatedScene& scene, const std::vector<Fla
            "\n";
 
     bool any_path_sample = false;
+    bool any_line_advance = false;
+    bool any_text_path = false;
     if (opts.include_details) {
         for (const auto& n : nodes) {
-            if (n.path_sample.has_value()) {
-                any_path_sample = true;
-                break;
-            }
+            if (n.path_sample.has_value()) any_path_sample = true;
+            if (n.line_advance_px.has_value()) any_line_advance = true;
+            if (n.text_path_length.has_value()) any_text_path = true;
         }
     }
 
@@ -334,6 +359,8 @@ std::string format_toon(const eval::EvaluatedScene& scene, const std::vector<Fla
     if (opts.summary) cols += ",children";
     if (opts.include_details) cols += ",rotate,scale_x,scale_y,fill,stroke";
     if (any_path_sample) cols += ",sample_x,sample_y,tangent_deg";
+    if (any_line_advance) cols += ",line_advance_px";
+    if (any_text_path) cols += ",path_length,path_overflow,clipped";
 
     out += "nodes[" + std::to_string(nodes.size()) + "]{" + cols + "}:\n";
     for (const auto& n : nodes) {
@@ -353,6 +380,18 @@ std::string format_toon(const eval::EvaluatedScene& scene, const std::vector<Fla
                 out += "," + fmt_num(n.path_sample->world_point.x) + "," +
                        fmt_num(n.path_sample->world_point.y) + "," +
                        fmt_num(n.path_sample->world_tangent_deg);
+            } else {
+                out += ",null,null,null";
+            }
+        }
+        if (any_line_advance) {
+            out += "," + (n.line_advance_px.has_value() ? fmt_num(*n.line_advance_px) : "null");
+        }
+        if (any_text_path) {
+            if (n.text_path_length.has_value()) {
+                out += "," + fmt_num(*n.text_path_length) + "," +
+                       n.text_path_overflow_mode.value_or("clip") + "," +
+                       (n.text_path_clipped.value_or(false) ? "true" : "false");
             } else {
                 out += ",null,null,null";
             }
@@ -409,6 +448,16 @@ std::string format_json(const eval::EvaluatedScene& scene, const std::vector<Fla
                        ", \"x\": " + fmt_num(n.path_sample->world_point.x) +
                        ", \"y\": " + fmt_num(n.path_sample->world_point.y) +
                        ", \"tangent_deg\": " + fmt_num(n.path_sample->world_tangent_deg) + "}";
+            }
+            if (n.line_advance_px.has_value()) {
+                out += ", \"line_advance_px\": " + fmt_num(*n.line_advance_px);
+            }
+            if (n.text_path_length.has_value()) {
+                out += ", \"path_length\": " + fmt_num(*n.text_path_length) +
+                       ", \"path_overflow\": {\"mode\": " +
+                       escape_json(n.text_path_overflow_mode.value_or("clip")) +
+                       ", \"clipped\": " +
+                       (n.text_path_clipped.value_or(false) ? "true" : "false") + "}";
             }
         }
         out += "}";
@@ -500,7 +549,108 @@ void emit_text_overflow_diagnostics(const eval::EvaluatedScene& scene, Diagnosti
     }
 }
 
+namespace {
+
+bool is_ignorable_glyph_codepoint(uint32_t cp) noexcept {
+    return cp <= 0x20u || cp == 0x7Fu || cp == 0x00A0u || (cp >= 0x2000u && cp <= 0x200Fu) ||
+           cp == 0x2028u || cp == 0x2029u || cp == 0x202Fu || cp == 0x205Fu || cp == 0x3000u ||
+           cp == 0xFEFFu;
+}
+
+bool decode_utf8_next(std::string_view s, size_t& pos, uint32_t& out_cp,
+                      std::string_view& out_slice) noexcept {
+    if (pos >= s.size()) return false;
+    const size_t start = pos;
+    const unsigned char b0 = static_cast<unsigned char>(s[pos]);
+    if ((b0 & 0x80u) == 0u) {
+        out_cp = b0;
+        pos += 1;
+    } else if ((b0 & 0xE0u) == 0xC0u && pos + 1 < s.size()) {
+        out_cp = ((static_cast<uint32_t>(b0 & 0x1Fu)) << 6) |
+                 static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3Fu);
+        pos += 2;
+    } else if ((b0 & 0xF0u) == 0xE0u && pos + 2 < s.size()) {
+        out_cp = ((static_cast<uint32_t>(b0 & 0x0Fu)) << 12) |
+                 ((static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3Fu)) << 6) |
+                 static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 2]) & 0x3Fu);
+        pos += 3;
+    } else if ((b0 & 0xF8u) == 0xF0u && pos + 3 < s.size()) {
+        out_cp = ((static_cast<uint32_t>(b0 & 0x07u)) << 18) |
+                 ((static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3Fu)) << 12) |
+                 ((static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 2]) & 0x3Fu)) << 6) |
+                 static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 3]) & 0x3Fu);
+        pos += 4;
+    } else {
+        out_cp = 0xFFFDu;
+        pos += 1;
+    }
+    out_slice = s.substr(start, pos - start);
+    return true;
+}
+
+std::string format_codepoint_hex(uint32_t cp) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "U+%04X", cp);
+    return std::string(buf);
+}
+
+void collect_missing_glyphs(
+    const std::vector<eval::EvaluatedNode>& nodes, const std::string& prefix, size_t& anon_counter,
+    std::unordered_map<std::string, std::optional<fonts::SfntCmap>>& cmap_cache, Diagnostics& diags,
+    bool strict) {
+    for (const auto& n : nodes) {
+        const std::string local_id =
+            n.id.empty() ? ("_anon_" + std::to_string(anon_counter++)) : n.id;
+        const std::string qualified_id = prefix.empty() ? local_id : (prefix + "." + local_id);
+
+        if (const auto* txt = std::get_if<eval::EvaluatedText>(&n.payload)) {
+            if (!txt->font_path.empty() && !txt->content.empty()) {
+                const std::string key = txt->font_path.string();
+                auto it = cmap_cache.find(key);
+                if (it == cmap_cache.end()) {
+                    it = cmap_cache.emplace(key, fonts::read_sfnt_cmap(txt->font_path)).first;
+                }
+                if (it->second.has_value()) {
+                    const auto& cmap = *it->second;
+                    std::unordered_set<uint32_t> reported;
+                    size_t pos = 0;
+                    uint32_t cp = 0;
+                    std::string_view slice;
+                    const std::string font_label =
+                        txt->font_ref.empty() ? txt->font_path.filename().string() : txt->font_ref;
+                    while (decode_utf8_next(txt->content, pos, cp, slice)) {
+                        if (is_ignorable_glyph_codepoint(cp)) continue;
+                        if (cmap.has_codepoint(cp)) continue;
+                        if (!reported.insert(cp).second) continue;
+                        std::string msg = "text node '" + qualified_id + "' contains character '" +
+                                          std::string(slice) + "' (" + format_codepoint_hex(cp) +
+                                          ") not present in font '" + font_label + "'";
+                        if (strict) {
+                            diags.add_error("E311", std::move(msg), txt->source_span);
+                        } else {
+                            diags.add_warning("W311", std::move(msg), txt->source_span);
+                        }
+                    }
+                }
+            }
+        }
+        if (const auto* grp = std::get_if<eval::EvaluatedGroup>(&n.payload)) {
+            collect_missing_glyphs(grp->children, qualified_id, anon_counter, cmap_cache, diags,
+                                   strict);
+        }
+    }
+}
+
+} // namespace
+
+void check_scene_glyphs(const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict) {
+    size_t anon_counter = 0;
+    std::unordered_map<std::string, std::optional<fonts::SfntCmap>> cmap_cache;
+    collect_missing_glyphs(scene.nodes, "", anon_counter, cmap_cache, diags, strict);
+}
+
 void check_scene_bounds(const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict) {
+    check_scene_glyphs(scene, diags, strict);
     emit_text_overflow_diagnostics(scene, diags, strict);
     if (scene.artboard_clip) return;
     size_t anon_counter = 0;
@@ -526,6 +676,7 @@ void check_scene_bounds(const eval::EvaluatedScene& scene, Diagnostics& diags, b
 
 void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions& base_eval_opts,
                           const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict) {
+    check_scene_glyphs(scene, diags, strict);
     emit_text_overflow_diagnostics(scene, diags, strict);
     if (scene.artboard_clip) return;
     size_t anon_counter = 0;
