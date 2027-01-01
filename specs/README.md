@@ -39,15 +39,14 @@ All Milestone 4 stages `19`–`20` (Character Illustration Roadmap: advanced str
 - **Stage 19 (Advanced Strokes & Vector Brushes):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 - **Stage 20 (Character Shading, Procedural Textures & Reference Clipping):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-## Upcoming Stages — Milestone 5 (`21`–`23`, `planned`)
+## Completed Stages — Milestone 5 (`21`–`23`, Graduated & Retired)
 
-Derived from empirical `v0.2.1` standalone agent evaluation rounds (see [feedback/friction-log.md](../feedback/friction-log.md)):
+All Milestone 5 stages `21`–`23` (derived from empirical `v0.2.1` standalone agent evaluation rounds; see [feedback/friction-log.md](../feedback/friction-log.md)) have been implemented, verified under ASan + UBSan and Release (`-O3`), synchronized with `SchemaRegistry` / `CliRegistry` / `skills/codlustrator/SKILL.md`, graduated into permanent documentation, and retired from `specs/`:
+- **Stage 21 (Expressions, Deterministic Pattern Jitter & Elliptical Radial Gradients):** [libs/docs/expr.md](../libs/docs/expr.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
+- **Stage 22 (Typography Units, `text_box`, SFNT `cmap` Checks & Component Ergonomics):** [libs/docs/fonts.md](../libs/docs/fonts.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
+- **Stage 23 (`codlustrator info`, `codlustrator fmt --fix-counts` & Full-Timeline Exit-Bounds Sampling):** [libs/docs/toon.md](../libs/docs/toon.md), [core/docs/renderer.md](../core/docs/renderer.md), [cli/docs/cli.md](../cli/docs/cli.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-| Stage | Spec | Status | Focus |
-| --- | --- | --- | --- |
-| 21 | [21_expressions_patterns_and_radial_gradients.md](21_expressions_patterns_and_radial_gradients.md) | `done` | `%`/comparisons/`if()`/`choose()`/literal-`0` identity (`FR-017`), deterministic `pattern` jitter, elliptical `radial` (`rx`/`ry`/`angle`) |
-| 22 | [22_typography_cmap_and_component_ergonomics.md](22_typography_cmap_and_component_ergonomics.md) | `done` | `line_height` `Length`/`em` (`FR-008`), `text_box: cap\|ascent\|tight`, SFNT `cmap` missing-glyph `W311`, `bounds: auto`, unused-param `W415`, anchor-shadow `W416` |
-| 23 | [23_cli_discovery_and_toon_formatter.md](23_cli_discovery_and_toon_formatter.md) | `planned` | `codlustrator info`, `codlustrator fmt --fix-counts` (`FR-011`), full-timeline exit-bounds sampling |
+There are currently no pending specification drafts in `specs/`.
 
 ## Completion Checklist per Stage
 
