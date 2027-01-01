@@ -260,6 +260,11 @@ struct PatternIR {
     std::vector<PatternItemRowIR> items;
     std::vector<size_t> skip;
     std::vector<PatternOverrideIR> overrides;
+    std::optional<LengthProp> jitter_x;
+    std::optional<LengthProp> jitter_y;
+    std::optional<AngleProp> jitter_rotate;
+    std::optional<NumberProp> jitter_scale;
+    std::optional<NumberProp> seed;
     std::shared_ptr<NodeIR> template_node;
     SourceSpan span;
 };

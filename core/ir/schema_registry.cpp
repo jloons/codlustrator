@@ -483,10 +483,17 @@ constexpr std::array<FieldSpec, 6> kLinearGradientFields = {{
     {"stops", "Table", true, false},
 }};
 
-constexpr std::array<FieldSpec, 7> kRadialGradientFields = {{
+constexpr std::array<FieldSpec, 10> kRadialGradientFields = {{
     {"type", "String", true, false, "'radial'"},
     {"center", "Vec2", false, false, "Gradient center (default [50%, 50%])"},
-    {"r", "Length", false, true, "% resolves against normalized diagonal (50% = center-to-edge radius)"},
+    {"r", "Length", false, true,
+     "% resolves against normalized diagonal (50% = center-to-edge radius; mutually exclusive with rx/ry)"},
+    {"rx", "Length", false, true,
+     "% resolves against width (50% = center-to-edge; requires ry, mutually exclusive with r)"},
+    {"ry", "Length", false, true,
+     "% resolves against height (50% = center-to-edge; requires rx, mutually exclusive with r)"},
+    {"angle", "Angle", false, true,
+     "Optional ellipse rotation around center in degrees (default 0deg)"},
     {"focal", "Vec2", false, false, "Optional focal point [fx, fy]"},
     {"fr", "Length", false, true, "Focal radius (default 0px)"},
     {"spread", "String", false, false, "pad | reflect | repeat"},
@@ -822,7 +829,7 @@ constexpr std::array<FieldSpec, 21> kSlotNodeFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 39> kPatternNodeFields = {{
+constexpr std::array<FieldSpec, 44> kPatternNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"mode", "PatternMode", true, false, "linear | polar | grid | path | items"},
     {"count", "Int", false, false, "Linear (required), polar (XOR items), path (XOR step/offsets), max 4096"},
@@ -844,6 +851,11 @@ constexpr std::array<FieldSpec, 39> kPatternNodeFields = {{
     {"skip", "IntList", false, false, "0-based indices to omit"},
     {"overrides", "Object", false, false,
      "Per-index overrides keyed by 0-based index (x/y replace prototype x/y before adding $step_x/$step_y)"},
+    {"jitter_x", "Length", false, false, "Deterministic uniform X offset in [-jitter_x, +jitter_x] (default 0px)"},
+    {"jitter_y", "Length", false, false, "Deterministic uniform Y offset in [-jitter_y, +jitter_y] (default 0px)"},
+    {"jitter_rotate", "Angle", false, false, "Deterministic uniform rotation delta in [-jitter_rotate, +jitter_rotate] (default 0deg)"},
+    {"jitter_scale", "Number", false, false, "Deterministic uniform scale multiplier in [1 - jitter_scale, 1 + jitter_scale], clamped >= 0 (default 0)"},
+    {"seed", "Int", false, false, "Deterministic PRNG seed keyed by (seed, $i) (default 0)"},
     {"node", "Node", true, false, "Prototype node instantiated per item"},
 }};
 
@@ -1113,6 +1125,8 @@ std::optional<ParsedGradientTrackProp> parse_gradient_track_prop(std::string_vie
     if (rest == "center.x") return ParsedGradientTrackProp{target, GradientTrackField::CenterX, 0};
     if (rest == "center.y") return ParsedGradientTrackProp{target, GradientTrackField::CenterY, 0};
     if (rest == "r") return ParsedGradientTrackProp{target, GradientTrackField::R, 0};
+    if (rest == "rx") return ParsedGradientTrackProp{target, GradientTrackField::Rx, 0};
+    if (rest == "ry") return ParsedGradientTrackProp{target, GradientTrackField::Ry, 0};
     if (rest == "focal.x") return ParsedGradientTrackProp{target, GradientTrackField::FocalX, 0};
     if (rest == "focal.y") return ParsedGradientTrackProp{target, GradientTrackField::FocalY, 0};
     if (rest == "fr") return ParsedGradientTrackProp{target, GradientTrackField::Fr, 0};
@@ -1492,7 +1506,7 @@ std::vector<std::string_view> all_blend_modes() {
 
 std::vector<std::string_view> all_expression_functions() {
     return {"abs", "round", "floor", "ceil", "min", "max", "clamp", "lerp",
-            "sin", "cos",   "tan",   "sqrt", "pow", "atan2",
+            "sin", "cos",   "tan",   "sqrt", "pow", "atan2", "if", "choose",
             "rgb", "rgba",  "hsl",   "alpha","darken","lighten","mix"};
 }
 
@@ -1703,6 +1717,8 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
                              "end_offset", "align_rotation"});
         append_subset_table(out, "Mode: `items`",
                             {"items", "path", "start_offset", "end_offset", "align_rotation"});
+        append_subset_table(out, "Organic Jitter (all modes)",
+                            {"jitter_x", "jitter_y", "jitter_rotate", "jitter_scale", "seed"});
 
         out += "### Loop Variables (available inside `node:` & `overrides:` expressions)\n\n";
         out += "| Variable | Type | Modes | Description |\n";
@@ -1807,10 +1823,17 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     }
     if (topic == "expr") {
         std::string out = "## Expression Functions & Constants\n\n";
+        out += "- **Operators:** `+`, `-`, `*`, `/`, `%` (modulo on `Number`, `E303` on zero), "
+               "`==`, `!=`, `<`, `<=`, `>`, `>=` (matching operand types, returns `Bool`)\n";
+        out += "- **Literal-`0` Identity:** Exact numeric literal `0` acts as additive identity "
+               "with `Length` (`0 - $rx` == `0px - $rx`) and `Angle` (`0 - $ang` == `0deg - $ang`).\n";
         out += "- **Constants & Context Vars:** `pi`, `$artboard.w`, `$artboard.h`, `$parent.w`, "
                "`$parent.h`, `$time` (seconds), `$progress` (0..1 timeline phase), `$base` (in "
                "`timeline.tracks` keyframes)\n";
         out += "- **Functions:** " + join_csv(all_expression_functions()) + "\n";
+        out += "- **Conditionals & Cyclic Selection:** `if(cond, then_val, else_val)` and "
+               "`choose(index, v0, v1, ...)` (wraps `floor(index)` modulo value count, handling "
+               "negative indices cleanly).\n";
         out += "- **String interpolation:** Single-variable shorthand `\"${var}\"` omits `$`, "
                "whereas compound expressions require `$` on every variable (e.g. "
                "`\"${$w * 2}\"`). In SVG path strings (`path.d`, `pattern.path`, `text.path`), "
@@ -1852,7 +1875,7 @@ std::string format_animatable_markdown_reference() {
     out += "| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |\n";
     out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |\n";
     out += "| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
-    out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
+    out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
     out += "| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
     out += "| Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |\n";
     out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |\n";

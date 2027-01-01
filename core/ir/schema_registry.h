@@ -108,6 +108,8 @@ enum class GradientTrackField {
     CenterX,
     CenterY,
     R,
+    Rx,
+    Ry,
     FocalX,
     FocalY,
     Fr,

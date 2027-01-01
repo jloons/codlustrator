@@ -110,6 +110,9 @@ struct RadialGradientIR {
     std::optional<LengthProp> cx;
     std::optional<LengthProp> cy;
     std::optional<LengthProp> r;
+    std::optional<LengthProp> rx;
+    std::optional<LengthProp> ry;
+    std::optional<AngleProp> angle;
     std::optional<LengthProp> fx;
     std::optional<LengthProp> fy;
     std::optional<LengthProp> fr;
