@@ -66,15 +66,30 @@ public:
     TextBounds measure(const std::filesystem::path& /*font_path*/, double font_size_px,
                        std::string_view text, const TextLayoutOptions& opts = {}) const override {
         const double char_w = font_size_px * 0.6 * std::max(0.0, opts.letter_spacing);
-        const double line_h = font_size_px * std::max(0.0, opts.line_height);
-        const double raw_w = static_cast<double>(text.size()) * char_w;
-        if (opts.max_width > 0.0 && opts.wrap != ir::TextWrapMode::None && raw_w > opts.max_width) {
-            const int lines = std::max(1, static_cast<int>(std::ceil(raw_w / opts.max_width)));
-            double h = static_cast<double>(lines) * line_h;
-            if (opts.max_height > 0.0) h = std::min(h, opts.max_height);
-            return TextBounds{0.0, 0.0, opts.max_width, h};
+        const double line_h =
+            font_size_px * (opts.line_height > 0.0 ? opts.line_height : 1.0);
+        int total_lines = 0;
+        double max_line_w = 0.0;
+        size_t pos = 0;
+        while (true) {
+            const size_t nl = text.find('\n', pos);
+            const std::string_view para =
+                (nl == std::string_view::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
+            const double raw_w = static_cast<double>(para.size()) * char_w;
+            if (opts.max_width > 0.0 && opts.wrap != ir::TextWrapMode::None &&
+                raw_w > opts.max_width) {
+                total_lines += std::max(1, static_cast<int>(std::ceil(raw_w / opts.max_width)));
+                max_line_w = std::max(max_line_w, opts.max_width);
+            } else {
+                total_lines += 1;
+                max_line_w = std::max(max_line_w, raw_w);
+            }
+            if (nl == std::string_view::npos) break;
+            pos = nl + 1;
         }
-        return TextBounds{0.0, 0.0, raw_w, line_h > 0.0 ? line_h : font_size_px};
+        double h = static_cast<double>(std::max(1, total_lines)) * line_h;
+        if (opts.max_height > 0.0) h = std::min(h, opts.max_height);
+        return TextBounds{0.0, 0.0, max_line_w, h};
     }
 
     bool measure_glyphs(const std::filesystem::path& /*font_path*/, double font_size_px,

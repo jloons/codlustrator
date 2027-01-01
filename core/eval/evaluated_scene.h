@@ -217,7 +217,7 @@ struct EvaluatedPlacedGlyph {
     double y = 0.0;
     double angle_deg = 0.0;
     double advance = 0.0;
-    double ascent = 0.0;
+    double baseline_y = 0.0;
 };
 
 struct EvaluatedText {
@@ -229,6 +229,7 @@ struct EvaluatedText {
     ir::TextAlign text_align = ir::TextAlign::Left;
     double max_width = 0.0;
     double max_height = 0.0;
+    double measured_height = 0.0;
     ir::TextWrapMode wrap = ir::TextWrapMode::None;
     double line_height = 1.0;
     double letter_spacing = 1.0;

@@ -696,7 +696,7 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
                         eval::Matrix3x3::translate(g.x, g.y),
                         eval::Matrix3x3::multiply(
                             eval::Matrix3x3::rotate_deg(g.angle_deg),
-                            eval::Matrix3x3::translate(-g.advance * 0.5, -g.ascent)));
+                            eval::Matrix3x3::translate(-g.advance * 0.5, -g.baseline_y)));
                     gt->transform(to_tvg_matrix(gm));
                     if (path_scene->add(gt) != tvg::Result::Success) {
                         tvg::Paint::rel(gt);

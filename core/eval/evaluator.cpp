@@ -2653,6 +2653,108 @@ private:
         }
     }
 
+    void layout_text_on_path(const std::string& node_id, const ir::TextIR& txt,
+                             const std::vector<EvaluatedPathCommand>& cmds,
+                             const ScopeFrame& scope, const ir::StyleIR* base_style,
+                             EvaluatedText& et, WorldBounds& out_lb) {
+        ArcLengthPath arc(cmds);
+        ScopeFrame path_scope = scope;
+        path_scope.ref_w = arc.total_length();
+        auto pctx = make_expr_ctx(path_scope, expr::Axis::Horizontal, true);
+
+        if (const auto* tr = find_track(scope, node_id, "start_offset")) {
+            std::optional<double> bv;
+            if (track_uses_base(*tr)) {
+                bv = txt.start_offset ? eval_length_prop(*txt.start_offset, pctx).value_or(0.0)
+                                      : 0.0;
+            }
+            et.start_offset_px =
+                eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
+        } else if (txt.start_offset) {
+            et.start_offset_px = eval_length_prop(*txt.start_offset, pctx).value_or(0.0);
+        }
+
+        const ir::TextBaseline baseline =
+            txt.text_baseline.has_value()
+                ? *txt.text_baseline
+                : ((base_style && base_style->text_baseline) ? *base_style->text_baseline
+                                                             : ir::TextBaseline::Alphabetic);
+
+        ScopeFrame bscope = scope;
+        bscope.ref_h = et.size_px;
+        auto bctx = make_expr_ctx(bscope, expr::Axis::Vertical, true);
+        double baseline_offset_px = 0.0;
+        if (const auto* tr = find_track(scope, node_id, "baseline_offset")) {
+            std::optional<double> bv;
+            if (track_uses_base(*tr)) {
+                if (txt.baseline_offset) {
+                    bv = eval_length_prop(*txt.baseline_offset, bctx).value_or(0.0);
+                } else if (base_style && base_style->baseline_offset) {
+                    bv = eval_length_prop(*base_style->baseline_offset, bctx).value_or(0.0);
+                } else {
+                    bv = 0.0;
+                }
+            }
+            baseline_offset_px =
+                eval_track_length(*tr, scope.sampled_time_sec, bctx, bv).value_or(0.0);
+        } else if (txt.baseline_offset) {
+            baseline_offset_px = eval_length_prop(*txt.baseline_offset, bctx).value_or(0.0);
+        } else if (base_style && base_style->baseline_offset) {
+            baseline_offset_px = eval_length_prop(*base_style->baseline_offset, bctx).value_or(0.0);
+        }
+
+        TextFontMetrics fm{};
+        std::vector<GlyphMetricInfo> glyphs;
+        measurer_->measure_glyphs(et.font_path, et.size_px, et.content, et.letter_spacing, fm,
+                                  glyphs);
+        double total_w = 0.0;
+        for (const auto& g : glyphs) total_w += g.advance;
+
+        double s0 = et.start_offset_px;
+        if (et.text_align == ir::TextAlign::Center) s0 -= total_w * 0.5;
+        else if (et.text_align == ir::TextAlign::Right) s0 -= total_w;
+
+        const double descent_mag = std::max(0.0, -fm.descent);
+        double base_y = fm.ascent;
+        switch (baseline) {
+            case ir::TextBaseline::Top: base_y = 0.0; break;
+            case ir::TextBaseline::Middle: base_y = 0.5 * (fm.ascent + descent_mag); break;
+            case ir::TextBaseline::Alphabetic: base_y = fm.ascent; break;
+            case ir::TextBaseline::Bottom: base_y = fm.ascent + descent_mag; break;
+        }
+        const double eff_baseline_y = base_y + baseline_offset_px;
+
+        et.placed_glyphs.clear();
+        double cursor = 0.0;
+        bool any_glyph = false;
+        WorldBounds lb{};
+        const double gh = std::max(et.size_px, fm.ascent + descent_mag);
+        for (const auto& g : glyphs) {
+            const double s_mid = s0 + cursor + g.advance * 0.5;
+            cursor += g.advance;
+            if (g.utf8.empty() || g.utf8 == " " || g.utf8 == "\t" || g.utf8 == "\n") {
+                continue;
+            }
+            const double s_eff =
+                (txt.side == ir::TextPathSide::Right) ? (arc.total_length() - s_mid) : s_mid;
+            bool vis = false;
+            PathSample ps = arc.sample(s_eff, txt.path_overflow, vis);
+            if (!vis) continue;
+            const double ang = ps.angle_deg + (txt.side == ir::TextPathSide::Right ? 180.0 : 0.0);
+            et.placed_glyphs.push_back(
+                EvaluatedPlacedGlyph{g.utf8, ps.pos.x, ps.pos.y, ang, g.advance, eff_baseline_y});
+
+            Matrix3x3 gm = Matrix3x3::multiply(
+                Matrix3x3::translate(ps.pos.x, ps.pos.y),
+                Matrix3x3::multiply(Matrix3x3::rotate_deg(ang),
+                                    Matrix3x3::translate(-g.advance * 0.5, -eff_baseline_y)));
+            const WorldBounds gb = gm.transform_bounds(WorldBounds{0.0, 0.0, g.advance, gh});
+            lb = any_glyph ? union_bounds(lb, gb) : gb;
+            any_glyph = true;
+        }
+        out_lb = any_glyph ? lb : WorldBounds{0.0, 0.0, 0.0, et.size_px};
+    }
+
     void evaluate_path_pattern_instances(size_t pat_idx, const ir::PatternIR& pat,
                                          const std::vector<EvaluatedPathCommand>& pcmds,
                                          const ScopeFrame& scope, int pat_depth) {
@@ -3445,67 +3547,7 @@ private:
                         diags_.add_error("E222", "invalid text 'path': " + path_err,
                                          txt->path->span);
                     }
-                    ArcLengthPath arc(cmds);
-                    ScopeFrame path_scope = scope;
-                    path_scope.ref_w = arc.total_length();
-                    auto pctx = make_expr_ctx(path_scope, expr::Axis::Horizontal, true);
-                    if (const auto* tr = find_track(scope, ir_node.id, "start_offset")) {
-                        std::optional<double> bv;
-                        if (track_uses_base(*tr)) {
-                            bv = txt->start_offset ? eval_length_prop(*txt->start_offset, pctx).value_or(0.0) : 0.0;
-                        }
-                        et.start_offset_px =
-                            eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
-                    } else if (txt->start_offset) {
-                        et.start_offset_px = eval_length_prop(*txt->start_offset, pctx).value_or(0.0);
-                    }
-
-                    TextFontMetrics fm{};
-                    std::vector<GlyphMetricInfo> glyphs;
-                    measurer_->measure_glyphs(et.font_path, et.size_px, et.content,
-                                              et.letter_spacing, fm, glyphs);
-                    double total_w = 0.0;
-                    for (const auto& g : glyphs) total_w += g.advance;
-
-                    double s0 = et.start_offset_px;
-                    if (et.text_align == ir::TextAlign::Center) s0 -= total_w * 0.5;
-                    else if (et.text_align == ir::TextAlign::Right) s0 -= total_w;
-
-                    double cursor = 0.0;
-                    bool any_glyph = false;
-                    const double gh = std::max(et.size_px, fm.ascent - fm.descent);
-                    for (const auto& g : glyphs) {
-                        const double s_mid = s0 + cursor + g.advance * 0.5;
-                        cursor += g.advance;
-                        if (g.utf8.empty() || g.utf8 == " " || g.utf8 == "\t" || g.utf8 == "\n") {
-                            continue;
-                        }
-                        double s_eff = s_mid;
-                        if (txt->side == ir::TextPathSide::Right) {
-                            s_eff = arc.total_length() - s_mid;
-                        }
-                        bool vis = false;
-                        PathSample ps = arc.sample(s_eff, txt->path_overflow, vis);
-                        if (!vis) continue;
-                        double ang = ps.angle_deg;
-                        if (txt->side == ir::TextPathSide::Right) {
-                            ang += 180.0;
-                        }
-                        et.placed_glyphs.push_back(EvaluatedPlacedGlyph{
-                            g.utf8, ps.pos.x, ps.pos.y, ang, g.advance, fm.ascent});
-
-                        Matrix3x3 gm = Matrix3x3::multiply(
-                            Matrix3x3::translate(ps.pos.x, ps.pos.y),
-                            Matrix3x3::multiply(Matrix3x3::rotate_deg(ang),
-                                                Matrix3x3::translate(-g.advance * 0.5, -fm.ascent)));
-                        const WorldBounds gb =
-                            gm.transform_bounds(WorldBounds{0.0, 0.0, g.advance, gh});
-                        lb = any_glyph ? union_bounds(lb, gb) : gb;
-                        any_glyph = true;
-                    }
-                    if (!any_glyph) {
-                        lb = WorldBounds{0.0, 0.0, 0.0, et.size_px};
-                    }
+                    layout_text_on_path(ir_node.id, *txt, cmds, scope, base_style, et, lb);
                 } else {
                     if (const auto* tr = find_track(scope, ir_node.id, "start_offset")) {
                         et.start_offset_px =
@@ -3522,6 +3564,17 @@ private:
                     const TextBounds tb =
                         measurer_->measure(et.font_path, et.size_px, et.content, opts);
                     lb = WorldBounds{tb.x, tb.y, tb.w, tb.h};
+                    if (!et.content.empty()) {
+                        if (et.max_height > 0.0) {
+                            TextLayoutOptions unc_opts = opts;
+                            unc_opts.max_height = 0.0;
+                            const TextBounds unc_tb = measurer_->measure(
+                                et.font_path, et.size_px, et.content, unc_opts);
+                            et.measured_height = std::max(unc_tb.h, unc_tb.y + unc_tb.h);
+                        } else {
+                            et.measured_height = std::max(tb.h, tb.y + tb.h);
+                        }
+                    }
                 }
 
                 arena_[my_idx].node.local_bounds = lb;
@@ -4486,59 +4539,8 @@ private:
                 if (!str_err) {
                     resolve_path_ref(idx, path_str, txt.path->span, cmds);
                 }
-                ArcLengthPath arc(cmds);
-                ScopeFrame path_scope = scope;
-                path_scope.ref_w = arc.total_length();
-                auto pctx = make_expr_ctx(path_scope, expr::Axis::Horizontal, true);
-                if (const auto* tr = find_track(scope, node_id, "start_offset")) {
-                    std::optional<double> bv;
-                    if (track_uses_base(*tr)) {
-                        bv = txt.start_offset ? eval_length_prop(*txt.start_offset, pctx).value_or(0.0)
-                                              : 0.0;
-                    }
-                    et.start_offset_px =
-                        eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
-                } else if (txt.start_offset) {
-                    et.start_offset_px = eval_length_prop(*txt.start_offset, pctx).value_or(0.0);
-                }
-
-                TextFontMetrics fm{};
-                std::vector<GlyphMetricInfo> glyphs;
-                measurer_->measure_glyphs(et.font_path, et.size_px, et.content, et.letter_spacing,
-                                          fm, glyphs);
-                double total_w = 0.0;
-                for (const auto& g : glyphs) total_w += g.advance;
-                double s0 = et.start_offset_px;
-                if (et.text_align == ir::TextAlign::Center) s0 -= total_w * 0.5;
-                else if (et.text_align == ir::TextAlign::Right) s0 -= total_w;
-
-                double cursor = 0.0;
-                bool any_glyph = false;
                 WorldBounds lb{};
-                const double gh = std::max(et.size_px, fm.ascent - fm.descent);
-                for (const auto& g : glyphs) {
-                    const double s_mid = s0 + cursor + g.advance * 0.5;
-                    cursor += g.advance;
-                    if (g.utf8.empty() || g.utf8 == " " || g.utf8 == "\t" || g.utf8 == "\n") {
-                        continue;
-                    }
-                    double s_eff =
-                        (txt.side == ir::TextPathSide::Right) ? (arc.total_length() - s_mid) : s_mid;
-                    bool vis = false;
-                    PathSample ps = arc.sample(s_eff, txt.path_overflow, vis);
-                    if (!vis) continue;
-                    double ang = ps.angle_deg + (txt.side == ir::TextPathSide::Right ? 180.0 : 0.0);
-                    et.placed_glyphs.push_back(
-                        EvaluatedPlacedGlyph{g.utf8, ps.pos.x, ps.pos.y, ang, g.advance, fm.ascent});
-                    Matrix3x3 gm = Matrix3x3::multiply(
-                        Matrix3x3::translate(ps.pos.x, ps.pos.y),
-                        Matrix3x3::multiply(Matrix3x3::rotate_deg(ang),
-                                            Matrix3x3::translate(-g.advance * 0.5, -fm.ascent)));
-                    const WorldBounds gb = gm.transform_bounds(WorldBounds{0.0, 0.0, g.advance, gh});
-                    lb = any_glyph ? union_bounds(lb, gb) : gb;
-                    any_glyph = true;
-                }
-                if (!any_glyph) lb = WorldBounds{0.0, 0.0, 0.0, et.size_px};
+                layout_text_on_path(node_id, txt, cmds, scope, base_style, et, lb);
 
                 arena_[idx].node.local_bounds = lb;
                 et.fill = resolve_fill(txt.fill, base_style, lb, scope, node_id, hctx);

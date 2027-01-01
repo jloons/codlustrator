@@ -408,7 +408,12 @@ timeline:
             if (ntype == "line") return "  - id: n\n    type: line\n    x1: 0px\n    y1: 0px\n    x2: 20px\n    y2: 0px\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
             if (ntype == "polygon") return "  - id: n\n    type: polygon\n    points: [[0px, 0px], [20px, 0px], [10px, 20px]]\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
             if (ntype == "path") return "  - id: n\n    type: path\n    d: \"M 0 0 L 20 0 Z\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
-            if (ntype == "text") return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            if (ntype == "text") {
+                if (prop == "baseline_offset") {
+                    return "  - id: n\n    type: text\n    content: \"A\"\n    path: \"M 0 50 L 100 50\"\n    fill: #111111\n";
+                }
+                return "  - id: n\n    type: text\n    content: \"A\"\n    fill: #111111\n    stroke: { color: #111111, width: 1px, dash: [4px, 2px] }\n";
+            }
             if (ntype == "image") return "  - id: n\n    type: image\n    src: dummy.svg\n    width: 20px\n    height: 20px\n";
             if (ntype == "pattern") {
                 if (prop == "step_x" || prop == "step_y") {
@@ -500,13 +505,18 @@ timeline:
                            c0->world_bounds.y != c1->world_bounds.y ||
                            e0->world_bounds.x != e1->world_bounds.x ||
                            e0->world_bounds.y != e1->world_bounds.y);
-            } else if (prop == "start_offset" || prop == "line_height" ||
-                       prop == "letter_spacing") {
+            } else if (prop == "start_offset" || prop == "baseline_offset" ||
+                       prop == "line_height" || prop == "letter_spacing") {
                 const auto* et0 = std::get_if<eval::EvaluatedText>(&n0->payload);
                 const auto* et1 = std::get_if<eval::EvaluatedText>(&n1->payload);
                 REQUIRE(et0 != nullptr);
                 REQUIRE(et1 != nullptr);
                 if (prop == "start_offset") changed = (et0->start_offset_px != et1->start_offset_px);
+                else if (prop == "baseline_offset") {
+                    REQUIRE(!et0->placed_glyphs.empty());
+                    REQUIRE(!et1->placed_glyphs.empty());
+                    changed = (et0->placed_glyphs[0].baseline_y != et1->placed_glyphs[0].baseline_y);
+                }
                 else if (prop == "line_height") changed = (et0->line_height != et1->line_height);
                 else changed = (et0->letter_spacing != et1->letter_spacing);
             } else if (prop == "width" || prop == "height" || prop == "r") {

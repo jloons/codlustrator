@@ -434,7 +434,56 @@ std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOption
     return format_toon(scene, flat_nodes, flat_anchors, options);
 }
 
+struct TextOverflowSample {
+    std::string qualified_id;
+    double required_height = 0.0;
+    double max_height = 0.0;
+};
+
+void collect_text_overflows(const std::vector<eval::EvaluatedNode>& nodes,
+                            const std::string& prefix, size_t& anon_counter,
+                            std::vector<TextOverflowSample>& out) {
+    for (const auto& n : nodes) {
+        const std::string local_id =
+            n.id.empty() ? ("_anon_" + std::to_string(anon_counter++)) : n.id;
+        const std::string qualified_id = prefix.empty() ? local_id : (prefix + "." + local_id);
+
+        if (!n.visible || n.opacity <= 0.0) {
+            continue;
+        }
+
+        if (const auto* txt = std::get_if<eval::EvaluatedText>(&n.payload)) {
+            if (!txt->on_path && txt->max_height > 0.0 &&
+                txt->measured_height > txt->max_height + 0.5) {
+                out.push_back(TextOverflowSample{qualified_id, txt->measured_height,
+                                                 txt->max_height});
+            }
+        }
+        if (const auto* grp = std::get_if<eval::EvaluatedGroup>(&n.payload)) {
+            collect_text_overflows(grp->children, qualified_id, anon_counter, out);
+        }
+    }
+}
+
+void emit_text_overflow_diagnostics(const eval::EvaluatedScene& scene, Diagnostics& diags,
+                                    bool strict) {
+    size_t anon_counter = 0;
+    std::vector<TextOverflowSample> overflows;
+    collect_text_overflows(scene.nodes, "", anon_counter, overflows);
+    for (const auto& o : overflows) {
+        std::string msg = "text node '" + o.qualified_id + "' overflows max_height (required " +
+                          fmt_num(o.required_height) + "px > max_height " + fmt_num(o.max_height) +
+                          "px)";
+        if (strict) {
+            diags.add_error("E412", std::move(msg), {});
+        } else {
+            diags.add_warning("W412", std::move(msg), {});
+        }
+    }
+}
+
 void check_scene_bounds(const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict) {
+    emit_text_overflow_diagnostics(scene, diags, strict);
     if (scene.artboard_clip) return;
     size_t anon_counter = 0;
     std::vector<BoundsSample> samples;
@@ -459,6 +508,7 @@ void check_scene_bounds(const eval::EvaluatedScene& scene, Diagnostics& diags, b
 
 void check_project_bounds(const ir::ProjectIR& project, const eval::EvalOptions& base_eval_opts,
                           const eval::EvaluatedScene& scene, Diagnostics& diags, bool strict) {
+    emit_text_overflow_diagnostics(scene, diags, strict);
     if (scene.artboard_clip) return;
     size_t anon_counter = 0;
     std::vector<BoundsSample> samples;
