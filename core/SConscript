@@ -9,6 +9,7 @@ core_objs = firstparty_env.StaticObject(
         "eval/animation.cpp",
         "eval/image_prober.cpp",
         "eval/path_utils.cpp",
+        "eval/brush_expander.cpp",
         "eval/deformer.cpp",
         "eval/evaluator.cpp",
         "bake/baker.cpp",
