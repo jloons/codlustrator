@@ -80,9 +80,11 @@ bool is_digit(char c) noexcept {
 }
 
 bool is_all_digits(std::string_view sv) noexcept {
-    if (sv.empty()) return false;
+    if (sv.empty())
+        return false;
     for (char c : sv) {
-        if (!is_digit(c)) return false;
+        if (!is_digit(c))
+            return false;
     }
     return true;
 }
@@ -130,7 +132,8 @@ std::optional<size_t> find_key_colon(std::string_view sv) noexcept {
 }
 
 size_t split_comma_count(std::string_view sv) noexcept {
-    if (sv.empty()) return 0;
+    if (sv.empty())
+        return 0;
     bool in_quotes = false;
     bool escaped = false;
     size_t count = 1;
@@ -158,23 +161,29 @@ size_t split_comma_count(std::string_view sv) noexcept {
 std::optional<ArrayHeaderInfo> parse_array_header(std::string_view sv,
                                                   bool allow_empty_brackets) noexcept {
     const auto colon = find_key_colon(sv);
-    if (!colon.has_value()) return std::nullopt;
+    if (!colon.has_value())
+        return std::nullopt;
 
     std::string_view raw_lhs = sv.substr(0, *colon);
     size_t lhs_lead = 0;
-    while (lhs_lead < raw_lhs.size() && raw_lhs[lhs_lead] == ' ') ++lhs_lead;
+    while (lhs_lead < raw_lhs.size() && raw_lhs[lhs_lead] == ' ')
+        ++lhs_lead;
     std::string_view lhs = trim_spaces(raw_lhs);
-    if (lhs.empty() || lhs.front() == '"') return std::nullopt;
+    if (lhs.empty() || lhs.front() == '"')
+        return std::nullopt;
 
     const size_t lbrack_rel = lhs.find('[');
-    if (lbrack_rel == std::string_view::npos) return std::nullopt;
+    if (lbrack_rel == std::string_view::npos)
+        return std::nullopt;
     const size_t rbrack_rel = lhs.find(']', lbrack_rel + 1);
-    if (rbrack_rel == std::string_view::npos) return std::nullopt;
+    if (rbrack_rel == std::string_view::npos)
+        return std::nullopt;
 
     const std::string_view count_part =
         trim_spaces(lhs.substr(lbrack_rel + 1, rbrack_rel - lbrack_rel - 1));
     if (count_part.empty()) {
-        if (!allow_empty_brackets) return std::nullopt;
+        if (!allow_empty_brackets)
+            return std::nullopt;
     } else if (!is_all_digits(count_part)) {
         return std::nullopt;
     }
@@ -182,7 +191,8 @@ std::optional<ArrayHeaderInfo> parse_array_header(std::string_view sv,
     const std::string_view rest = trim_spaces(lhs.substr(rbrack_rel + 1));
     bool has_columns = false;
     if (!rest.empty()) {
-        if (rest.front() != '{' || rest.back() != '}') return std::nullopt;
+        if (rest.front() != '{' || rest.back() != '}')
+            return std::nullopt;
         has_columns = true;
     }
 
@@ -192,8 +202,10 @@ std::optional<ArrayHeaderInfo> parse_array_header(std::string_view sv,
 
 void rewrite_count_header(std::string& code, size_t lbrack, size_t rbrack, size_t actual_count,
                           size_t& fixed_counter) {
-    if (lbrack >= code.size() || rbrack <= lbrack || rbrack >= code.size()) return;
-    if (code[lbrack] != '[' || code[rbrack] != ']') return;
+    if (lbrack >= code.size() || rbrack <= lbrack || rbrack >= code.size())
+        return;
+    if (code[lbrack] != '[' || code[rbrack] != ']')
+        return;
     const std::string_view old_text(code.data() + lbrack + 1, rbrack - lbrack - 1);
     const std::string new_text = std::to_string(actual_count);
     if (old_text != new_text) {
@@ -204,7 +216,8 @@ void rewrite_count_header(std::string& code, size_t lbrack, size_t rbrack, size_
 
 bool has_empty_rhs(std::string_view sv) noexcept {
     const auto colon = find_key_colon(sv);
-    if (!colon.has_value()) return false;
+    if (!colon.has_value())
+        return false;
     return trim_spaces(sv.substr(*colon + 1)).empty();
 }
 
@@ -238,9 +251,9 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
         size_t i = 0;
         while (i < raw.size() && (raw[i] == ' ' || raw[i] == '\t')) {
             if (raw[i] == '\t') {
-                diags.add_error("E101", "tabs are not allowed for indentation",
-                                SourceSpan{std::string(filename), line_no,
-                                           static_cast<uint32_t>(i + 1), 1});
+                diags.add_error(
+                    "E101", "tabs are not allowed for indentation",
+                    SourceSpan{std::string(filename), line_no, static_cast<uint32_t>(i + 1), 1});
                 return Result<FormatResult>::err(std::move(diags));
             }
             ++indent;
@@ -303,7 +316,8 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
         }
 
         lines.push_back(std::move(rl));
-        if (nl == std::string_view::npos) break;
+        if (nl == std::string_view::npos)
+            break;
         pos = nl + 1;
         ++line_no;
     }
@@ -378,7 +392,8 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
                 snap.opener_child_canon = line.canon_indent + 2;
             } else {
                 size_t sp = 1;
-                while (sp < code_sv.size() && code_sv[sp] == ' ') ++sp;
+                while (sp < code_sv.size() && code_sv[sp] == ' ')
+                    ++sp;
                 const uint32_t item_raw_indent = line.raw_indent + static_cast<uint32_t>(sp);
                 const std::string after_dash(code_sv.substr(sp));
                 line.code = "- " + after_dash;
@@ -396,10 +411,9 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
                             rewrite_count_header(line.code, ah->lbrack + 2, ah->rbrack + 2, n,
                                                  fixed_count_headers);
                         } else if (ah->rhs.empty()) {
-                            stack.push_back(ScopeFrame{FrameKind::Table, item_raw_indent,
-                                                       item_canon_indent + 2, 0, 0, idx,
-                                                       ah->lbrack + 2, ah->rbrack + 2,
-                                                       std::nullopt, 0});
+                            stack.push_back(ScopeFrame{
+                                FrameKind::Table, item_raw_indent, item_canon_indent + 2, 0, 0, idx,
+                                ah->lbrack + 2, ah->rbrack + 2, std::nullopt, 0});
                             snap.opened_block = true;
                             snap.opener_raw_indent = item_raw_indent;
                             snap.opener_child_canon = item_canon_indent + 2;
@@ -418,8 +432,7 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
             if (auto ah = parse_array_header(code_sv, options.fix_counts)) {
                 if (!ah->rhs.empty() && !ah->has_columns && options.fix_counts) {
                     const size_t n = split_comma_count(ah->rhs);
-                    rewrite_count_header(line.code, ah->lbrack, ah->rbrack, n,
-                                         fixed_count_headers);
+                    rewrite_count_header(line.code, ah->lbrack, ah->rbrack, n, fixed_count_headers);
                 } else if (ah->rhs.empty()) {
                     stack.push_back(ScopeFrame{FrameKind::Table, line.raw_indent,
                                                line.canon_indent + 2, 0, 0, idx, ah->lbrack,
@@ -448,7 +461,8 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
     // 3. Assign canonical indentation to CommentOnly lines.
     for (size_t idx = 0; idx < lines.size(); ++idx) {
         RawLine& line = lines[idx];
-        if (line.kind != LineKind::CommentOnly) continue;
+        if (line.kind != LineKind::CommentOnly)
+            continue;
 
         if (line.raw_indent == 0) {
             line.canon_indent = 0;
@@ -465,7 +479,8 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
                 break;
             }
         }
-        if (matched_next) continue;
+        if (matched_next)
+            continue;
 
         const LineSnapshot& snap = snapshots[idx];
         if (snap.opened_block && line.raw_indent > snap.opener_raw_indent) {
@@ -514,7 +529,8 @@ Result<FormatResult> format_string(std::string_view source, std::string_view fil
     if (last_non_blank < lines.size()) {
         bool prev_blank = false;
         size_t first_non_blank = 0;
-        while (first_non_blank <= last_non_blank && lines[first_non_blank].kind == LineKind::Blank) {
+        while (first_non_blank <= last_non_blank &&
+               lines[first_non_blank].kind == LineKind::Blank) {
             ++first_non_blank;
         }
         for (size_t idx = first_non_blank; idx <= last_non_blank; ++idx) {
