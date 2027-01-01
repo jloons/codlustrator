@@ -1,6 +1,7 @@
 #include "eval/evaluator.h"
 
 #include "eval/animation.h"
+#include "eval/deformer.h"
 #include "eval/path_utils.h"
 #include "expr/evaluator.h"
 #include "fonts/font_resolver.h"
@@ -126,9 +127,15 @@ struct ScopeFrame {
     std::unordered_map<std::string, const ir::TrackIR*> tracks;
     std::string track_prefix;
     double sampled_time_sec = 0.0;
+    double duration_sec = 0.0;
 };
 
 static constexpr size_t kInvalidArenaIdx = static_cast<size_t>(-1);
+
+struct NodeDeformMeta {
+    std::string type;
+    std::unordered_set<std::string> item_ids;
+};
 
 struct ArenaNode {
     size_t parent_idx = kInvalidArenaIdx;
@@ -143,11 +150,18 @@ struct ArenaNode {
     double local_sy = 1.0;
     std::optional<ir::OriginIR> origin_ir;
     ScopeFrame scope_snapshot;
+    const ir::StyleIR* base_style = nullptr;
+    std::optional<ir::PathIR> deferred_path_ir;
+    std::optional<ir::TextIR> deferred_text_ir;
+    std::optional<ir::PatternIR> deferred_pattern_ir;
+    std::vector<ir::DeformIR> deform_irs;
+    int depth = 0;
     std::vector<ir::AnchorDeclIR> custom_anchor_irs;
     std::vector<ir::AnchorDeclIR> comp_anchor_irs;
     ScopeFrame comp_scope_snapshot;
     std::optional<ir::AnchorLinkIR> anchor_link;
     Vec2 resolved_offset{0.0, 0.0};
+    int geom_state = 0; // 0 = unvisited, 1 = visiting, 2 = resolved
     int local_state = 0;  // 0 = unvisited, 1 = visiting, 2 = resolved
     int world_state = 0;
     int bounds_state = 0;
@@ -278,11 +292,14 @@ public:
         }
 
         // Register timeline tracks (from template and/or concrete scene).
+        root_scope.sampled_time_sec = std::max(0.0, options_.time_sec);
+        root_scope.duration_sec = 0.0;
         std::vector<const ir::TrackIR*> active_tracks;
         auto apply_timeline = [&](const std::optional<ir::TimelineIR>& tl) {
             if (!tl.has_value()) return;
             scene.duration_sec = std::max(scene.duration_sec, tl->duration_sec);
             scene.loop = tl->loop;
+            root_scope.duration_sec = scene.duration_sec;
             root_scope.sampled_time_sec =
                 sample_timeline_time(options_.time_sec, tl->duration_sec, tl->loop);
             for (const auto& tr : tl->tracks) {
@@ -358,6 +375,8 @@ public:
         arena_.clear();
         root_by_id_.clear();
         polymesh_vertices_.clear();
+        path_point_ids_.clear();
+        node_deform_meta_.clear();
         std::vector<size_t> root_indices =
             build_arena_list(render_graphic->nodes, root_scope, kInvalidArenaIdx, 0);
         for (size_t idx : root_indices) {
@@ -380,7 +399,8 @@ public:
                    prop == "r" || prop == "rx" || prop == "ry" || prop == "start_offset" ||
                    prop == "end_offset" || prop == "radius" || prop == "start_angle" ||
                    prop == "sweep" || prop == "step_x" || prop == "step_y" ||
-                   prop.starts_with("vertices.");
+                   prop.starts_with("vertices.") || prop.starts_with("points.") ||
+                   prop.starts_with("deform[");
         };
         std::unordered_set<std::string> spatial_nodes_seen;
         for (const ir::TrackIR* tr : active_tracks) {
@@ -417,6 +437,16 @@ public:
                                          "' on node '" + tr->target_node_id + "'",
                                      tr->span);
                 }
+            } else if (auto ptprop = ir::parse_path_point_track_prop(tr->property_name)) {
+                auto pit = path_point_ids_.find(tr->target_node_id);
+                if (pit == path_point_ids_.end() || pit->second.count(ptprop->point_id) == 0) {
+                    diags_.add_error("E218",
+                                     "unknown path point '" + ptprop->point_id + "' on node '" +
+                                         tr->target_node_id + "'",
+                                     tr->span);
+                }
+            } else if (auto dprop = ir::parse_deform_track_prop(tr->property_name)) {
+                validate_deform_track(tr->target_node_id, *tr, *dprop);
             }
         }
 
@@ -596,6 +626,10 @@ private:
         ctx.ref_h = scope.ref_h;
         ctx.artboard_w = artboard_w_;
         ctx.artboard_h = artboard_h_;
+        ctx.time_sec = scope.sampled_time_sec;
+        ctx.progress = (scope.duration_sec > 1e-12)
+                           ? std::clamp(scope.sampled_time_sec / scope.duration_sec, 0.0, 1.0)
+                           : 0.0;
         ctx.axis = axis;
         ctx.allow_percent = allow_percent;
 
@@ -1831,6 +1865,321 @@ private:
         }
     }
 
+    void register_node_deforms_meta(const ScopeFrame& scope, const std::string& node_id,
+                                    const std::vector<ir::DeformIR>& deforms) {
+        if (node_id.empty() || deforms.empty()) return;
+        std::vector<NodeDeformMeta> meta;
+        meta.reserve(deforms.size());
+        for (const auto& d : deforms) {
+            NodeDeformMeta m;
+            if (std::holds_alternative<ir::SwayDeformIR>(d.value)) m.type = "sway";
+            else if (std::holds_alternative<ir::WaveDeformIR>(d.value)) m.type = "wave";
+            else if (std::holds_alternative<ir::BendDeformIR>(d.value)) m.type = "bend";
+            else if (std::holds_alternative<ir::BulgeDeformIR>(d.value)) m.type = "bulge";
+            else if (std::holds_alternative<ir::TaperDeformIR>(d.value)) m.type = "taper";
+            else if (std::holds_alternative<ir::TwistDeformIR>(d.value)) m.type = "twist";
+            else if (std::holds_alternative<ir::SkewDeformIR>(d.value)) m.type = "skew";
+            else if (std::holds_alternative<ir::RoughenDeformIR>(d.value)) m.type = "roughen";
+            else if (const auto* lat = std::get_if<ir::LatticeDeformIR>(&d.value)) {
+                m.type = "lattice";
+                for (const auto& pt : lat->points) m.item_ids.insert(pt.id);
+            } else if (const auto* pn = std::get_if<ir::PinsDeformIR>(&d.value)) {
+                m.type = "pins";
+                for (const auto& pin : pn->pins) m.item_ids.insert(pin.id);
+            } else if (std::holds_alternative<ir::SpineDeformIR>(d.value)) {
+                m.type = "spine";
+            }
+            meta.push_back(std::move(m));
+        }
+        const std::string qid =
+            scope.track_prefix.empty() ? node_id : (scope.track_prefix + "." + node_id);
+        node_deform_meta_[node_id] = meta;
+        node_deform_meta_[qid] = std::move(meta);
+    }
+
+    void validate_deform_track(const std::string& target_node_id, const ir::TrackIR& track,
+                               const ir::ParsedDeformTrackProp& dprop) {
+        auto it = node_deform_meta_.find(target_node_id);
+        if (it == node_deform_meta_.end() || dprop.index >= it->second.size()) {
+            diags_.add_error("E218",
+                             "deform index " + std::to_string(dprop.index) +
+                                 " out of range on node '" + target_node_id + "'",
+                             track.span);
+            return;
+        }
+        const NodeDeformMeta& meta = it->second[dprop.index];
+        const auto f = dprop.field;
+        bool valid = false;
+        if (meta.type == "sway") {
+            valid = (f == ir::DeformTrackField::Amplitude || f == ir::DeformTrackField::Power);
+        } else if (meta.type == "wave") {
+            valid = (f == ir::DeformTrackField::Amplitude || f == ir::DeformTrackField::Frequency ||
+                     f == ir::DeformTrackField::Phase);
+        } else if (meta.type == "bend" || meta.type == "twist" || meta.type == "skew") {
+            valid = (f == ir::DeformTrackField::Angle);
+        } else if (meta.type == "bulge" || meta.type == "taper") {
+            valid = (f == ir::DeformTrackField::Amount || f == ir::DeformTrackField::Center);
+        } else if (meta.type == "roughen") {
+            valid = (f == ir::DeformTrackField::Amount || f == ir::DeformTrackField::Detail);
+        } else if (meta.type == "lattice") {
+            if (f == ir::DeformTrackField::PointX || f == ir::DeformTrackField::PointY) {
+                if (meta.item_ids.count(dprop.item_id) == 0) {
+                    diags_.add_error("E218",
+                                     "unknown lattice point '" + dprop.item_id + "' in deform[" +
+                                         std::to_string(dprop.index) + "] on node '" +
+                                         target_node_id + "'",
+                                     track.span);
+                    return;
+                }
+                valid = true;
+            }
+        } else if (meta.type == "pins") {
+            if (f == ir::DeformTrackField::PinX || f == ir::DeformTrackField::PinY ||
+                f == ir::DeformTrackField::PinRotate) {
+                if (meta.item_ids.count(dprop.item_id) == 0) {
+                    diags_.add_error("E218",
+                                     "unknown pin '" + dprop.item_id + "' in deform[" +
+                                         std::to_string(dprop.index) + "] on node '" +
+                                         target_node_id + "'",
+                                     track.span);
+                    return;
+                }
+                valid = true;
+            }
+        }
+        if (!valid) {
+            diags_.add_error("E218",
+                             "deform property '" + track.property_name +
+                                 "' is not valid for " + meta.type + " deform[" +
+                                 std::to_string(dprop.index) + "] on node '" + target_node_id + "'",
+                             track.span);
+        }
+    }
+
+    template <typename ResolvePathFn>
+    std::vector<EvaluatedDeform> eval_deform_list(size_t node_idx,
+                                                  const std::vector<ir::DeformIR>& deform_irs,
+                                                  const WorldBounds& ref_bounds,
+                                                  const ScopeFrame& scope,
+                                                  std::string_view node_id,
+                                                  const ResolvePathFn& resolve_path_fn) {
+        std::vector<EvaluatedDeform> out;
+        out.reserve(deform_irs.size());
+
+        ScopeFrame bscope = scope;
+        bscope.ref_w = ref_bounds.w;
+        bscope.ref_h = ref_bounds.h;
+        auto hctx = make_expr_ctx(bscope, expr::Axis::Horizontal, true);
+        auto vctx = make_expr_ctx(bscope, expr::Axis::Vertical, true);
+        auto dctx = make_expr_ctx(bscope, expr::Axis::Diagonal, true);
+
+        ScopeFrame rscope = scope;
+        rscope.ref_w = 1.0;
+        rscope.ref_h = 1.0;
+        auto rctx = make_expr_ctx(rscope, expr::Axis::Horizontal, true);
+
+        for (size_t di = 0; di < deform_irs.size(); ++di) {
+            const std::string pfx = "deform[" + std::to_string(di) + "].";
+            auto eval_len = [&](const std::optional<ir::LengthProp>& prop, const char* member,
+                                const expr::ExprContext& ctx, double def_val) -> double {
+                if (const auto* tr = find_track(scope, node_id, pfx + member)) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_length(*tr, scope.sampled_time_sec, ctx, bv).value_or(def_val);
+                }
+                return prop ? eval_length_prop(*prop, ctx).value_or(def_val) : def_val;
+            };
+            auto eval_num = [&](const std::optional<ir::NumberProp>& prop, const char* member,
+                                double def_val) -> double {
+                if (const auto* tr = find_track(scope, node_id, pfx + member)) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_number_prop(*prop, hctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(def_val);
+                }
+                return prop ? eval_number_prop(*prop, hctx).value_or(def_val) : def_val;
+            };
+            auto eval_ratio = [&](const std::optional<ir::NumberProp>& prop, const char* member,
+                                  double def_val) -> double {
+                if (const auto* tr = find_track(scope, node_id, pfx + member)) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_length_prop(*prop, rctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_length(*tr, scope.sampled_time_sec, rctx, bv).value_or(def_val);
+                }
+                return prop ? eval_length_prop(*prop, rctx).value_or(def_val) : def_val;
+            };
+            auto eval_ang = [&](const std::optional<ir::AngleProp>& prop, const char* member,
+                                double def_val) -> double {
+                if (const auto* tr = find_track(scope, node_id, pfx + member)) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = prop ? eval_angle_prop(*prop, hctx).value_or(def_val) : def_val;
+                    }
+                    return eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(def_val);
+                }
+                return prop ? eval_angle_prop(*prop, hctx).value_or(def_val) : def_val;
+            };
+
+            const auto& dv = deform_irs[di].value;
+            if (const auto* sw = std::get_if<ir::SwayDeformIR>(&dv)) {
+                EvaluatedSwayDeform ed;
+                ed.amplitude = eval_len(sw->amplitude, "amplitude",
+                                        sw->axis == ir::DeformAxis::Y ? vctx : hctx, 0.0);
+                ed.anchor = sw->anchor;
+                ed.axis = sw->axis;
+                ed.power = eval_num(sw->power, "power", 2.0);
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* wv = std::get_if<ir::WaveDeformIR>(&dv)) {
+                EvaluatedWaveDeform ed;
+                ed.amplitude = eval_len(wv->amplitude, "amplitude",
+                                        wv->axis == ir::DeformAxis::X ? hctx : vctx, 0.0);
+                ed.frequency = eval_num(wv->frequency, "frequency", 1.0);
+                ed.phase_deg = eval_ang(wv->phase, "phase", 0.0);
+                ed.fade = wv->fade;
+                ed.axis = wv->axis;
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* bd = std::get_if<ir::BendDeformIR>(&dv)) {
+                EvaluatedBendDeform ed;
+                ed.angle_deg = eval_ang(bd->angle, "angle", 0.0);
+                ed.axis = bd->axis;
+                ed.anchor = bd->anchor;
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* bg = std::get_if<ir::BulgeDeformIR>(&dv)) {
+                EvaluatedBulgeDeform ed;
+                ed.amount = eval_num(bg->amount, "amount", 0.0);
+                ed.axis = bg->axis;
+                ed.center = eval_ratio(bg->center, "center", 0.5);
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* tp = std::get_if<ir::TaperDeformIR>(&dv)) {
+                EvaluatedTaperDeform ed;
+                ed.amount = eval_num(tp->amount, "amount", 0.0);
+                ed.axis = tp->axis;
+                ed.anchor = tp->anchor;
+                if (tp->center.has_value() || find_track(scope, node_id, pfx + "center")) {
+                    ed.center = eval_ratio(tp->center, "center", 0.5);
+                }
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* tw = std::get_if<ir::TwistDeformIR>(&dv)) {
+                EvaluatedTwistDeform ed;
+                ed.angle_deg = eval_ang(tw->angle, "angle", 0.0);
+                ed.axis = tw->axis;
+                ed.anchor = tw->anchor;
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* sk = std::get_if<ir::SkewDeformIR>(&dv)) {
+                EvaluatedSkewDeform ed;
+                ed.angle_deg = eval_ang(sk->angle, "angle", 0.0);
+                ed.axis = sk->axis;
+                ed.anchor = sk->anchor;
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* rg = std::get_if<ir::RoughenDeformIR>(&dv)) {
+                EvaluatedRoughenDeform ed;
+                ed.amount = eval_len(rg->amount, "amount", dctx, 0.0);
+                ed.detail = eval_num(rg->detail, "detail", 4.0);
+                ed.seed = rg->seed;
+                out.push_back(EvaluatedDeform{ed});
+            } else if (const auto* lat = std::get_if<ir::LatticeDeformIR>(&dv)) {
+                EvaluatedLatticeDeform ed;
+                ed.rows = lat->rows;
+                ed.cols = lat->cols;
+                ed.interpolation = lat->interpolation;
+                ed.points.reserve(lat->points.size());
+                for (const auto& pt : lat->points) {
+                    const std::string px_key = pfx + "points." + pt.id + ".x";
+                    const std::string py_key = pfx + "points." + pt.id + ".y";
+                    double px = 0.0, py = 0.0;
+                    if (const auto* tr = find_track(scope, node_id, px_key)) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) bv = eval_length_prop(pt.x, hctx).value_or(0.0);
+                        px = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
+                    } else {
+                        px = eval_length_prop(pt.x, hctx).value_or(0.0);
+                    }
+                    if (const auto* tr = find_track(scope, node_id, py_key)) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) bv = eval_length_prop(pt.y, vctx).value_or(0.0);
+                        py = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(0.0);
+                    } else {
+                        py = eval_length_prop(pt.y, vctx).value_or(0.0);
+                    }
+                    ed.points.push_back(Vec2{ref_bounds.x + px, ref_bounds.y + py});
+                }
+                out.push_back(EvaluatedDeform{std::move(ed)});
+            } else if (const auto* pn = std::get_if<ir::PinsDeformIR>(&dv)) {
+                EvaluatedPinsDeform ed;
+                ed.pins.reserve(pn->pins.size());
+                for (const auto& pin : pn->pins) {
+                    EvaluatedPinControl ep;
+                    const double rx = eval_length_prop(pin.rest_x, hctx).value_or(0.0);
+                    const double ry = eval_length_prop(pin.rest_y, vctx).value_or(0.0);
+                    ep.rest = Vec2{ref_bounds.x + rx, ref_bounds.y + ry};
+
+                    const std::string px_key = pfx + "pins." + pin.id + ".x";
+                    const std::string py_key = pfx + "pins." + pin.id + ".y";
+                    const std::string pr_key = pfx + "pins." + pin.id + ".rotate";
+                    double tx = rx;
+                    if (const auto* tr = find_track(scope, node_id, px_key)) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pin.x ? eval_length_prop(*pin.x, hctx).value_or(rx) : rx;
+                        }
+                        tx = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv).value_or(rx);
+                    } else if (pin.x) {
+                        tx = eval_length_prop(*pin.x, hctx).value_or(rx);
+                    }
+                    double ty = ry;
+                    if (const auto* tr = find_track(scope, node_id, py_key)) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pin.y ? eval_length_prop(*pin.y, vctx).value_or(ry) : ry;
+                        }
+                        ty = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv).value_or(ry);
+                    } else if (pin.y) {
+                        ty = eval_length_prop(*pin.y, vctx).value_or(ry);
+                    }
+                    ep.target = Vec2{ref_bounds.x + tx, ref_bounds.y + ty};
+
+                    if (pin.radius) {
+                        ep.radius = std::max(0.0, eval_length_prop(*pin.radius, dctx).value_or(0.0));
+                    }
+                    if (pin.weight) {
+                        ep.weight = std::max(1e-6, eval_number_prop(*pin.weight, hctx).value_or(1.0));
+                    }
+                    if (const auto* tr = find_track(scope, node_id, pr_key)) {
+                        std::optional<double> bv;
+                        if (track_uses_base(*tr)) {
+                            bv = pin.rotate ? eval_angle_prop(*pin.rotate, hctx).value_or(0.0) : 0.0;
+                        }
+                        ep.rotate_deg =
+                            eval_track_angle(*tr, scope.sampled_time_sec, hctx, bv).value_or(0.0);
+                    } else if (pin.rotate) {
+                        ep.rotate_deg = eval_angle_prop(*pin.rotate, hctx).value_or(0.0);
+                    }
+                    ed.pins.push_back(ep);
+                }
+                out.push_back(EvaluatedDeform{std::move(ed)});
+            } else if (const auto* sp = std::get_if<ir::SpineDeformIR>(&dv)) {
+                EvaluatedSpineDeform ed;
+                ed.rest_axis = sp->rest_axis;
+                ed.stretch = sp->stretch;
+                bool str_err = false;
+                const std::string gstr = eval_string_prop(sp->guide, hctx, &str_err);
+                if (!str_err) {
+                    std::vector<EvaluatedPathCommand> gcmds;
+                    if (resolve_path_fn(node_idx, gstr, sp->guide.span, gcmds)) {
+                        ed.guide = std::make_shared<ArcLengthPath>(gcmds);
+                    }
+                }
+                out.push_back(EvaluatedDeform{std::move(ed)});
+            }
+        }
+        return out;
+    }
+
     void validate_gradient_track(const EvaluatedNode& node, const ir::TrackIR& track,
                                  const ir::ParsedGradientTrackProp& gprop) {
         const EvaluatedPaint* paint = nullptr;
@@ -2435,6 +2784,12 @@ private:
             } else if (base_style && !base_style->effects.empty()) {
                 arena_[my_idx].node.effects = eval_effects(base_style->effects, scope, ir_node.id);
             }
+            arena_[my_idx].base_style = base_style;
+            arena_[my_idx].depth = depth;
+            if (!ir_node.deforms.empty()) {
+                arena_[my_idx].deform_irs = ir_node.deforms;
+                register_node_deforms_meta(scope, ir_node.id, ir_node.deforms);
+            }
             if (ir_node.clip_node) {
                 if (auto ev = evaluate_isolated_node(*ir_node.clip_node, scope, depth + 1)) {
                     arena_[my_idx].node.clip_node = std::make_shared<EvaluatedNode>(std::move(*ev));
@@ -2578,37 +2933,123 @@ private:
                 arena_[my_idx].node.payload = std::move(ep);
             } else if (const auto* path = std::get_if<ir::PathIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "path";
-                EvaluatedPath ep;
-                if (path->path.is_svg_d()) {
-                    const auto& d_prop = std::get<ir::StringProp>(path->path.data);
-                    bool str_err = false;
-                    const std::string d_str = eval_string_prop(d_prop, hctx, &str_err);
-                    if (!str_err) {
-                        std::string path_err;
-                        ep.commands = parse_svg_path_d_checked(d_str, path_err);
-                        if (!path_err.empty()) {
-                            diags_.add_error("E222", "invalid path 'd': " + path_err, d_prop.span);
-                        }
-                    }
+                if (path->path.is_segments()) {
+                    arena_[my_idx].deferred_path_ir = *path;
+                    arena_[my_idx].node.payload = EvaluatedPath{};
                 } else {
-                    for (const auto& cmd : std::get<std::vector<ir::PathCommandIR>>(path->path.data)) {
-                        ep.commands.push_back(EvaluatedPathCommand{
-                            cmd.op,
-                            eval_number_prop(cmd.x1, hctx).value_or(0.0),
-                            eval_number_prop(cmd.y1, vctx).value_or(0.0),
-                            eval_number_prop(cmd.x2, hctx).value_or(0.0),
-                            eval_number_prop(cmd.y2, vctx).value_or(0.0),
-                            eval_number_prop(cmd.x, hctx).value_or(0.0),
-                            eval_number_prop(cmd.y, vctx).value_or(0.0),
-                        });
+                    EvaluatedPath ep;
+                    if (path->path.is_svg_d()) {
+                        const auto& d_prop = std::get<ir::StringProp>(path->path.data);
+                        bool str_err = false;
+                        const std::string d_str = eval_string_prop(d_prop, hctx, &str_err);
+                        if (!str_err) {
+                            std::string path_err;
+                            ep.commands = parse_svg_path_d_checked(d_str, path_err);
+                            if (!path_err.empty()) {
+                                diags_.add_error("E222", "invalid path 'd': " + path_err,
+                                                 d_prop.span);
+                            }
+                        }
+                    } else if (path->path.is_command_table()) {
+                        for (const auto& cmd :
+                             std::get<std::vector<ir::PathCommandIR>>(path->path.data)) {
+                            ep.commands.push_back(EvaluatedPathCommand{
+                                cmd.op,
+                                eval_number_prop(cmd.x1, hctx).value_or(0.0),
+                                eval_number_prop(cmd.y1, vctx).value_or(0.0),
+                                eval_number_prop(cmd.x2, hctx).value_or(0.0),
+                                eval_number_prop(cmd.y2, vctx).value_or(0.0),
+                                eval_number_prop(cmd.x, hctx).value_or(0.0),
+                                eval_number_prop(cmd.y, vctx).value_or(0.0),
+                            });
+                        }
+                    } else if (path->path.is_points()) {
+                        const auto& ppts = std::get<ir::PathPointsIR>(path->path.data);
+                        std::vector<EvaluatedSplinePoint> epts;
+                        epts.reserve(ppts.points.size());
+                        std::unordered_set<std::string> pid_set;
+                        for (const auto& pt : ppts.points) {
+                            double px = 0.0;
+                            double py = 0.0;
+                            if (pt.point_ref.has_value()) {
+                                const Vec2 v =
+                                    resolve_point_var(scope, *pt.point_ref).value_or(Vec2{0, 0});
+                                px = v.x;
+                                py = v.y;
+                            } else {
+                                px = eval_length_prop(pt.x, hctx).value_or(0.0);
+                                py = eval_length_prop(pt.y, vctx).value_or(0.0);
+                            }
+                            if (const auto* tr =
+                                    find_track(scope, ir_node.id, "points." + pt.id + ".x")) {
+                                std::optional<double> bv =
+                                    track_uses_base(*tr) ? std::optional<double>(px) : std::nullopt;
+                                px = eval_track_length(*tr, scope.sampled_time_sec, hctx, bv)
+                                         .value_or(px);
+                            }
+                            if (const auto* tr =
+                                    find_track(scope, ir_node.id, "points." + pt.id + ".y")) {
+                                std::optional<double> bv =
+                                    track_uses_base(*tr) ? std::optional<double>(py) : std::nullopt;
+                                py = eval_track_length(*tr, scope.sampled_time_sec, vctx, bv)
+                                         .value_or(py);
+                            }
+
+                            auto eval_opt_handle = [&](const std::optional<ir::LengthProp>& hx,
+                                                       const std::optional<ir::LengthProp>& hy,
+                                                       const std::string& sx,
+                                                       const std::string& sy)
+                                -> std::optional<Vec2> {
+                                const auto* trx = find_track(scope, ir_node.id, sx);
+                                const auto* try_ = find_track(scope, ir_node.id, sy);
+                                if (!hx && !hy && !trx && !try_) return std::nullopt;
+                                double vx = hx ? eval_length_prop(*hx, hctx).value_or(0.0) : 0.0;
+                                double vy = hy ? eval_length_prop(*hy, vctx).value_or(0.0) : 0.0;
+                                if (trx) {
+                                    std::optional<double> bv = track_uses_base(*trx)
+                                                                   ? std::optional<double>(vx)
+                                                                   : std::nullopt;
+                                    vx = eval_track_length(*trx, scope.sampled_time_sec, hctx, bv)
+                                             .value_or(vx);
+                                }
+                                if (try_) {
+                                    std::optional<double> bv = track_uses_base(*try_)
+                                                                   ? std::optional<double>(vy)
+                                                                   : std::nullopt;
+                                    vy = eval_track_length(*try_, scope.sampled_time_sec, vctx, bv)
+                                             .value_or(vy);
+                                }
+                                return Vec2{vx, vy};
+                            };
+
+                            EvaluatedSplinePoint esp;
+                            esp.pos = Vec2{px, py};
+                            esp.in_rel = eval_opt_handle(pt.in_x, pt.in_y,
+                                                         "points." + pt.id + ".in_x",
+                                                         "points." + pt.id + ".in_y");
+                            esp.out_rel = eval_opt_handle(pt.out_x, pt.out_y,
+                                                          "points." + pt.id + ".out_x",
+                                                          "points." + pt.id + ".out_y");
+                            epts.push_back(esp);
+                            pid_set.insert(pt.id);
+                        }
+                        if (!ir_node.id.empty()) {
+                            const std::string qpath =
+                                scope.track_prefix.empty()
+                                    ? ir_node.id
+                                    : (scope.track_prefix + "." + ir_node.id);
+                            path_point_ids_[ir_node.id] = pid_set;
+                            path_point_ids_[qpath] = std::move(pid_set);
+                        }
+                        ep.commands = build_spline_path_commands(epts, ppts.curve, ppts.closed);
                     }
+                    const WorldBounds lb = compute_path_bounds(ep.commands);
+                    arena_[my_idx].node.local_bounds = lb;
+                    ep.fill = resolve_fill(path->fill, base_style, lb, scope, ir_node.id, hctx);
+                    ep.stroke =
+                        resolve_stroke(path->stroke, base_style, lb, scope, ir_node.id, ep.fill);
+                    arena_[my_idx].node.payload = std::move(ep);
                 }
-                const WorldBounds lb = compute_path_bounds(ep.commands);
-                arena_[my_idx].node.local_bounds = lb;
-                ep.fill = resolve_fill(path->fill, base_style, lb, scope, ir_node.id, hctx);
-                ep.stroke =
-                    resolve_stroke(path->stroke, base_style, lb, scope, ir_node.id, ep.fill);
-                arena_[my_idx].node.payload = std::move(ep);
             } else if (const auto* txt = std::get_if<ir::TextIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "text";
                 EvaluatedText et;
@@ -2682,9 +3123,24 @@ private:
 
                 WorldBounds lb{};
                 if (txt->path.has_value()) {
-                    et.on_path = true;
                     bool str_err = false;
                     const std::string path_str = eval_string_prop(*txt->path, hctx, &str_err);
+                    std::string_view trimmed_p = path_str;
+                    while (!trimmed_p.empty() && (trimmed_p.front() == ' ' || trimmed_p.front() == '\t')) {
+                        trimmed_p.remove_prefix(1);
+                    }
+                    if (!str_err && trimmed_p.starts_with('#')) {
+                        et.on_path = true;
+                        arena_[my_idx].deferred_text_ir = *txt;
+                        arena_[my_idx].node.payload = std::move(et);
+                        if (arena_[my_idx].has_explicit_bounds) {
+                            eval_custom_anchors(ir_node.anchors, WorldBounds{}, scope,
+                                                arena_[my_idx].node.anchors);
+                        }
+                        indices.push_back(my_idx);
+                        continue;
+                    }
+                    et.on_path = true;
                     std::string path_err;
                     const auto cmds = str_err ? std::vector<EvaluatedPathCommand>{}
                                               : parse_svg_path_d_checked(path_str, path_err);
@@ -2931,6 +3387,7 @@ private:
                         comp_scope.ref_h = scope.ref_h;
                         comp_scope.tracks = scope.tracks;
                         comp_scope.sampled_time_sec = scope.sampled_time_sec;
+                        comp_scope.duration_sec = scope.duration_sec;
 
                         bind_graphic_params(*comp->second, use->with, {}, scope, comp_scope,
                                             *scope.project, use->ref_span);
@@ -3040,7 +3497,20 @@ private:
                     }
                 }
 
-                // Pre-parse path curve for `mode: path`.
+                // Pre-parse path curve for `mode: path` (defer live `#path_id` refs).
+                if (pat->mode == ir::PatternMode::Path && pat->path.has_value()) {
+                    bool str_err = false;
+                    const std::string pstr = eval_string_prop(*pat->path, hctx, &str_err);
+                    std::string_view trimmed_p = pstr;
+                    while (!trimmed_p.empty() && (trimmed_p.front() == ' ' || trimmed_p.front() == '\t')) {
+                        trimmed_p.remove_prefix(1);
+                    }
+                    if (!str_err && trimmed_p.starts_with('#')) {
+                        arena_[my_idx].deferred_pattern_ir = *pat;
+                        indices.push_back(my_idx);
+                        continue;
+                    }
+                }
                 std::optional<ArcLengthPath> arc_path;
                 double path_start_off = 0.0;
                 double path_end_off = 0.0;
@@ -3581,11 +4051,534 @@ private:
             diags_.add_error("E404", "circular anchor dependency: " + cycle, span);
         };
 
+        std::function<void(size_t)> resolve_geometry;
         std::function<void(size_t)> resolve_bounds;
         std::function<void(size_t)> resolve_local;
         std::function<void(size_t)> resolve_world;
 
+        auto extract_primitive_path =
+            [](const EvaluatedNode::Payload& payload, std::vector<EvaluatedPathCommand>& out_cmds,
+               std::optional<EvaluatedPaint>& out_fill,
+               std::optional<EvaluatedStroke>& out_stroke) -> bool {
+            if (const auto* p = std::get_if<EvaluatedPath>(&payload)) {
+                out_cmds = p->commands;
+                out_fill = p->fill;
+                out_stroke = p->stroke;
+                return true;
+            }
+            if (const auto* r = std::get_if<EvaluatedRect>(&payload)) {
+                out_cmds = rect_to_path_commands(*r);
+                out_fill = r->fill;
+                out_stroke = r->stroke;
+                return true;
+            }
+            if (const auto* c = std::get_if<EvaluatedCircle>(&payload)) {
+                out_cmds = circle_to_path_commands(*c);
+                out_fill = c->fill;
+                out_stroke = c->stroke;
+                return true;
+            }
+            if (const auto* e = std::get_if<EvaluatedEllipse>(&payload)) {
+                out_cmds = ellipse_to_path_commands(*e);
+                out_fill = e->fill;
+                out_stroke = e->stroke;
+                return true;
+            }
+            if (const auto* l = std::get_if<EvaluatedLine>(&payload)) {
+                out_cmds = line_to_path_commands(*l);
+                out_fill = std::nullopt;
+                out_stroke = l->stroke;
+                return true;
+            }
+            if (const auto* poly = std::get_if<EvaluatedPolygon>(&payload)) {
+                out_cmds = polygon_to_path_commands(*poly);
+                out_fill = poly->fill;
+                out_stroke = poly->stroke;
+                return true;
+            }
+            return false;
+        };
+
+        auto resolve_path_ref = [&](size_t from_idx, std::string_view raw_ref,
+                                    const SourceSpan& span,
+                                    std::vector<EvaluatedPathCommand>& out_cmds) -> bool {
+            while (!raw_ref.empty() && (raw_ref.front() == ' ' || raw_ref.front() == '\t')) {
+                raw_ref.remove_prefix(1);
+            }
+            while (!raw_ref.empty() && (raw_ref.back() == ' ' || raw_ref.back() == '\t')) {
+                raw_ref.remove_suffix(1);
+            }
+            if (!raw_ref.starts_with('#')) {
+                std::string path_err;
+                out_cmds = parse_svg_path_d_checked(raw_ref, path_err);
+                if (!path_err.empty()) {
+                    diags_.add_error("E222", "invalid SVG path: " + path_err, span);
+                    return false;
+                }
+                return true;
+            }
+
+            const std::string_view target_path = raw_ref.substr(1);
+            const auto dep_opt = find_anchor_target(from_idx, target_path);
+            if (!dep_opt.has_value()) {
+                diags_.add_error("E405",
+                                 "unknown path reference '#" + std::string(target_path) + "'",
+                                 span);
+                return false;
+            }
+            const size_t dep = *dep_opt;
+            if (arena_[dep].geom_state == 1) {
+                emit_cycle(dep, span);
+                return false;
+            }
+            resolve_geometry(dep);
+            if (arena_[dep].node.type_name != "path") {
+                diags_.add_error("E222",
+                                 "path reference '#" + std::string(target_path) +
+                                     "' must target a 'path' node (got '" +
+                                     arena_[dep].node.type_name + "')",
+                                 span);
+                return false;
+            }
+            const auto* dep_path = std::get_if<EvaluatedPath>(&arena_[dep].node.payload);
+            if (!dep_path) return false;
+
+            const size_t my_parent = arena_[from_idx].parent_idx;
+            Matrix3x3 rel = Matrix3x3::identity();
+            if (arena_[dep].parent_idx == my_parent) {
+                if (arena_[dep].local_state == 1) {
+                    emit_cycle(dep, span);
+                    return false;
+                }
+                resolve_local(dep);
+                rel = arena_[dep].node.local_transform;
+            } else {
+                if (arena_[dep].world_state == 1 ||
+                    (my_parent != kInvalidArenaIdx && arena_[my_parent].world_state == 1)) {
+                    emit_cycle(arena_[dep].world_state == 1 ? dep : my_parent, span);
+                    return false;
+                }
+                Matrix3x3 parent_inv = Matrix3x3::identity();
+                if (my_parent != kInvalidArenaIdx) {
+                    resolve_world(my_parent);
+                    parent_inv = arena_[my_parent].node.world_transform.inverse();
+                }
+                resolve_world(dep);
+                rel = Matrix3x3::multiply(parent_inv, arena_[dep].node.world_transform);
+            }
+            out_cmds = transform_path_commands(dep_path->commands, rel);
+            return true;
+        };
+
+        resolve_geometry = [&](size_t idx) {
+            if (arena_[idx].geom_state == 2) return;
+            if (arena_[idx].geom_state == 1) {
+                emit_cycle(idx, SourceSpan{});
+                return;
+            }
+            arena_[idx].geom_state = 1;
+            dfs_stack.push_back(idx);
+
+            // 1. Deferred composed `path.segments:`
+            if (arena_[idx].deferred_path_ir.has_value()) {
+                const ir::PathIR path_ir = *arena_[idx].deferred_path_ir;
+                arena_[idx].deferred_path_ir.reset();
+                const ScopeFrame scope = arena_[idx].scope_snapshot;
+                const std::string node_id = arena_[idx].node.id;
+                const ir::StyleIR* base_style = arena_[idx].base_style;
+                auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+
+                const auto& psegs = std::get<ir::PathSegmentsIR>(path_ir.path.data);
+                std::vector<std::vector<EvaluatedPathCommand>> resolved_segs;
+                resolved_segs.reserve(psegs.segments.size());
+                for (const auto& seg : psegs.segments) {
+                    bool str_err = false;
+                    const std::string rstr = eval_string_prop(seg.ref, hctx, &str_err);
+                    if (str_err) continue;
+                    std::vector<EvaluatedPathCommand> scmds;
+                    if (!resolve_path_ref(idx, rstr, seg.ref.span, scmds)) continue;
+                    if (seg.range_start.has_value() && seg.range_end.has_value()) {
+                        ArcLengthPath arc(scmds);
+                        ScopeFrame rscope = scope;
+                        rscope.ref_w = arc.total_length();
+                        auto rctx = make_expr_ctx(rscope, expr::Axis::Horizontal, true);
+                        const double s0 = eval_length_prop(*seg.range_start, rctx).value_or(0.0);
+                        const double s1 =
+                            eval_length_prop(*seg.range_end, rctx).value_or(arc.total_length());
+                        scmds = slice_path_commands(scmds, s0, s1);
+                    }
+                    bool do_rev = false;
+                    if (seg.reverse.is_literal()) {
+                        do_rev = *seg.reverse.as_literal();
+                    } else {
+                        auto ev = expr::eval_expression(seg.reverse.as_expr()->text,
+                                                        seg.reverse.span, hctx);
+                        if (ev.ok() && ev.value().is_bool()) do_rev = ev.value().as_bool();
+                    }
+                    if (do_rev) {
+                        scmds = reverse_path_commands(scmds);
+                    }
+                    resolved_segs.push_back(std::move(scmds));
+                }
+
+                EvaluatedPath ep;
+                ep.commands = stitch_path_segments(resolved_segs, psegs.closed);
+                const WorldBounds lb = compute_path_commands_bounds(ep.commands);
+                arena_[idx].node.local_bounds = lb;
+                ep.fill = resolve_fill(path_ir.fill, base_style, lb, scope, node_id, hctx);
+                ep.stroke = resolve_stroke(path_ir.stroke, base_style, lb, scope, node_id, ep.fill);
+                arena_[idx].node.payload = std::move(ep);
+                if (!arena_[idx].custom_anchor_irs.empty()) {
+                    arena_[idx].node.anchors.clear();
+                    eval_custom_anchors(arena_[idx].custom_anchor_irs, lb, scope,
+                                        arena_[idx].node.anchors);
+                }
+            }
+
+            // 2. Deferred curved `text.path: #path_id`
+            if (arena_[idx].deferred_text_ir.has_value()) {
+                const ir::TextIR txt = *arena_[idx].deferred_text_ir;
+                arena_[idx].deferred_text_ir.reset();
+                const ScopeFrame scope = arena_[idx].scope_snapshot;
+                const std::string node_id = arena_[idx].node.id;
+                const ir::StyleIR* base_style = arena_[idx].base_style;
+                auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+
+                EvaluatedText et = std::get<EvaluatedText>(arena_[idx].node.payload);
+                bool str_err = false;
+                const std::string path_str = eval_string_prop(*txt.path, hctx, &str_err);
+                std::vector<EvaluatedPathCommand> cmds;
+                if (!str_err) {
+                    resolve_path_ref(idx, path_str, txt.path->span, cmds);
+                }
+                ArcLengthPath arc(cmds);
+                ScopeFrame path_scope = scope;
+                path_scope.ref_w = arc.total_length();
+                auto pctx = make_expr_ctx(path_scope, expr::Axis::Horizontal, true);
+                if (const auto* tr = find_track(scope, node_id, "start_offset")) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = txt.start_offset ? eval_length_prop(*txt.start_offset, pctx).value_or(0.0)
+                                              : 0.0;
+                    }
+                    et.start_offset_px =
+                        eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
+                } else if (txt.start_offset) {
+                    et.start_offset_px = eval_length_prop(*txt.start_offset, pctx).value_or(0.0);
+                }
+
+                TextFontMetrics fm{};
+                std::vector<GlyphMetricInfo> glyphs;
+                measurer_->measure_glyphs(et.font_path, et.size_px, et.content, et.letter_spacing,
+                                          fm, glyphs);
+                double total_w = 0.0;
+                for (const auto& g : glyphs) total_w += g.advance;
+                double s0 = et.start_offset_px;
+                if (et.text_align == ir::TextAlign::Center) s0 -= total_w * 0.5;
+                else if (et.text_align == ir::TextAlign::Right) s0 -= total_w;
+
+                double cursor = 0.0;
+                bool any_glyph = false;
+                WorldBounds lb{};
+                const double gh = std::max(et.size_px, fm.ascent - fm.descent);
+                for (const auto& g : glyphs) {
+                    const double s_mid = s0 + cursor + g.advance * 0.5;
+                    cursor += g.advance;
+                    if (g.utf8.empty() || g.utf8 == " " || g.utf8 == "\t" || g.utf8 == "\n") {
+                        continue;
+                    }
+                    double s_eff =
+                        (txt.side == ir::TextPathSide::Right) ? (arc.total_length() - s_mid) : s_mid;
+                    bool vis = false;
+                    PathSample ps = arc.sample(s_eff, txt.path_overflow, vis);
+                    if (!vis) continue;
+                    double ang = ps.angle_deg + (txt.side == ir::TextPathSide::Right ? 180.0 : 0.0);
+                    et.placed_glyphs.push_back(
+                        EvaluatedPlacedGlyph{g.utf8, ps.pos.x, ps.pos.y, ang, g.advance, fm.ascent});
+                    Matrix3x3 gm = Matrix3x3::multiply(
+                        Matrix3x3::translate(ps.pos.x, ps.pos.y),
+                        Matrix3x3::multiply(Matrix3x3::rotate_deg(ang),
+                                            Matrix3x3::translate(-g.advance * 0.5, -fm.ascent)));
+                    const WorldBounds gb = gm.transform_bounds(WorldBounds{0.0, 0.0, g.advance, gh});
+                    lb = any_glyph ? union_bounds(lb, gb) : gb;
+                    any_glyph = true;
+                }
+                if (!any_glyph) lb = WorldBounds{0.0, 0.0, 0.0, et.size_px};
+
+                arena_[idx].node.local_bounds = lb;
+                et.fill = resolve_fill(txt.fill, base_style, lb, scope, node_id, hctx);
+                et.stroke = resolve_stroke(txt.stroke, base_style, lb, scope, node_id, et.fill);
+                arena_[idx].node.payload = std::move(et);
+                if (!arena_[idx].custom_anchor_irs.empty()) {
+                    arena_[idx].node.anchors.clear();
+                    eval_custom_anchors(arena_[idx].custom_anchor_irs, lb, scope,
+                                        arena_[idx].node.anchors);
+                }
+            }
+
+            // 3. Deferred `pattern` (`mode: path` with `#path_id`)
+            if (arena_[idx].deferred_pattern_ir.has_value()) {
+                const ir::PatternIR pat = *arena_[idx].deferred_pattern_ir;
+                arena_[idx].deferred_pattern_ir.reset();
+                const ScopeFrame scope = arena_[idx].scope_snapshot;
+                const std::string node_id = arena_[idx].node.id;
+                const int pat_depth = arena_[idx].depth;
+                auto hctx = make_expr_ctx(scope, expr::Axis::Horizontal, true);
+
+                constexpr size_t kMaxPatternInstances = 4096;
+                size_t total_count = 0;
+                const double c_val = pat.count ? eval_number_prop(*pat.count, hctx).value_or(0.0) : 0.0;
+                if (c_val < 0.0 || c_val > static_cast<double>(kMaxPatternInstances)) {
+                    diags_.add_error("E407", "pattern count must be between 0 and 4096", pat.span);
+                } else {
+                    total_count = static_cast<size_t>(std::llround(c_val));
+                }
+
+                bool str_err = false;
+                const std::string pstr = eval_string_prop(*pat.path, hctx, &str_err);
+                std::vector<EvaluatedPathCommand> pcmds;
+                if (!str_err) {
+                    resolve_path_ref(idx, pstr, pat.path->span, pcmds);
+                }
+                ArcLengthPath arc_path(pcmds);
+                ScopeFrame pscope = scope;
+                pscope.ref_w = arc_path.total_length();
+                auto pctx = make_expr_ctx(pscope, expr::Axis::Horizontal, true);
+                double path_start_off = 0.0;
+                double path_end_off = arc_path.total_length();
+                if (const auto* tr = find_track(scope, node_id, "start_offset")) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = pat.start_offset ? eval_length_prop(*pat.start_offset, pctx).value_or(0.0)
+                                              : 0.0;
+                    }
+                    path_start_off =
+                        eval_track_length(*tr, scope.sampled_time_sec, pctx, bv).value_or(0.0);
+                } else if (pat.start_offset) {
+                    path_start_off = eval_length_prop(*pat.start_offset, pctx).value_or(0.0);
+                }
+                if (const auto* tr = find_track(scope, node_id, "end_offset")) {
+                    std::optional<double> bv;
+                    if (track_uses_base(*tr)) {
+                        bv = pat.end_offset
+                                 ? eval_length_prop(*pat.end_offset, pctx)
+                                       .value_or(arc_path.total_length())
+                                 : arc_path.total_length();
+                    }
+                    path_end_off = eval_track_length(*tr, scope.sampled_time_sec, pctx, bv)
+                                       .value_or(arc_path.total_length());
+                } else if (pat.end_offset) {
+                    path_end_off = eval_length_prop(*pat.end_offset, pctx)
+                                       .value_or(arc_path.total_length());
+                }
+                if (total_count > 1 && !arc_path.empty() &&
+                    path_end_off <= path_start_off + 1e-9) {
+                    const std::string pat_label =
+                        node_id.empty() ? std::string("<unnamed>") : node_id;
+                    diags_.add_warning(
+                        "W411",
+                        "pattern '" + pat_label + "' end_offset (" +
+                            std::to_string(std::lround(path_end_off)) + "px) <= start_offset (" +
+                            std::to_string(std::lround(path_start_off)) + "px); all " +
+                            std::to_string(total_count) + " instances collapse to start_offset",
+                        pat.end_offset ? pat.end_offset->span : pat.span);
+                }
+
+                std::unordered_set<size_t> skip_set(pat.skip.begin(), pat.skip.end());
+                std::unordered_map<size_t, const ir::PatternOverrideIR*> ov_map;
+                for (const auto& ov : pat.overrides) ov_map[ov.index] = &ov;
+
+                const std::string pat_prefix =
+                    node_id.empty()
+                        ? scope.track_prefix
+                        : (scope.track_prefix.empty() ? node_id : (scope.track_prefix + "." + node_id));
+
+                std::vector<size_t> ch;
+                ch.reserve(total_count);
+                if (pat.template_node) {
+                    for (size_t i = 0; i < total_count; ++i) {
+                        if (skip_set.count(i) > 0) continue;
+                        const double t_norm =
+                            (total_count > 1)
+                                ? (static_cast<double>(i) / static_cast<double>(total_count - 1))
+                                : 0.0;
+                        const double s = path_start_off + (path_end_off - path_start_off) * t_norm;
+                        bool vis = false;
+                        const PathSample ps =
+                            arc_path.sample(s, ir::TextPathOverflow::Extend, vis);
+                        const double extra_rot = pat.align_rotation ? ps.angle_deg : 0.0;
+
+                        ScopeFrame inst_scope = scope;
+                        inst_scope.track_prefix = pat_prefix;
+                        inst_scope.params["i"] = expr::ExprValue::number(static_cast<double>(i));
+                        inst_scope.params["count"] =
+                            expr::ExprValue::number(static_cast<double>(total_count));
+                        inst_scope.params["t"] = expr::ExprValue::number(t_norm);
+                        inst_scope.params["step_x"] =
+                            expr::ExprValue::length(ps.pos.x, expr::LengthUnit::Px);
+                        inst_scope.params["step_y"] =
+                            expr::ExprValue::length(ps.pos.y, expr::LengthUnit::Px);
+                        inst_scope.params["angle"] = expr::ExprValue::angle(ps.angle_deg);
+
+                        ir::NodeIR inst_ir = *pat.template_node;
+                        inst_ir.id = std::to_string(i);
+                        if (auto oit = ov_map.find(i); oit != ov_map.end()) {
+                            const ir::PatternOverrideIR& ov = *oit->second;
+                            if (ov.x) inst_ir.x = ov.x;
+                            if (ov.y) inst_ir.y = ov.y;
+                            if (ov.rotate) inst_ir.rotate = ov.rotate;
+                            if (ov.scale) inst_ir.scale = ov.scale;
+                            if (ov.opacity) inst_ir.opacity = ov.opacity;
+                            if (ov.visible) inst_ir.visible = ov.visible;
+                            if (ov.fill) {
+                                if (auto* p = std::get_if<ir::RectIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::CircleIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::EllipseIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::PolygonIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::PathIR>(&inst_ir.payload)) p->fill = ov.fill;
+                                else if (auto* p = std::get_if<ir::TextIR>(&inst_ir.payload)) p->fill = ov.fill;
+                            }
+                            if (!ov.with.empty()) {
+                                if (auto* u = std::get_if<ir::UseIR>(&inst_ir.payload)) {
+                                    for (const auto& wb : ov.with) {
+                                        bool replaced = false;
+                                        for (auto& existing : u->with) {
+                                            if (existing.name == wb.name) {
+                                                existing = wb;
+                                                replaced = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!replaced) u->with.push_back(wb);
+                                    }
+                                }
+                            }
+                        }
+
+                        std::vector<ir::NodeIR> single{std::move(inst_ir)};
+                        std::vector<size_t> built =
+                            build_arena_list(single, inst_scope, idx, pat_depth + 1);
+                        for (size_t cidx : built) {
+                            arena_[cidx].node.path_sample =
+                                EvaluatedPathSample{s, ps.pos, ps.pos, ps.angle_deg, ps.angle_deg};
+                            if (!arena_[cidx].anchor_link.has_value()) {
+                                arena_[cidx].local_x += ps.pos.x;
+                                arena_[cidx].local_y += ps.pos.y;
+                                arena_[cidx].local_rotate += extra_rot;
+                            }
+                            arena_[idx].child_by_id[arena_[cidx].node.id] = cidx;
+                            ch.push_back(cidx);
+                        }
+                    }
+                }
+                arena_[idx].child_indices = std::move(ch);
+            }
+
+            // 4. Apply ordered `deform:` stack on vector primitives or groups (`group`, `use`, `polymesh`)
+            if (!arena_[idx].deform_irs.empty()) {
+                const std::vector<ir::DeformIR> def_irs = std::move(arena_[idx].deform_irs);
+                arena_[idx].deform_irs.clear();
+                const ScopeFrame scope = arena_[idx].scope_snapshot;
+                const std::string node_id = arena_[idx].node.id;
+
+                std::vector<EvaluatedPathCommand> base_cmds;
+                std::optional<EvaluatedPaint> base_fill;
+                std::optional<EvaluatedStroke> base_stroke;
+                if (extract_primitive_path(arena_[idx].node.payload, base_cmds, base_fill,
+                                           base_stroke)) {
+                    const WorldBounds ref_b = compute_path_commands_bounds(base_cmds);
+                    const auto eval_defs = eval_deform_list(idx, def_irs, ref_b, scope, node_id,
+                                                            resolve_path_ref);
+                    const bool prefer_arc = (arena_[idx].node.type_name == "path" ||
+                                             arena_[idx].node.type_name == "line");
+                    EvaluatedPath ep;
+                    ep.commands = apply_deforms_to_path(base_cmds, eval_defs, prefer_arc);
+                    ep.fill = std::move(base_fill);
+                    ep.stroke = std::move(base_stroke);
+                    const WorldBounds lb = compute_path_commands_bounds(ep.commands);
+                    arena_[idx].node.local_bounds = lb;
+                    arena_[idx].node.payload = std::move(ep);
+                    if (!arena_[idx].custom_anchor_irs.empty()) {
+                        arena_[idx].node.anchors.clear();
+                        eval_custom_anchors(arena_[idx].custom_anchor_irs, lb, scope,
+                                            arena_[idx].node.anchors);
+                    }
+                } else if (std::holds_alternative<EvaluatedGroup>(arena_[idx].node.payload)) {
+                    // Ensure all descendant geometry is resolved first.
+                    std::function<void(size_t)> resolve_sub = [&](size_t cidx) {
+                        resolve_geometry(cidx);
+                        const auto children_copy = arena_[cidx].child_indices;
+                        for (size_t gc : children_copy) resolve_sub(gc);
+                    };
+                    const auto root_ch = arena_[idx].child_indices;
+                    for (size_t cidx : root_ch) resolve_sub(cidx);
+
+                    // Compute group undeformed bounds in group-local space.
+                    WorldBounds group_b{};
+                    std::function<void(size_t, const Matrix3x3&)> accum_bounds =
+                        [&](size_t cidx, const Matrix3x3& to_grp) {
+                            resolve_local(cidx);
+                            const Matrix3x3 m =
+                                Matrix3x3::multiply(to_grp, arena_[cidx].node.local_transform);
+                            if (std::holds_alternative<EvaluatedGroup>(arena_[cidx].node.payload)) {
+                                for (size_t gc : arena_[cidx].child_indices) accum_bounds(gc, m);
+                            } else {
+                                group_b = union_bounds(
+                                    group_b, m.transform_bounds(arena_[cidx].node.local_bounds));
+                            }
+                        };
+                    for (size_t cidx : arena_[idx].child_indices) {
+                        accum_bounds(cidx, Matrix3x3::identity());
+                    }
+
+                    const auto eval_defs = eval_deform_list(idx, def_irs, group_b, scope, node_id,
+                                                            resolve_path_ref);
+                    WorldBounds cur_b = group_b;
+                    for (const auto& def : eval_defs) {
+                        WorldBounds next_b{};
+                        std::function<void(size_t, const Matrix3x3&)> deform_sub =
+                            [&](size_t cidx, const Matrix3x3& to_grp) {
+                                const Matrix3x3 m =
+                                    Matrix3x3::multiply(to_grp, arena_[cidx].node.local_transform);
+                                if (std::holds_alternative<EvaluatedGroup>(
+                                        arena_[cidx].node.payload)) {
+                                    for (size_t gc : arena_[cidx].child_indices) deform_sub(gc, m);
+                                    return;
+                                }
+                                std::vector<EvaluatedPathCommand> ccmds;
+                                std::optional<EvaluatedPaint> cfill;
+                                std::optional<EvaluatedStroke> cstroke;
+                                if (!extract_primitive_path(arena_[cidx].node.payload, ccmds, cfill,
+                                                            cstroke)) {
+                                    return;
+                                }
+                                EvaluatedPath ep;
+                                ep.commands =
+                                    apply_deform_to_path_in_space(ccmds, m, cur_b, def);
+                                ep.fill = std::move(cfill);
+                                ep.stroke = std::move(cstroke);
+                                const WorldBounds clb = compute_path_commands_bounds(ep.commands);
+                                arena_[cidx].node.local_bounds = clb;
+                                arena_[cidx].node.payload = std::move(ep);
+                                next_b = union_bounds(next_b, m.transform_bounds(clb));
+                            };
+                        for (size_t cidx : arena_[idx].child_indices) {
+                            deform_sub(cidx, Matrix3x3::identity());
+                        }
+                        if (!next_b.empty()) cur_b = next_b;
+                    }
+                    if (!arena_[idx].has_explicit_bounds) {
+                        arena_[idx].node.local_bounds = cur_b;
+                    }
+                }
+            }
+
+            dfs_stack.pop_back();
+            arena_[idx].geom_state = 2;
+        };
+
         resolve_bounds = [&](size_t idx) {
+            resolve_geometry(idx);
             if (arena_[idx].bounds_state == 2) return;
             if (arena_[idx].bounds_state == 1) {
                 const SourceSpan sp = arena_[idx].anchor_link ? arena_[idx].anchor_link->span
@@ -3822,6 +4815,9 @@ private:
         };
 
         for (size_t i = 0; i < arena_.size(); ++i) {
+            resolve_geometry(i);
+        }
+        for (size_t i = 0; i < arena_.size(); ++i) {
             resolve_bounds(i);
             resolve_world(i);
         }
@@ -3854,6 +4850,8 @@ private:
     std::vector<ArenaNode> arena_;
     std::unordered_map<std::string, size_t> root_by_id_;
     std::unordered_map<std::string, std::unordered_set<std::string>> polymesh_vertices_;
+    std::unordered_map<std::string, std::unordered_set<std::string>> path_point_ids_;
+    std::unordered_map<std::string, std::vector<NodeDeformMeta>> node_deform_meta_;
 
     const ir::PaletteIR* default_palette_ = nullptr;
     const ir::ProjectIR* slot_owner_project_ = nullptr;

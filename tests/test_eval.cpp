@@ -1600,3 +1600,148 @@ TEST_CASE("Deformer: 1D, 2D (roughen, lattice, pins), and spine deformers evalua
     CHECK(sb.w == doctest::Approx(200.0).epsilon(1.0));
     CHECK(sb.h == doctest::Approx(100.0).epsilon(1.0));
 }
+
+TEST_CASE("Evaluator: live #path_id refs (forward refs, segments, pattern, text, spine) and E404 cycle detection") {
+    TempProject tmp("stage18_live_refs");
+    tmp.write_file("project.toon", "name: stage18-live\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  // Forward reference: pattern declared BEFORE #stem
+  - id: leaves
+    type: pattern
+    mode: path
+    count: 3
+    path: #stem
+    align_rotation: true
+    node:
+      type: circle
+      r: 5px
+      fill: #33cc66
+  - id: stem
+    type: path
+    visible: false
+    curve: smooth
+    points[3]{id,x,y}:
+      p0,100px,0px
+      p1,100px,100px
+      p2,100px,200px
+    deform:
+      - type: sway
+        amplitude: 40px
+        anchor: start
+        axis: x
+        power: 2.0
+  - id: leaf_shape
+    type: path
+    closed: true
+    segments:
+      - ref: #stem
+        range: [0%, 100%]
+      - ref: "M 100 0 L 140 200"
+        reverse: true
+    fill: #22aa55
+  - id: label
+    type: text
+    content: "HI"
+    size: 14px
+    path: #stem
+    fill: #ffffff
+  - id: ribbon_group
+    type: group
+    deform:
+      - type: spine
+        guide: #stem
+        rest_axis: y
+        stretch: true
+    nodes:
+      - id: bar
+        type: rect
+        width: 20px
+        height: 100px
+        fill: #ff6644
+)TOON");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    // Stem tip swayed from x=100 to x=140
+    const auto* stem = res.value().find_by_id("stem");
+    REQUIRE(stem != nullptr);
+    const auto& stem_p = std::get<eval::EvaluatedPath>(stem->payload);
+    CHECK(stem_p.commands.back().x == doctest::Approx(140.0).epsilon(0.5));
+
+    // Forward-referenced pattern tip (index 2) tracks swayed stem tip at x=140, y=200
+    const auto* leaf2 = res.value().find_by_id("leaves.2");
+    REQUIRE(leaf2 != nullptr);
+    REQUIRE(leaf2->path_sample.has_value());
+    CHECK(leaf2->path_sample->world_point.x == doctest::Approx(140.0).epsilon(1.0));
+    CHECK(leaf2->path_sample->world_point.y == doctest::Approx(200.0).epsilon(1.0));
+
+    // Composed segments path is closed and non-empty
+    const auto* lshape = res.value().find_by_id("leaf_shape");
+    REQUIRE(lshape != nullptr);
+    const auto& lcmds = std::get<eval::EvaluatedPath>(lshape->payload).commands;
+    REQUIRE(lcmds.size() >= 3);
+    CHECK(lcmds.back().op == 'Z');
+
+    // Text on #stem placed glyphs
+    const auto* lbl = res.value().find_by_id("label");
+    REQUIRE(lbl != nullptr);
+    CHECK(std::get<eval::EvaluatedText>(lbl->payload).placed_glyphs.size() == 2);
+
+    // Group spine deformer converted child bar to EvaluatedPath along swayed stem
+    const auto* bar = res.value().find_by_id("ribbon_group.bar");
+    REQUIRE(bar != nullptr);
+    CHECK(std::holds_alternative<eval::EvaluatedPath>(bar->payload));
+    CHECK(bar->world_bounds.x + bar->world_bounds.w > 130.0);
+
+    // Cycle detection across #path_id references emits E404
+    TempProject cyc("stage18_cycle");
+    cyc.write_file("project.toon", "name: cyc\nentries:\n  default: @art/main\n");
+    cyc.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: a
+    type: path
+    segments:
+      - ref: #b
+  - id: b
+    type: path
+    segments:
+      - ref: #a
+)TOON");
+    auto cyc_loaded = loader::load_project(cyc.path);
+    REQUIRE(cyc_loaded.ok());
+    auto cyc_res = eval::evaluate_project(cyc_loaded.value());
+    CHECK_FALSE(cyc_res.ok());
+    CHECK(cyc_res.diagnostics().format_all().find("E404") != std::string::npos);
+
+    // Missing #path_id emits E405
+    TempProject miss("stage18_missing_ref");
+    miss.write_file("project.toon", "name: miss\nentries:\n  default: @art/main\n");
+    miss.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: a
+    type: path
+    segments:
+      - ref: #does_not_exist
+)TOON");
+    auto miss_loaded = loader::load_project(miss.path);
+    REQUIRE(miss_loaded.ok());
+    auto miss_res = eval::evaluate_project(miss_loaded.value());
+    CHECK_FALSE(miss_res.ok());
+    CHECK(miss_res.diagnostics().format_all().find("E405") != std::string::npos);
+}

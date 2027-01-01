@@ -1050,3 +1050,143 @@ timeline:
     CHECK_FALSE(nb_res.ok());
     CHECK(nb_res.diagnostics().format_all().find("E301") != std::string::npos);
 }
+
+TEST_CASE("Stage 18 Animation: path points.*, deform[i].*, $time/$progress, and strict E218 checks") {
+    TempProject tmp("stage18_anim");
+    tmp.write_file("project.toon", "name: s18anim\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 400px
+  height: 400px
+nodes:
+  - id: vine
+    type: path
+    curve: smooth
+    points[3]{id,x,y}:
+      p0,100px,0px
+      p1,100px,100px
+      p2,100px,200px
+    deform:
+      - type: sway
+        amplitude: 0px
+        anchor: start
+        axis: x
+  - id: blossoms
+    type: pattern
+    mode: path
+    count: 2
+    path: #vine
+    node:
+      type: circle
+      r: 4px
+      fill: #ff88aa
+  - id: dot
+    type: circle
+    x: "50px + $progress * 100px"
+    y: "20px + $time * 10px"
+    r: 5px
+    fill: #ffffff
+  - id: warp_box
+    type: rect
+    width: 100px
+    height: 100px
+    fill: #4488ff
+    deform:
+      - type: lattice
+        rows: 2
+        cols: 2
+        interpolation: linear
+        points[4]{id,x,y}:
+          tl,0px,0px
+          tr,100px,0px
+          bl,0px,100px
+          br,100px,100px
+timeline:
+  duration: 2.0s
+  tracks:
+    - target: vine.points.p2.x
+      keyframes[2]{time,value,ease}:
+        0.0s,"$base",linear
+        2.0s,"$base + 30px",linear
+    - target: vine.deform[0].amplitude
+      keyframes[2]{time,value,ease}:
+        0.0s,0px,linear
+        2.0s,20px,linear
+    - target: warp_box.deform[0].points.br.x
+      keyframes[2]{time,value,ease}:
+        0.0s,100px,linear
+        2.0s,160px,linear
+)TOON");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    eval::EvalOptions o0;
+    o0.time_sec = 0.0;
+    auto r0 = eval::evaluate_project(loaded.value(), o0);
+    INFO(r0.diagnostics().format_all());
+    REQUIRE(r0.ok());
+
+    eval::EvalOptions o1;
+    o1.time_sec = 2.0;
+    auto r1 = eval::evaluate_project(loaded.value(), o1);
+    INFO(r1.diagnostics().format_all());
+    REQUIRE(r1.ok());
+
+    // At t=0: vine tip x=100; at t=2: p2.x=130 + sway(20)=150, and blossoms.1 follows live!
+    CHECK(r0.value().find_by_id("blossoms.1")->path_sample->world_point.x ==
+          doctest::Approx(100.0).epsilon(0.5));
+    CHECK(r1.value().find_by_id("blossoms.1")->path_sample->world_point.x ==
+          doctest::Approx(150.0).epsilon(1.0));
+
+    // $progress and $time drive dot position
+    CHECK(r0.value().find_by_id("dot")->world_bounds.x == doctest::Approx(50.0));
+    CHECK(r1.value().find_by_id("dot")->world_bounds.x == doctest::Approx(150.0));
+    CHECK(r1.value().find_by_id("dot")->world_bounds.y == doctest::Approx(40.0));
+
+    // Lattice control point br.x animated from 100 -> 160
+    CHECK(r0.value().find_by_id("warp_box")->world_bounds.w == doctest::Approx(100.0).epsilon(0.5));
+    CHECK(r1.value().find_by_id("warp_box")->world_bounds.w == doctest::Approx(160.0).epsilon(1.0));
+
+    // Strict E218 checks for unknown path point / bad deform index / bad deform field
+    TempProject bad("stage18_anim_e218");
+    bad.write_file("project.toon", "name: b18\nentries:\n  default: @art/main\n");
+    bad.write_file("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: p
+    type: path
+    points[2]{id,x,y}:
+      a,0px,0px
+      b,50px,50px
+    deform:
+      - type: sway
+        amplitude: 10px
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: p.points.missing.x
+      keyframes[2]{time,value}:
+        0s,0px
+        1s,10px
+    - target: p.deform[0].angle
+      keyframes[2]{time,value}:
+        0s,0deg
+        1s,20deg
+    - target: p.deform[3].amplitude
+      keyframes[2]{time,value}:
+        0s,0px
+        1s,10px
+)TOON");
+    auto bl = loader::load_project(bad.path);
+    REQUIRE(bl.ok());
+    auto br = eval::evaluate_project(bl.value());
+    CHECK_FALSE(br.ok());
+    const std::string bmsg = br.diagnostics().format_all();
+    CHECK(bmsg.find("unknown path point 'missing'") != std::string::npos);
+    CHECK(bmsg.find("is not valid for sway deform[0]") != std::string::npos);
+    CHECK(bmsg.find("deform index 3 out of range") != std::string::npos);
+}
