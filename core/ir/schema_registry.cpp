@@ -299,7 +299,8 @@ constexpr std::array<FieldSpec, 6> kComponentFields = {{
     {"params", "Object", false, false},
     {"vars", "Object", false, false},
     {"bounds", "Object", false, false},
-    {"anchors", "Object", false, false},
+    {"anchors", "Object", false, false,
+     "Custom [x, y] coordinates are relative to local_bounds top-left (use [50%, 50%] for center)"},
     {"nodes", "NodeList", false, false},
 }};
 
@@ -475,7 +476,7 @@ constexpr std::array<FieldSpec, 3> kKeyframeFields = {{
 
 constexpr std::array<FieldSpec, 6> kLinearGradientFields = {{
     {"type", "String", true, false},
-    {"angle", "Angle", false, true},
+    {"angle", "Angle", false, true, "0deg = +X (right), 90deg = +Y (down), clockwise"},
     {"from", "Vec2", false, false},
     {"to", "Vec2", false, false},
     {"spread", "String", false, false},
@@ -495,7 +496,7 @@ constexpr std::array<FieldSpec, 7> kRadialGradientFields = {{
 constexpr std::array<FieldSpec, 4> kConicGradientFields = {{
     {"type", "String", true, false},
     {"center", "Vec2", false, false},
-    {"angle", "Angle", false, true},
+    {"angle", "Angle", false, true, "0deg = +X (right), 90deg = +Y (down), clockwise"},
     {"stops", "Table", true, false},
 }};
 
@@ -512,10 +513,10 @@ constexpr std::array<FieldSpec, 4> kFreeformGradientFields = {{
 }};
 
 constexpr std::array<FieldSpec, 5> kFreeformPointRowFields = {{
-    {"x", "Length", true, false},
-    {"y", "Length", true, false},
-    {"color", "Color", true, false},
-    {"weight", "Number", false, false},
+    {"x", "Length", true, true, "Animatable via fill.points[i].x"},
+    {"y", "Length", true, true, "Animatable via fill.points[i].y"},
+    {"color", "Color", true, true, "Animatable via fill.points[i].color"},
+    {"weight", "Number", false, true, "Animatable via fill.points[i].weight"},
     {"radius", "Length", false, false},
 }};
 
@@ -528,9 +529,9 @@ constexpr std::array<FieldSpec, 5> kMeshGradientFields = {{
 }};
 
 constexpr std::array<FieldSpec, 3> kMeshPointRowFields = {{
-    {"x", "Length", true, false},
-    {"y", "Length", true, false},
-    {"color", "Color", true, false},
+    {"x", "Length", true, true, "Animatable via fill.points[i].x"},
+    {"y", "Length", true, true, "Animatable via fill.points[i].y"},
+    {"color", "Color", true, true, "Animatable via fill.points[i].color"},
 }};
 
 constexpr std::array<FieldSpec, 8> kImageFillFields = {{
@@ -805,7 +806,10 @@ constexpr std::array<FieldSpec, 25> kGroupNodeFields = {{
 }};
 
 constexpr std::array<FieldSpec, 23> kUseNodeFields = {{
-    CODLUSTRATOR_COMMON_NODE_FIELDS,
+    CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
+        "Unscaled bounding-box top-left X (origin only sets rotate/scale pivot; use pin to center)",
+        "Unscaled bounding-box top-left Y (origin only sets rotate/scale pivot; use pin to center)",
+        ""),
     {"ref", "GraphicRef", true, false},
     {"with", "Object", false, false},
     {"slots", "Object", false, false},
@@ -838,13 +842,14 @@ constexpr std::array<FieldSpec, 39> kPatternNodeFields = {{
     {"anchor", "String", false, false, "Place child built-in or custom anchor directly on pattern point (mutually exclusive with align_origin)"},
     {"items", "Table", false, false, "Required for items; optional for polar XOR count (binds $item.<col>)"},
     {"skip", "IntList", false, false, "0-based indices to omit"},
-    {"overrides", "Object", false, false, "Per-index overrides keyed by 0-based index"},
+    {"overrides", "Object", false, false,
+     "Per-index overrides keyed by 0-based index (x/y replace prototype x/y before adding $step_x/$step_y)"},
     {"node", "Node", true, false, "Prototype node instantiated per item"},
 }};
 
 constexpr std::array<FieldSpec, 22> kPolyMeshNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS_EX(
-        "", "", "Inherited by all faces (e.g. stroke: { color: fill, width: 0.4px } to seal AA seams)"),
+        "", "", "Inherited by all faces (e.g. stroke: { color: fill, width: 1.0px } to seal AA seams)"),
     {"vertices", "Table", true, false, "vertices[M]{id,x,y}:"},
     {"faces", "Table", true, false, "faces[N]{vertices,fill,...}: (space-separated vertex IDs)"},
     {"deform", "DeformList", false, false},
@@ -958,6 +963,9 @@ std::string suggest_hint(std::string_view key, const ObjectSchema& schema) {
     }
     if (schema.context_name == "group node" && key == "children") {
         return "did you mean 'nodes'?";
+    }
+    if (schema.context_name == "ellipse node" && key == "r") {
+        return "use 'rx'/'ry' on ellipse, or 'type: circle' for 'r'";
     }
     if ((schema.context_name == "circle node" || schema.context_name == "ellipse node") &&
         (key == "cx" || key == "cy")) {
@@ -1495,7 +1503,7 @@ std::vector<std::string_view> all_schema_topics() {
             "path",       "text",       "image",       "group",       "use",
             "slot",       "pattern",    "polymesh",    "gradients",   "linear",
             "radial",     "conic",      "freeform",    "mesh",        "image_fill",
-            "halftone",   "hatch",      "mask",        "effects",     "drop_shadow",
+            "halftone",   "hatch",      "clip",        "mask",        "effects",     "drop_shadow",
             "inner_shadow","outer_glow","inner_glow",  "blur",        "grain",
             "deform",     "expr",       "cli"};
 }
@@ -1565,7 +1573,11 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         out += format_object_schema_table(style_collection_schema()) + "\n";
         out += format_object_schema_table(style_entry_schema()) + "\n";
         out += format_object_schema_table(style_row_schema()) + "\n";
-        out += format_object_schema_table(stroke_schema());
+        out += format_object_schema_table(stroke_schema()) + "\n";
+        out += "Notes:\n"
+               "- In tabular `style_collection` rows, `null` cells omit optional fields cleanly.\n"
+               "- Nested object/list fields (`stroke`, `effects`) cannot be written as quoted "
+               "strings inside tabular rows; use `kind: style` (or object-map `styles:`) instead.\n";
         return out;
     }
     if (topic == "brush") {
@@ -1606,14 +1618,32 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
     if (topic == "component") {
         std::string out = format_object_schema_table(graphic_schema(GraphicKind::Component)) + "\n";
         out += format_object_schema_table(param_decl_schema()) + "\n";
-        out += format_object_schema_table(bounds_schema());
+        out += format_object_schema_table(bounds_schema()) + "\n";
+        out += "Note: Component custom `anchors:` coordinates resolve relative to `local_bounds` "
+               "top-left (not local `(0, 0)` when children have negative coordinates); use "
+               "`[50%, 50%]` for center.\n";
         return out;
+    }
+    if (topic == "clip") {
+        return "## `clip` Property Reference\n\n"
+               "`clip` is available on all nodes (`group`, shapes, `text`, `image`, `use`, etc.) "
+               "and accepts three forms:\n\n"
+               "1. **Group bounds clip (`type: group` only):** `clip: true` (uses `width`, "
+               "`height`, optional `rx`/`ry`).\n"
+               "2. **Inline vector shape clip:** `clip: { type: rect|circle|ellipse|polygon|path, ... }` "
+               "in node-local coordinates.\n"
+               "3. **Live node reference clip:** `clip: #node_id` (or `#parent.child`) clipping "
+               "to the referenced shape's evaluated world-space fill silhouette (tracks transforms, "
+               "animations, and `deform:`).\n";
     }
     if (topic == "path") {
         std::string out = format_object_schema_table(*node_schema("path")) + "\n";
         out += format_object_schema_table(path_command_row_schema()) + "\n";
         out += format_object_schema_table(path_point_row_schema()) + "\n";
-        out += format_object_schema_table(path_segment_schema());
+        out += format_object_schema_table(path_segment_schema()) + "\n";
+        out += "Note: Bare `$var` works as a full-value reference (`d: $body_d`). Inside SVG path "
+               "strings, wrap variables and expressions in `\"${...}\"` (e.g. `\"M ${$x} ${$y}\"`). "
+               "`Length` values automatically serialize as unitless `px` numbers inside path strings.\n";
         return out;
     }
     if (topic == "deform") {
@@ -1688,7 +1718,27 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         out += "| `$col` | `Number` | `grid` | 0-based grid column index |\n";
         out += "| `$item.<col>` | `Expr` | `items`, `polar` | Column `<col>` value from the current `items` row |\n\n";
 
-        out += format_object_schema_table(pattern_override_schema());
+        out += format_object_schema_table(pattern_override_schema()) + "\n";
+        out += "Notes:\n"
+               "- `mode: polar` defaults to origin `(0, 0)` (top-left of parent/artboard); pass "
+               "`x: 50%` and `y: 50%` to center a radial ring.\n"
+               "- `overrides.<index>.x/y` replaces the prototype `x`/`y` **before** adding "
+               "`$step_x`/`$step_y`.\n";
+        out += "\nCentered `polar` example:\n```toon\n"
+               "- id: petals\n"
+               "  type: pattern\n"
+               "  mode: polar\n"
+               "  x: 50%\n"
+               "  y: 50%\n"
+               "  count: 8\n"
+               "  radius: 60px\n"
+               "  align_rotation: true\n"
+               "  node:\n"
+               "    type: ellipse\n"
+               "    rx: 18px\n"
+               "    ry: 8px\n"
+               "    fill: #ff6699\n"
+               "```\n";
         return out;
     }
     if (topic == "polymesh") {
@@ -1699,7 +1749,7 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         out += "```toon\n";
         out += "- id: gem\n";
         out += "  type: polymesh\n";
-        out += "  style: @styles/seam_fix // e.g. stroke: { color: fill, width: 0.4px }\n";
+        out += "  style: @styles/seam_fix // e.g. stroke: { color: fill, width: 1.0px } (increase on dark bg)\n";
         out += "  vertices[4]{id,x,y}:\n";
         out += "    top,200px,40px\n";
         out += "    left,120px,160px\n";
@@ -1761,6 +1811,10 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
                "`$parent.h`, `$time` (seconds), `$progress` (0..1 timeline phase), `$base` (in "
                "`timeline.tracks` keyframes)\n";
         out += "- **Functions:** " + join_csv(all_expression_functions()) + "\n";
+        out += "- **String interpolation:** Single-variable shorthand `\"${var}\"` omits `$`, "
+               "whereas compound expressions require `$` on every variable (e.g. "
+               "`\"${$w * 2}\"`). In SVG path strings (`path.d`, `pattern.path`, `text.path`), "
+               "`Length` values serialize without the `px` suffix.\n";
         return out;
     }
     if (const ObjectSchema* s = schema_by_topic(topic)) {

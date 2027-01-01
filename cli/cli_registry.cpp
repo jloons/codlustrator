@@ -11,7 +11,8 @@ constexpr std::array<FlagSpec, 8> kGlobalFlags = {{
     {"", "--param", "<key>=<value>", "Override a scene/template parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette (e.g. @palettes/warm-paper)", false},
     {"", "--dpi", "<number>", "Override DPI for physical units (mm/cm/in/pt)", false},
-    {"", "--strict", "", "Promote portability & bounds warnings to errors", false},
+    {"", "--strict", "",
+     "Promote portability warnings (and bounds warnings with --check-bounds) to errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
     {"-v", "--version", "", "Print version and exit", false},
     {"-h", "--help", "", "Show help (use '<command> --help' for command details)", false},
@@ -61,7 +62,8 @@ constexpr std::array<FlagSpec, 16> kRenderFlags = {{
 
 constexpr std::array<FlagSpec, 14> kInspectFlags = {{
     {"", "--format", "<toon|json>", "Output format (default: toon)", false},
-    {"", "--anchors", "", "Include resolved named anchor coordinates", false},
+    {"", "--anchors", "",
+     "Include resolved custom named anchor coordinates (declared via 'anchors:')", false},
     {"", "--details", "", "Include local transform (rotate/scale) and fill/stroke summaries",
      false},
     {"", "--depth", "<N>", "Limit node tree traversal depth (1 = top-level only)", false},
@@ -155,10 +157,10 @@ constexpr std::array<CommandSpec, 9> kCommands = {{
      "Print compact .toon language & AI workflow guide",
      "Print the canonical compact .toon language, CLI, and AI-agent workflow guide.", kNoFlags},
     {"schema", "codlustrator schema [topic]",
-     "Print live .toon schema & CLI reference compiled into this binary",
+     "List schema topics (no args) or print live field tables",
      "Print the authoritative .toon schema and CLI reference directly from SchemaRegistry\n"
-     "and CliRegistry. Omit [topic] for an overview, or pass a topic (e.g. text, rect,\n"
-     "effects, gradients, style, cli, expr) for full field tables.",
+     "and CliRegistry. Run with no arguments to list all topics, or pass a topic (e.g.\n"
+     "text, rect, clip, effects, gradients, style, cli, expr) for full field tables.",
      kNoFlags},
 }};
 
