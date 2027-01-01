@@ -89,10 +89,16 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 - **Standalone `type: image`:** supports `src`, optional `width`/`height` (specifying only one axis automatically preserves the natural aspect ratio; omitting both uses natural pixel size), `fit: contain | cover | stretch`, `align: [ax, ay]`, and `filter: bilinear | nearest`.
 - **Image-filled vector frames (`fill: { type: image, src: @assets/..., fit: cover, align: [50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }`):** works on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) and `text`, automatically clipping to the shape and rendering borders (`stroke`, including `dash: [len, gap, ...]` and `dash_offset`) cleanly on top. `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate`, and `stroke.dash_offset` are animatable.
 
+- **Compound path fill rule (`fill_rule:`):** `type: path` (and `styles/`) accepts `fill_rule: nonzero | evenodd` (default `nonzero`), enabling clean cutouts and holes inside multi-subpath contours (preserved across `deform:` and `clip: #node_id`).
+- **Procedural pattern fills (`fill`, `artboard.background`, `text`, `styles/`, `pattern.overrides`, `polymesh`):**
+  - `type: halftone` (manga screentones & Ben-Day dots): `color`, optional `background`, `spacing` (default `8px`), `angle` (`45deg`), `shape: circle | diamond | square`, uniform `radius` (`%` resolves against `spacing`, default `25%`) **or** linear/radial fade (`radius_from` + `radius_to`, `fade: linear | radial`, `fade_angle`/`from`+`to` or `center`/`fade_r`).
+  - `type: hatch` (comic parallel / cross-hatching): `color`, optional `background`, `spacing` (`8px`), `line_width` (`1.5px`), `angle` (`45deg`), optional `cross_angle`, deterministic `jitter` + `seed`.
+  - Rejected on `stroke.color` with `E221`. Sub-properties (`fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background`) are animatable.
+
 **Clipping, Masking, Blend Modes & Visual Effects:**
 - **Artboard bleed clipping:** `artboard:` accepts optional `clip: true | false` (default `false`); when `true`, elements intentionally bleeding past the artboard edge are treated as clipped by `--check-bounds` (suppressing `W410` without needing a root wrapper `group`).
 - **Group bounds clipping:** `type: group` accepts `rx`, `ry`, and `clip: true` to clip children to its rounded rectangle bounds.
-- **Structured vector `clip:`:** any node accepts `clip: { type: rect|circle|ellipse|polygon|path, ... }` (positioned in node-local space and animatable if given an `id:`).
+- **Structured & live reference `clip:`:** any node accepts either an inline shape `clip: { type: rect|circle|ellipse|polygon|path, ... }` (in node-local space) or a live reference `clip: #<node_path>` (e.g., `clip: #hair_base`, `clip: #character.skin_base`) clipping strictly to the target's evaluated world-space fill silhouette (tracking Stage 18 transforms, animations, and deformers; updates `inspect` clipped `world_bounds`; rejects unknown targets `E405`, non-shape targets `E222`, and cycles `E404`). Pair with a Stage 18 `segments: [{ ref: "#hair_base" }]` outline path above shading groups to keep ink strokes crisp over cel-shading.
 - **Alpha & luminance `mask:`:** any node accepts `mask: { method: alpha | inv-alpha | luma | inv-luma | add | subtract | intersect | difference | lighten | darken, node: { ... } }` (supports shapes, gradients, text, images, and groups).
 - **Blend modes (`blend:`):** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add` (also inheritable via `styles/`).
 - **Visual `effects:` stack** (applied in declaration order; also inheritable via `styles/`; animatable via `effects[i].*`):
@@ -101,6 +107,7 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
   - `outer_glow` (`color` or `self`, `opacity`, `blur`, `quality`)
   - `inner_glow` (`color`, `opacity`, `blur`, `quality`)
   - `blur` (`sigma`, `direction: both | horizontal | vertical`, `quality`)
+  - `grain` (`amount` `0..1`, `scale` `> 0`, `monochrome: true | false`, `blend: overlay | soft-light | multiply`, deterministic animatable `seed`; alpha-masked so transparent backgrounds stay untouched)
 - **Parametric paths, composed segments & live `#path_id` curves:**
   - `type: path` supports four mutually exclusive geometry modes (`E212` if mixed): `d:`, `commands:`, `points[N]{id,x,y,in_x,in_y,out_x,out_y}:` (`curve: smooth | polyline`, `closed: true | false`, centripetal Catmull-Rom C1 tangents with optional relative handle overrides `in_*`/`out_*`, animatable via `points.<pid>.*`), and `segments:` (`ref`, `reverse`, `range: [start, end]`, `closed: true | false`) for watertight shared curved contours.
   - `#<node_path>` live curve references work in `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide`, evaluating referenced paths at `time_sec` (including point animations and deformers) with `E404` cycle detection.
@@ -144,7 +151,8 @@ A `kind: scene` or `kind: template` file may include a `timeline:` block specify
 | Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
 | Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
 | Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |
+| Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
+| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |
 | Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 | Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |
@@ -163,7 +171,8 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 - **Entity `kind`s:** `palette`, `style`, `style_collection`, `brush`, `brush_collection`, `brush_group`, `font`, `font_collection`, `scene`, `template`, `component`
 - **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
-- **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`
+- **Procedural fill types:** `image`, `halftone`, `hatch`
+- **Effect types:** `drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`, `grain`
 - **Deformer types:** `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice`, `pins`, `spine`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
 - **Blend modes:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`
@@ -176,7 +185,7 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 | `ellipse` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `rx`, `ry`, `fill`, `stroke`, `deform` |
 | `line` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `x1`, `y1`, `x2`, `y2`, `stroke`, `deform` |
 | `polygon` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `points`, `fill`, `stroke`, `deform` |
-| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `points`, `curve`, `closed`, `segments`, `fill`, `stroke`, `deform` |
+| `path` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `d`, `commands`, `points`, `curve`, `closed`, `segments`, `fill_rule`, `fill`, `stroke`, `deform` |
 | `text` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `content`, `font`, `size`, `fill`, `stroke`, `text_align`, `max_width`, `max_height`, `wrap`, `line_height`, `letter_spacing`, `italic`, `path`, `start_offset`, `side`, `path_overflow`, `text_baseline`, `baseline_offset` |
 | `image` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `src`, `width`, `height`, `fit`, `align`, `filter` |
 | `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes`, `deform` |

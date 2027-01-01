@@ -33,16 +33,15 @@ All Milestone 3 stages `15`–`18` (derived from empirical `v0.2.0` standalone a
 - **Stage 17 (Scalable `inspect`, Mode-Grouped `schema pattern`, `polymesh` Checks, `artboard.clip` & Debug Overlays):** [cli/docs/cli.md](../cli/docs/cli.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 - **Stage 18 (Parametric Paths, Live `#path_id` Refs, Deformers & `codlustrator bake`):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [cli/docs/cli.md](../cli/docs/cli.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-## Upcoming Stages — Milestone 4 (`19`–`20`, Planned)
+## Completed Stages — Milestone 4 (`19`–`20`, Graduated & Retired)
 
-Character-illustration roadmap planning building directly on Milestone 3's live animated `#path_id` curves and deformers.
+All Milestone 4 stages `19`–`20` (Character Illustration Roadmap: advanced stroke controls, vector brushes, live reference clipping, `evenodd` fill rules, procedural manga/comic fills, and paper/canvas grain) have been implemented, verified under ASan + UBSan and Release (`-O3`), synchronized with `SchemaRegistry` / `CliRegistry` / `skills/codlustrator/SKILL.md`, graduated into permanent documentation, and retired from `specs/`:
+- **Stage 19 (Advanced Strokes & Vector Brushes):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
+- **Stage 20 (Character Shading, Procedural Textures & Reference Clipping):** [core/docs/ir.md](../core/docs/ir.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-**Recommended execution order:** `19` → `20`
+## Upcoming Stages
 
-| Stage | Spec | Milestone | Status | Focus |
-| --- | --- | --- | --- | --- |
-| 19 | [19_advanced_strokes_and_brushes.md](19_advanced_strokes_and_brushes.md) | 4 | `done` | `stroke.align`/`miter_limit`/`order`/`trim_start`/`trim_end`, first-party `width_profile`/`calligraphic`/`art_brush` expander, `brushes/` with `variants:`, `@std/brushes/*`, canonical taxonomy, `brush_variant`/`brush_index` expressions, `codlustrator brushes`, and `bake --bake-strokes` |
-| 20 | [20_character_shading_textures_and_clipping.md](20_character_shading_textures_and_clipping.md) | 4 | `planned` | Live `clip: #node_id` clipping masks, `fill_rule: evenodd\|nonzero`, `halftone`/`hatch` manga & comic fills, and procedural `grain` paper effect |
+All Milestone 1–4 planned stages (`00`–`20`) have been completed and graduated into permanent documentation. New roadmap stages can be added here as numbered `.md` specs.
 
 ## Completion Checklist per Stage
 
