@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.2.1] — 2027-01-01
+
+Patch release fixing rendering, evaluation, and validation bugs uncovered during standalone `v0.2.0` agent evaluations, alongside richer live schema documentation and cleaner diagnostics.
+
+### Added
+
+- **Empirical Friction Tracking & Milestone 3 Roadmap:**
+  - Added [feedback/friction-log.md](feedback/friction-log.md) to track recurring agent/user misunderstandings, undiscovered features, and deferred suggestions across release rounds.
+  - Added Milestone 3 specifications (`15`–`17`) in [specs/README.md](specs/README.md) and ignored local scratch workspace `tmp/`.
+- **Richer `codlustrator schema` & Actionable Hints:**
+  - Added a semantic `Notes` column to `SchemaRegistry` tables (`circle`/`ellipse` top-left origin, `letter_spacing` advance multiplier `1.0`, `line_height` native `hhea` multiplier, `radial.r` normalized diagonal `%`, `pattern.end_offset` absolute/`%` semantics & `align_rotation` axis, `polymesh` inherited `style:` seam-fix & space-separated `vertices` with a minimal example).
+  - Added `"did you mean '<topic>'?"` suggestions to `codlustrator schema <unknown>` (including singular/plural hints like `fonts` -> `font`).
+  - Added contextual hints for unquoted comma expressions in TOON tables (`E106`) and comma-separated vertex lists in `polymesh` faces (`E222`).
+
+### Fixed
+
+- **Translucent Blend Modes (`blend` + `opacity < 1.0` / `alpha()`):** Isolated non-`Scene` blended paints inside a `tvg::Scene` in `core/render/renderer.cpp` so ThorVG's CPU compositor interpolates alpha and opacity accurately (fixing dark/black artifacts with `multiply`, `screen`, and `overlay`, including inside groups with `effects`) without modifying vendored `thirdparty/thorvg/`.
+- **Unified `StringProp` `$var` Resolution & Strict SVG Path Validation:** `path.d`, `pattern.path`, `text.path`, `text.content`, and `image.src` now consistently resolve both direct `$var` references and `"${expr}"` interpolation (leaving non-identifier text like `"$50"` literal), and empty or malformed SVG path strings now fail `check` with `E222` instead of silently rendering nothing.
+- **Two-Pass `vars:` Evaluation:** Parameter-derived `vars:` now evaluate before `artboard:` and component `bounds:` (so `bounds: { width: $d }` works), while `%`- and `$artboard.*`-dependent `vars:` defer and evaluate cleanly afterward.
+- **Strict `timeline.tracks` Target Parity (`E218`):** Aligned `EvaluatedScene::find_by_id()` with runtime `find_track()` so unqualified nested dotted paths (e.g., `leaves.1.rotate` inside a `group`) properly fail `check` with `E218` and a `"did you mean '<full_qualified_id>'?"` suggestion.
+- **Strict `pattern` Mode Validation (`E222` / `W411`):** Mode-incompatible fields on `pattern` (e.g., `step:` on `mode: path` or `path:` on `mode: items`) are now rejected with `E222`, and `mode: path` with `count > 1` and `end_offset <= start_offset` emits `W411`.
+- **Clipped Visible Bounds:** Intersected `world_bounds` with structured `clip:` geometry so `inspect` and `--check-bounds` report accurate clipped visible bounds without disturbing internal `local_bounds` or anchors.
+- **Diagnostic Deduplication:** `Diagnostics::format_all()` now collapses identical repeated diagnostics across `use`/`pattern` expansions with a `(repeated Nx)` counter.
+
+---
+
 ## [0.2.0] — 2026-12-31
 
 Milestone 2 release delivering strict schema enforcement, rich painting and compositing, advanced typography and curved text, global cross-subtree anchors, procedural patterns, indexed polygon meshes, storyboard exports, and an automated anti-drift CLI/schema documentation pipeline.
