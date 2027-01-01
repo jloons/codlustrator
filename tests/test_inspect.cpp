@@ -6,6 +6,7 @@
 
 #include <doctest.h>
 #include <filesystem>
+#include <fstream>
 
 using namespace codlustrator;
 
@@ -195,4 +196,60 @@ TEST_CASE("inspect_scene emits hierarchical qualified IDs, --details, and W410/E
     inspect::check_scene_bounds(scene, err_diags, /*strict=*/true);
     CHECK(err_diags.has_errors());
     CHECK(err_diags.format_all().find("E410") != std::string::npos);
+}
+
+TEST_CASE("Evaluator and Inspector report clipped world_bounds for nodes with structured clip:") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_clip_bounds_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+    write_f("project.toon", "name: clip-bounds\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: hero
+    type: rect
+    x: -20px
+    y: 10px
+    width: 260px
+    height: 180px
+    fill: #336699
+    clip:
+      type: rect
+      x: 40px
+      y: 20px
+      width: 120px
+      height: 100px
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto* hero = ev.value().find_by_id("hero");
+    REQUIRE(hero != nullptr);
+    // Unclipped box is [-20..240, 10..190]; local clip [40..160, 20..120] -> world [20..140, 30..130]
+    CHECK(hero->world_bounds.x == doctest::Approx(20.0));
+    CHECK(hero->world_bounds.y == doctest::Approx(30.0));
+    CHECK(hero->world_bounds.w == doctest::Approx(120.0));
+    CHECK(hero->world_bounds.h == doctest::Approx(100.0));
+
+    // Clipped visible bounds lie completely inside artboard -> zero W410 warnings
+    Diagnostics bdiags;
+    inspect::check_scene_bounds(ev.value(), bdiags, /*strict=*/true);
+    CHECK_FALSE(bdiags.has_errors());
+    CHECK(bdiags.empty());
+
+    std::filesystem::remove_all(tmp_dir, ec);
 }

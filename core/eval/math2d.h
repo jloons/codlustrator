@@ -101,4 +101,14 @@ inline WorldBounds union_bounds(const WorldBounds& a, const WorldBounds& b) noex
     return WorldBounds{min_x, min_y, max_x - min_x, max_y - min_y};
 }
 
+inline WorldBounds intersect_bounds(const WorldBounds& a, const WorldBounds& b) noexcept {
+    if (a.empty() || b.empty()) return WorldBounds{};
+    const double x1 = std::max(a.x, b.x);
+    const double y1 = std::max(a.y, b.y);
+    const double x2 = std::min(a.x + a.w, b.x + b.w);
+    const double y2 = std::min(a.y + a.h, b.y + b.h);
+    if (x2 <= x1 || y2 <= y1) return WorldBounds{x1, y1, 0.0, 0.0};
+    return WorldBounds{x1, y1, x2 - x1, y2 - y1};
+}
+
 } // namespace codlustrator::eval

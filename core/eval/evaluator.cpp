@@ -91,6 +91,7 @@ void propagate_world_transforms(EvaluatedNode& node, const Matrix3x3& parent_wor
     }
     if (node.clip_node) {
         propagate_world_transforms(*node.clip_node, node.world_transform);
+        node.world_bounds = intersect_bounds(node.world_bounds, node.clip_node->world_bounds);
     }
     if (node.mask && node.mask->node) {
         propagate_world_transforms(*node.mask->node, node.world_transform);
