@@ -860,4 +860,40 @@ timeline:
     auto bad_res = eval::evaluate_project(bad_loaded.value());
     CHECK_FALSE(bad_res.ok());
     CHECK(bad_res.diagnostics().format_all().find("E218") != std::string::npos);
+
+    // 5. Unqualified nested dotted target emits E218 with full qualified suggestion
+    TempProject nested("stage14_anim_nested_e218");
+    nested.write_file("project.toon", "name: nested\nentries:\n  default: @art/main\n");
+    nested.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: vine_group
+    type: group
+    nodes:
+      - id: leaves
+        type: pattern
+        mode: linear
+        count: 3
+        step: [20px, 0px]
+        node:
+          type: circle
+          r: 5px
+          fill: #00aa44
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: leaves.1.opacity
+      keyframes[2]{time,value,ease}:
+        0.0s,0.2,linear
+        1.0s,1.0,linear
+)");
+    auto nested_loaded = loader::load_project(nested.path);
+    REQUIRE(nested_loaded.ok());
+    auto nested_res = eval::evaluate_project(nested_loaded.value());
+    CHECK_FALSE(nested_res.ok());
+    const std::string nested_err = nested_res.diagnostics().format_all();
+    CHECK(nested_err.find("E218") != std::string::npos);
+    CHECK(nested_err.find("vine_group.leaves.1") != std::string::npos);
 }

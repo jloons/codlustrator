@@ -360,10 +360,12 @@ public:
         for (const ir::TrackIR* tr : active_tracks) {
             const EvaluatedNode* target_node = scene.find_by_id(tr->target_node_id);
             if (!target_node) {
-                diags_.add_error("E218",
-                                 "timeline track references unknown node '" + tr->target_node_id +
-                                     "'",
-                                 tr->span);
+                std::string msg =
+                    "timeline track references unknown node '" + tr->target_node_id + "'";
+                if (auto qid = scene.suggest_qualified_id(tr->target_node_id)) {
+                    msg += " (did you mean '" + *qid + "'?)";
+                }
+                diags_.add_error("E218", std::move(msg), tr->span);
                 continue;
             }
             if (!ir::is_animatable_on_node(target_node->type_name, tr->property_name)) {
@@ -2782,6 +2784,20 @@ private:
                                            .value_or(arc_path->total_length());
                     } else {
                         path_end_off = arc_path->total_length();
+                    }
+                    if (total_count > 1 && !arc_path->empty() &&
+                        path_end_off <= path_start_off + 1e-9) {
+                        const std::string pat_label =
+                            ir_node.id.empty() ? std::string("<unnamed>") : ir_node.id;
+                        diags_.add_warning(
+                            "W411",
+                            "pattern '" + pat_label + "' end_offset (" +
+                                std::to_string(std::lround(path_end_off)) + "px) <= start_offset (" +
+                                std::to_string(std::lround(path_start_off)) + "px); all " +
+                                std::to_string(total_count) +
+                                " instances collapse to start_offset (note: end_offset is absolute "
+                                "from path start and supports '%', e.g. '90%' or '\"100% - 24px\"')",
+                            pat->end_offset ? pat->end_offset->span : pat->span);
                     }
                 }
 

@@ -367,27 +367,40 @@ struct EvaluatedScene {
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {
         if (const size_t dot = target_id.find('.'); dot != std::string_view::npos) {
+            // Dotted paths must resolve strictly from root to match runtime `find_track`.
             const std::string_view head = target_id.substr(0, dot);
-            const std::string_view tail = target_id.substr(dot + 1);
-            const EvaluatedNode* cur = find_by_id(head);
+            const EvaluatedNode* cur = nullptr;
+            for (const auto& n : nodes) {
+                if (n.id == head) {
+                    cur = &n;
+                    break;
+                }
+            }
             if (!cur) return nullptr;
-            while (!tail.empty()) {
-                const auto* g = std::get_if<EvaluatedGroup>(&cur->payload);
-                if (!g) return nullptr;
-                const size_t nd = tail.find('.');
+            std::string_view rest = target_id.substr(dot + 1);
+            while (!rest.empty()) {
+                const size_t nd = rest.find('.');
                 const std::string_view seg =
-                    (nd == std::string_view::npos) ? tail : tail.substr(0, nd);
+                    (nd == std::string_view::npos) ? rest : rest.substr(0, nd);
                 const EvaluatedNode* next = nullptr;
-                for (const auto& ch : g->children) {
-                    if (ch.id == seg) {
-                        next = &ch;
-                        break;
+                if (const auto* g = std::get_if<EvaluatedGroup>(&cur->payload)) {
+                    for (const auto& ch : g->children) {
+                        if (ch.id == seg) {
+                            next = &ch;
+                            break;
+                        }
                     }
+                }
+                if (!next && cur->clip_node && cur->clip_node->id == seg) {
+                    next = cur->clip_node.get();
+                }
+                if (!next && cur->mask && cur->mask->node && cur->mask->node->id == seg) {
+                    next = cur->mask->node.get();
                 }
                 if (!next) return nullptr;
                 cur = next;
                 if (nd == std::string_view::npos) return cur;
-                return cur->find_by_id(tail.substr(nd + 1));
+                rest = rest.substr(nd + 1);
             }
             return cur;
         }
@@ -397,6 +410,30 @@ struct EvaluatedScene {
             }
         }
         return nullptr;
+    }
+
+    std::optional<std::string> suggest_qualified_id(std::string_view suffix) const {
+        if (suffix.empty()) return std::nullopt;
+        const std::string dot_suffix = "." + std::string(suffix);
+        std::optional<std::string> match;
+        auto visit = [&](auto&& self, const std::vector<EvaluatedNode>& list,
+                         const std::string& prefix) -> void {
+            for (const auto& n : list) {
+                if (match.has_value()) return;
+                const std::string qid =
+                    n.id.empty() ? prefix : (prefix.empty() ? n.id : (prefix + "." + n.id));
+                if (!n.id.empty() && qid.size() > dot_suffix.size() &&
+                    qid.ends_with(dot_suffix)) {
+                    match = qid;
+                    return;
+                }
+                if (const auto* g = std::get_if<EvaluatedGroup>(&n.payload)) {
+                    self(self, g->children, qid);
+                }
+            }
+        };
+        visit(visit, nodes, "");
+        return match;
     }
 };
 

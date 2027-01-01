@@ -1915,6 +1915,33 @@ private:
                                  obj.span);
             }
 
+            // Reject mode-incompatible pattern fields instead of silently ignoring them.
+            auto check_mode_field = [&](std::string_view field_name, bool allowed) {
+                if (allowed) return;
+                if (const auto* f = obj.get(field_name)) {
+                    diags_.add_error("E222",
+                                     "field '" + std::string(field_name) +
+                                         "' is not valid for '" + m + "' pattern",
+                                     f->span);
+                }
+            };
+            check_mode_field("count", pat.mode == ir::PatternMode::Linear ||
+                                          pat.mode == ir::PatternMode::Polar ||
+                                          pat.mode == ir::PatternMode::Path);
+            check_mode_field("step", pat.mode == ir::PatternMode::Linear ||
+                                         pat.mode == ir::PatternMode::Grid);
+            check_mode_field("radius", pat.mode == ir::PatternMode::Polar);
+            check_mode_field("start_angle", pat.mode == ir::PatternMode::Polar);
+            check_mode_field("sweep", pat.mode == ir::PatternMode::Polar);
+            check_mode_field("rows", pat.mode == ir::PatternMode::Grid);
+            check_mode_field("cols", pat.mode == ir::PatternMode::Grid);
+            check_mode_field("path", pat.mode == ir::PatternMode::Path);
+            check_mode_field("start_offset", pat.mode == ir::PatternMode::Path);
+            check_mode_field("end_offset", pat.mode == ir::PatternMode::Path);
+            check_mode_field("align_rotation", pat.mode == ir::PatternMode::Polar ||
+                                                   pat.mode == ir::PatternMode::Path);
+            check_mode_field("items", pat.mode == ir::PatternMode::Items);
+
             const auto* proto = obj.get("node");
             if (!proto || !proto->is_object()) {
                 diags_.add_error("E211", "pattern node requires prototype object 'node'", obj.span);

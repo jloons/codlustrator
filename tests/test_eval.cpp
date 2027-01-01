@@ -1149,3 +1149,55 @@ nodes:
     REQUIRE(dot != nullptr);
     CHECK(dot->world_bounds.x == doctest::Approx(250.0));
 }
+
+TEST_CASE("Pattern rejects mode-incompatible fields (E222) and warns on collapsed path offsets (W411)") {
+    TempProject bad_mode("eval_pattern_bad_mode_field");
+    bad_mode.write_file("project.toon", "name: pbm\nentries:\n  default: @art/main\n");
+    bad_mode.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: p1
+    type: pattern
+    mode: path
+    count: 3
+    path: "M 0 0 L 100 0"
+    step: [10px, 0px]
+    node:
+      type: circle
+      r: 2px
+      fill: #ff0000
+)");
+    auto bm_loaded = loader::load_project(bad_mode.path);
+    CHECK_FALSE(bm_loaded.ok());
+    const std::string bm_msg = bm_loaded.diagnostics().format_all();
+    CHECK(bm_msg.find("E222") != std::string::npos);
+    CHECK(bm_msg.find("'step'") != std::string::npos);
+
+    TempProject collapsed("eval_pattern_collapsed_offset");
+    collapsed.write_file("project.toon", "name: pco\nentries:\n  default: @art/main\n");
+    collapsed.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: p2
+    type: pattern
+    mode: path
+    count: 4
+    path: "M 0 0 L 100 0"
+    start_offset: 24px
+    end_offset: 24px
+    node:
+      type: circle
+      r: 2px
+      fill: #ff0000
+)");
+    auto col_loaded = loader::load_project(collapsed.path);
+    REQUIRE(col_loaded.ok());
+    auto col_res = eval::evaluate_project(col_loaded.value());
+    REQUIRE(col_res.ok());
+    CHECK(col_res.diagnostics().warning_count() >= 1);
+    CHECK(col_res.diagnostics().format_all().find("W411") != std::string::npos);
+}
