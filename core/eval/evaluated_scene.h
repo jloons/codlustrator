@@ -125,10 +125,51 @@ struct EvaluatedImageFill {
     }
 };
 
+struct EvaluatedHalftoneFill {
+    EvaluatedColor color{};
+    std::optional<EvaluatedColor> background;
+    double spacing = 8.0;
+    double angle_deg = 45.0;
+    ir::HalftoneShape shape = ir::HalftoneShape::Circle;
+    bool has_fade = false;
+    double radius = 2.0;      // used when !has_fade
+    double radius_from = 2.0; // used when has_fade
+    double radius_to = 0.0;   // used when has_fade
+    ir::HalftoneFadeMode fade = ir::HalftoneFadeMode::Linear;
+    double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0; // linear fade endpoints in local coords
+    double cx = 0.0, cy = 0.0, fade_r = 0.0;       // radial fade center & radius in local coords
+
+    bool operator==(const EvaluatedHalftoneFill& o) const noexcept {
+        return color == o.color && background == o.background && spacing == o.spacing &&
+               angle_deg == o.angle_deg && shape == o.shape && has_fade == o.has_fade &&
+               radius == o.radius && radius_from == o.radius_from && radius_to == o.radius_to &&
+               fade == o.fade && x1 == o.x1 && y1 == o.y1 && x2 == o.x2 && y2 == o.y2 &&
+               cx == o.cx && cy == o.cy && fade_r == o.fade_r;
+    }
+};
+
+struct EvaluatedHatchFill {
+    EvaluatedColor color{};
+    std::optional<EvaluatedColor> background;
+    double spacing = 8.0;
+    double line_width = 1.5;
+    double angle_deg = 45.0;
+    std::optional<double> cross_angle_deg;
+    double jitter = 0.0;
+    int64_t seed = 0;
+
+    bool operator==(const EvaluatedHatchFill& o) const noexcept {
+        return color == o.color && background == o.background && spacing == o.spacing &&
+               line_width == o.line_width && angle_deg == o.angle_deg &&
+               cross_angle_deg == o.cross_angle_deg && jitter == o.jitter && seed == o.seed;
+    }
+};
+
 struct EvaluatedPaint {
     using Variant = std::variant<EvaluatedColor, EvaluatedLinearGradient, EvaluatedRadialGradient,
                                  EvaluatedConicGradient, EvaluatedFreeformGradient,
-                                 EvaluatedMeshGradient, EvaluatedImageFill>;
+                                 EvaluatedMeshGradient, EvaluatedImageFill, EvaluatedHalftoneFill,
+                                 EvaluatedHatchFill>;
 
     Variant value = EvaluatedColor{};
 
@@ -140,12 +181,16 @@ struct EvaluatedPaint {
     EvaluatedPaint(EvaluatedFreeformGradient g) : value(std::move(g)) {}
     EvaluatedPaint(EvaluatedMeshGradient g) : value(std::move(g)) {}
     EvaluatedPaint(EvaluatedImageFill i) : value(std::move(i)) {}
+    EvaluatedPaint(EvaluatedHalftoneFill h) : value(std::move(h)) {}
+    EvaluatedPaint(EvaluatedHatchFill h) : value(std::move(h)) {}
 
     bool is_solid() const noexcept { return std::holds_alternative<EvaluatedColor>(value); }
     const EvaluatedColor* as_solid() const noexcept { return std::get_if<EvaluatedColor>(&value); }
-    bool is_raster_gradient() const noexcept {
+    bool is_procedural_raster() const noexcept {
         return std::holds_alternative<EvaluatedFreeformGradient>(value) ||
-               std::holds_alternative<EvaluatedMeshGradient>(value);
+               std::holds_alternative<EvaluatedMeshGradient>(value) ||
+               std::holds_alternative<EvaluatedHalftoneFill>(value) ||
+               std::holds_alternative<EvaluatedHatchFill>(value);
     }
     bool is_image_fill() const noexcept {
         return std::holds_alternative<EvaluatedImageFill>(value);
@@ -216,6 +261,7 @@ struct EvaluatedPolygon {
 
 struct EvaluatedPath {
     std::vector<EvaluatedPathCommand> commands;
+    ir::FillRule fill_rule = ir::FillRule::NonZero;
     std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
 };
@@ -308,9 +354,17 @@ struct EvaluatedBlur {
     int quality = 50;
 };
 
+struct EvaluatedGrain {
+    double amount = 0.15;
+    double scale = 1.0;
+    bool monochrome = true;
+    ir::GrainBlend blend = ir::GrainBlend::Overlay;
+    int64_t seed = 0;
+};
+
 struct EvaluatedEffect {
     using Variant = std::variant<EvaluatedDropShadow, EvaluatedInnerShadow, EvaluatedOuterGlow,
-                                 EvaluatedInnerGlow, EvaluatedBlur>;
+                                 EvaluatedInnerGlow, EvaluatedBlur, EvaluatedGrain>;
     Variant value;
 };
 

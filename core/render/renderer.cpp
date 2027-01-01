@@ -429,7 +429,7 @@ tvg::Paint* build_vector_shape_paint(RenderContext& ctx, const eval::EvaluatedNo
                                      const std::optional<eval::EvaluatedPaint>& fill,
                                      const std::optional<eval::EvaluatedStroke>& stroke) {
     const bool is_image_fill = fill.has_value() && fill->is_image_fill();
-    const bool is_raster_fill = fill.has_value() && (fill->is_raster_gradient() || is_image_fill);
+    const bool is_raster_fill = fill.has_value() && (fill->is_procedural_raster() || is_image_fill);
     const bool has_stroke = stroke.has_value() && stroke->width > 0.0 &&
                             (stroke->trim_end > stroke->trim_start + 1e-6);
     const bool is_trimmed =
@@ -823,7 +823,7 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
         };
 
         if (txt->fill.has_value() &&
-            (txt->fill->is_raster_gradient() || txt->fill->is_image_fill())) {
+            (txt->fill->is_procedural_raster() || txt->fill->is_image_fill())) {
             tvg::Paint* mask_body = build_text_body(/*as_white_mask=*/true);
             if (!mask_body) return nullptr;
             tvg::Picture* pic = nullptr;
@@ -1035,7 +1035,7 @@ Result<ImageBuffer> render_scene(const RenderSession& session, const eval::Evalu
     RenderContext ctx{session, options.scale, owned_buffers, diags};
 
     if (scene.background.has_value()) {
-        if (scene.background->is_raster_gradient()) {
+        if (scene.background->is_procedural_raster()) {
             const eval::WorldBounds ab_bounds{0.0, 0.0, scene.artboard_w, scene.artboard_h};
             if (tvg::Picture* bg_pic =
                     build_raster_gradient_picture(ctx, *scene.background, ab_bounds, 1.0)) {

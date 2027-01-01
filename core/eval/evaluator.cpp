@@ -167,11 +167,13 @@ struct ArenaNode {
     std::vector<ir::AnchorDeclIR> comp_anchor_irs;
     ScopeFrame comp_scope_snapshot;
     std::optional<ir::AnchorLinkIR> anchor_link;
+    std::optional<ir::StringProp> clip_ref;
     Vec2 resolved_offset{0.0, 0.0};
     int geom_state = 0; // 0 = unvisited, 1 = visiting, 2 = resolved
     int local_state = 0;  // 0 = unvisited, 1 = visiting, 2 = resolved
     int world_state = 0;
     int bounds_state = 0;
+    int clip_state = 0;
 };
 
 class SceneEvaluator {
@@ -1678,6 +1680,168 @@ private:
             return EvaluatedPaint{std::move(out)};
         }
 
+        if (const auto* hf = std::get_if<ir::HalftoneFillIR>(&paint.value)) {
+            EvaluatedHalftoneFill out;
+            out.shape = hf->shape;
+            out.fade = hf->fade;
+            if (const auto* tr = track_for("color")) {
+                std::optional<EvaluatedColor> bc;
+                if (track_uses_base(*tr)) bc = eval_color_prop(hf->color, hctx);
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) out.color = *c;
+            } else if (auto c = eval_color_prop(hf->color, hctx)) {
+                out.color = *c;
+            }
+            if (const auto* tr = track_for("background")) {
+                std::optional<EvaluatedColor> bc;
+                if (track_uses_base(*tr) && hf->background) {
+                    bc = eval_color_prop(*hf->background, hctx);
+                }
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) {
+                    out.background = *c;
+                }
+            } else if (hf->background) {
+                out.background = eval_color_prop(*hf->background, hctx);
+            }
+
+            out.spacing = eval_len_opt_tr(track_for("spacing"), hf->spacing, 8.0, dctx);
+            if (out.spacing <= 0.0) {
+                diags_.add_error("E221", "halftone fill 'spacing' must be positive",
+                                 hf->spacing ? hf->spacing->span : hf->span);
+                out.spacing = 8.0;
+            }
+            out.angle_deg = eval_ang_opt_tr(track_for("angle"), hf->angle, 45.0, hctx);
+
+            ScopeFrame rscope = pscope;
+            rscope.ref_w = out.spacing;
+            rscope.ref_h = out.spacing;
+            auto rctx = make_expr_ctx(rscope, expr::Axis::Horizontal, true);
+
+            if (hf->radius_from.has_value() && hf->radius_to.has_value()) {
+                out.has_fade = true;
+                out.radius_from = eval_len_opt_tr(track_for("radius_from"), hf->radius_from,
+                                                  0.25 * out.spacing, rctx);
+                out.radius_to =
+                    eval_len_opt_tr(track_for("radius_to"), hf->radius_to, 0.0, rctx);
+                if (out.radius_from < 0.0) {
+                    diags_.add_error("E221", "halftone 'radius_from' must be >= 0",
+                                     hf->radius_from->span);
+                    out.radius_from = 0.0;
+                }
+                if (out.radius_to < 0.0) {
+                    diags_.add_error("E221", "halftone 'radius_to' must be >= 0",
+                                     hf->radius_to->span);
+                    out.radius_to = 0.0;
+                }
+                if (out.fade == ir::HalftoneFadeMode::Radial) {
+                    const double def_cx = local_bounds.w * 0.5;
+                    const double def_cy = local_bounds.h * 0.5;
+                    const double def_r =
+                        0.5 * std::hypot(local_bounds.w, local_bounds.h) / std::sqrt(2.0);
+                    const double cx =
+                        hf->center_x ? eval_length_prop(*hf->center_x, hctx).value_or(def_cx)
+                                     : def_cx;
+                    const double cy =
+                        hf->center_y ? eval_length_prop(*hf->center_y, vctx).value_or(def_cy)
+                                     : def_cy;
+                    const double fr =
+                        hf->fade_r ? eval_length_prop(*hf->fade_r, dctx).value_or(def_r) : def_r;
+                    out.cx = local_bounds.x + cx;
+                    out.cy = local_bounds.y + cy;
+                    out.fade_r = std::max(0.0, fr);
+                } else {
+                    if (hf->from_x && hf->from_y && hf->to_x && hf->to_y) {
+                        out.x1 = local_bounds.x + eval_length_prop(*hf->from_x, hctx).value_or(0.0);
+                        out.y1 = local_bounds.y + eval_length_prop(*hf->from_y, vctx).value_or(0.0);
+                        out.x2 = local_bounds.x +
+                                 eval_length_prop(*hf->to_x, hctx).value_or(local_bounds.w);
+                        out.y2 = local_bounds.y +
+                                 eval_length_prop(*hf->to_y, vctx).value_or(local_bounds.h);
+                    } else {
+                        const double f_ang =
+                            eval_ang_opt_tr(track_for("fade_angle"), hf->fade_angle, 90.0, hctx);
+                        const double rad = f_ang * std::numbers::pi / 180.0;
+                        const double dx = std::cos(rad);
+                        const double dy = std::sin(rad);
+                        const double cx = local_bounds.x + local_bounds.w * 0.5;
+                        const double cy = local_bounds.y + local_bounds.h * 0.5;
+                        const double half_len =
+                            0.5 * (std::fabs(dx) * local_bounds.w + std::fabs(dy) * local_bounds.h);
+                        out.x1 = cx - dx * half_len;
+                        out.y1 = cy - dy * half_len;
+                        out.x2 = cx + dx * half_len;
+                        out.y2 = cy + dy * half_len;
+                    }
+                }
+            } else {
+                out.has_fade = false;
+                out.radius =
+                    eval_len_opt_tr(track_for("radius"), hf->radius, 0.25 * out.spacing, rctx);
+                if (out.radius < 0.0) {
+                    diags_.add_error("E221", "halftone 'radius' must be >= 0",
+                                     hf->radius ? hf->radius->span : hf->span);
+                    out.radius = 0.0;
+                }
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
+        if (const auto* ht = std::get_if<ir::HatchFillIR>(&paint.value)) {
+            EvaluatedHatchFill out;
+            if (const auto* tr = track_for("color")) {
+                std::optional<EvaluatedColor> bc;
+                if (track_uses_base(*tr)) bc = eval_color_prop(ht->color, hctx);
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) out.color = *c;
+            } else if (auto c = eval_color_prop(ht->color, hctx)) {
+                out.color = *c;
+            }
+            if (const auto* tr = track_for("background")) {
+                std::optional<EvaluatedColor> bc;
+                if (track_uses_base(*tr) && ht->background) {
+                    bc = eval_color_prop(*ht->background, hctx);
+                }
+                if (auto c = eval_track_color(*tr, scope.sampled_time_sec, hctx, bc)) {
+                    out.background = *c;
+                }
+            } else if (ht->background) {
+                out.background = eval_color_prop(*ht->background, hctx);
+            }
+
+            out.spacing = eval_len_opt_tr(track_for("spacing"), ht->spacing, 8.0, dctx);
+            if (out.spacing <= 0.0) {
+                diags_.add_error("E221", "hatch fill 'spacing' must be positive",
+                                 ht->spacing ? ht->spacing->span : ht->span);
+                out.spacing = 8.0;
+            }
+            out.line_width = eval_len_opt_tr(track_for("line_width"), ht->line_width, 1.5, dctx);
+            if (out.line_width < 0.0) {
+                diags_.add_error("E221", "hatch fill 'line_width' must be >= 0",
+                                 ht->line_width ? ht->line_width->span : ht->span);
+                out.line_width = 0.0;
+            }
+            out.angle_deg = eval_ang_opt_tr(track_for("angle"), ht->angle, 45.0, hctx);
+            if (const auto* tr_ca = track_for("cross_angle")) {
+                std::optional<double> bv;
+                if (track_uses_base(*tr_ca) && ht->cross_angle) {
+                    bv = eval_angle_prop(*ht->cross_angle, hctx).value_or(0.0);
+                }
+                out.cross_angle_deg = eval_track_angle(*tr_ca, scope.sampled_time_sec, hctx, bv);
+            } else if (ht->cross_angle) {
+                out.cross_angle_deg = eval_angle_prop(*ht->cross_angle, hctx).value_or(0.0);
+            }
+            if (ht->jitter) {
+                out.jitter = eval_number_prop(*ht->jitter, hctx).value_or(0.0);
+                if (out.jitter < 0.0) {
+                    diags_.add_error("E221", "hatch fill 'jitter' must be >= 0", ht->jitter->span);
+                    out.jitter = 0.0;
+                }
+            }
+            if (ht->seed) {
+                out.seed = static_cast<int64_t>(
+                    std::llround(eval_number_prop(*ht->seed, hctx).value_or(0.0)));
+            }
+            return EvaluatedPaint{std::move(out)};
+        }
+
         return std::nullopt;
     }
 
@@ -1834,6 +1998,40 @@ private:
                         0, 100);
                 }
                 out.push_back(EvaluatedEffect{e});
+            } else if (const auto* gr = std::get_if<ir::GrainEffectIR>(&ir_effects[i].value)) {
+                EvaluatedGrain e;
+                e.blend = gr->blend;
+                e.amount = eval_eff_num(tr_for("amount"), gr->amount, 0.15);
+                if (e.amount < 0.0 || e.amount > 1.0) {
+                    diags_.add_error("E221", "grain 'amount' must be in [0.0, 1.0]",
+                                     gr->amount ? gr->amount->span : gr->span);
+                    e.amount = std::clamp(e.amount, 0.0, 1.0);
+                }
+                e.scale = eval_eff_num(tr_for("scale"), gr->scale, 1.0);
+                if (e.scale <= 0.0) {
+                    diags_.add_error("E221", "grain 'scale' must be positive",
+                                     gr->scale ? gr->scale->span : gr->span);
+                    e.scale = 1.0;
+                }
+                if (gr->monochrome) {
+                    if (gr->monochrome->is_literal()) {
+                        e.monochrome = *gr->monochrome->as_literal();
+                    } else {
+                        auto res = expr::eval_expression(gr->monochrome->as_expr()->text,
+                                                         gr->monochrome->span, hctx);
+                        if (!res.ok()) {
+                            diags_.append(res.take_diagnostics());
+                        } else if (!res.value().is_bool()) {
+                            diags_.add_error("E302", "grain 'monochrome' expects a boolean value",
+                                             gr->monochrome->span);
+                        } else {
+                            e.monochrome = res.value().as_bool();
+                        }
+                    }
+                }
+                const double seed_val = eval_eff_num(tr_for("seed"), gr->seed, 0.0);
+                e.seed = static_cast<int64_t>(std::llround(seed_val));
+                out.push_back(EvaluatedEffect{e});
             }
         }
         return out;
@@ -1863,6 +2061,9 @@ private:
                      f == ir::EffectTrackField::Color);
         } else if (std::holds_alternative<EvaluatedBlur>(eff)) {
             valid = (f == ir::EffectTrackField::Sigma || f == ir::EffectTrackField::Blur);
+        } else if (std::holds_alternative<EvaluatedGrain>(eff)) {
+            valid = (f == ir::EffectTrackField::Amount || f == ir::EffectTrackField::Scale ||
+                     f == ir::EffectTrackField::Seed);
         }
         if (!valid) {
             diags_.add_error("E218",
@@ -2296,6 +2497,26 @@ private:
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for image fill on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (std::holds_alternative<EvaluatedHalftoneFill>(paint->value)) {
+            if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::Spacing &&
+                f != ir::GradientTrackField::Radius && f != ir::GradientTrackField::RadiusFrom &&
+                f != ir::GradientTrackField::RadiusTo && f != ir::GradientTrackField::FadeAngle &&
+                f != ir::GradientTrackField::Color && f != ir::GradientTrackField::Background) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for halftone fill on node '" + node.id + "'",
+                                 track.span);
+            }
+        } else if (std::holds_alternative<EvaluatedHatchFill>(paint->value)) {
+            if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::Spacing &&
+                f != ir::GradientTrackField::LineWidth &&
+                f != ir::GradientTrackField::CrossAngle && f != ir::GradientTrackField::Color &&
+                f != ir::GradientTrackField::Background) {
+                diags_.add_error("E218",
+                                 "property '" + track.property_name +
+                                     "' is not valid for hatch fill on node '" + node.id + "'",
                                  track.span);
             }
         }
@@ -3541,6 +3762,9 @@ private:
                     arena_[my_idx].node.clip_node = std::make_shared<EvaluatedNode>(std::move(*ev));
                 }
             }
+            if (ir_node.clip_ref.has_value()) {
+                arena_[my_idx].clip_ref = ir_node.clip_ref;
+            }
             if (ir_node.mask.has_value() && ir_node.mask->node) {
                 if (auto ev = evaluate_isolated_node(*ir_node.mask->node, scope, depth + 1)) {
                     EvaluatedMask em;
@@ -3796,6 +4020,9 @@ private:
                     }
                     const WorldBounds lb = compute_path_bounds(ep.commands);
                     arena_[my_idx].node.local_bounds = lb;
+                    ep.fill_rule = path->fill_rule.value_or(
+                        (base_style && base_style->fill_rule) ? *base_style->fill_rule
+                                                              : ir::FillRule::NonZero);
                     ep.fill = resolve_fill(path->fill, base_style, lb, scope, ir_node.id, hctx);
                     ep.stroke =
                         resolve_stroke(path->stroke, base_style, lb, scope, ir_node.id, ep.fill);
@@ -4674,7 +4901,7 @@ private:
     void solve_global_anchors() {
         std::vector<size_t> dfs_stack;
 
-        auto emit_cycle = [&](size_t repeated_idx, const SourceSpan& span) {
+        auto format_cycle = [&](size_t repeated_idx) -> std::string {
             std::string cycle;
             bool in_cycle = false;
             for (size_t sidx : dfs_stack) {
@@ -4692,7 +4919,17 @@ private:
                                                      : arena_[repeated_idx].node.id;
             if (!cycle.empty()) cycle += " -> ";
             cycle += rep_label;
-            diags_.add_error("E404", "circular anchor dependency: " + cycle, span);
+            return cycle;
+        };
+
+        auto emit_cycle = [&](size_t repeated_idx, const SourceSpan& span) {
+            diags_.add_error("E404", "circular anchor dependency: " + format_cycle(repeated_idx),
+                             span);
+        };
+
+        auto emit_clip_cycle = [&](size_t repeated_idx, const SourceSpan& span) {
+            diags_.add_error("E404", "circular clip dependency: " + format_cycle(repeated_idx),
+                             span);
         };
 
         std::function<void(size_t)> resolve_geometry;
@@ -4702,10 +4939,12 @@ private:
 
         auto extract_primitive_path =
             [](const EvaluatedNode::Payload& payload, std::vector<EvaluatedPathCommand>& out_cmds,
-               std::optional<EvaluatedPaint>& out_fill,
+               ir::FillRule& out_fill_rule, std::optional<EvaluatedPaint>& out_fill,
                std::optional<EvaluatedStroke>& out_stroke) -> bool {
+            out_fill_rule = ir::FillRule::NonZero;
             if (const auto* p = std::get_if<EvaluatedPath>(&payload)) {
                 out_cmds = p->commands;
+                out_fill_rule = p->fill_rule;
                 out_fill = p->fill;
                 out_stroke = p->stroke;
                 return true;
@@ -4867,6 +5106,9 @@ private:
 
                 EvaluatedPath ep;
                 ep.commands = stitch_path_segments(resolved_segs, psegs.closed);
+                ep.fill_rule = path_ir.fill_rule.value_or(
+                    (base_style && base_style->fill_rule) ? *base_style->fill_rule
+                                                          : ir::FillRule::NonZero);
                 const WorldBounds lb = compute_path_commands_bounds(ep.commands);
                 arena_[idx].node.local_bounds = lb;
                 ep.fill = resolve_fill(path_ir.fill, base_style, lb, scope, node_id, hctx);
@@ -4936,10 +5178,11 @@ private:
                 const std::string node_id = arena_[idx].node.id;
 
                 std::vector<EvaluatedPathCommand> base_cmds;
+                ir::FillRule base_fill_rule = ir::FillRule::NonZero;
                 std::optional<EvaluatedPaint> base_fill;
                 std::optional<EvaluatedStroke> base_stroke;
-                if (extract_primitive_path(arena_[idx].node.payload, base_cmds, base_fill,
-                                           base_stroke)) {
+                if (extract_primitive_path(arena_[idx].node.payload, base_cmds, base_fill_rule,
+                                           base_fill, base_stroke)) {
                     const WorldBounds ref_b = compute_path_commands_bounds(base_cmds);
                     const auto eval_defs = eval_deform_list(idx, def_irs, ref_b, scope, node_id,
                                                             resolve_path_ref);
@@ -4947,6 +5190,7 @@ private:
                                              arena_[idx].node.type_name == "line");
                     EvaluatedPath ep;
                     ep.commands = apply_deforms_to_path(base_cmds, eval_defs, prefer_arc);
+                    ep.fill_rule = base_fill_rule;
                     ep.fill = std::move(base_fill);
                     ep.stroke = std::move(base_stroke);
                     const WorldBounds lb = compute_path_commands_bounds(ep.commands);
@@ -5000,15 +5244,17 @@ private:
                                     return;
                                 }
                                 std::vector<EvaluatedPathCommand> ccmds;
+                                ir::FillRule cfill_rule = ir::FillRule::NonZero;
                                 std::optional<EvaluatedPaint> cfill;
                                 std::optional<EvaluatedStroke> cstroke;
-                                if (!extract_primitive_path(arena_[cidx].node.payload, ccmds, cfill,
-                                                            cstroke)) {
+                                if (!extract_primitive_path(arena_[cidx].node.payload, ccmds,
+                                                            cfill_rule, cfill, cstroke)) {
                                     return;
                                 }
                                 EvaluatedPath ep;
                                 ep.commands =
                                     apply_deform_to_path_in_space(ccmds, m, cur_b, def);
+                                ep.fill_rule = cfill_rule;
                                 ep.fill = std::move(cfill);
                                 ep.stroke = std::move(cstroke);
                                 const WorldBounds clb = compute_path_commands_bounds(ep.commands);
@@ -5326,6 +5572,115 @@ private:
         for (size_t i = 0; i < arena_.size(); ++i) {
             resolve_bounds(i);
             resolve_world(i);
+        }
+
+        std::function<void(size_t)> resolve_clip;
+        resolve_clip = [&](size_t idx) {
+            if (!arena_[idx].clip_ref.has_value()) {
+                arena_[idx].clip_state = 2;
+                return;
+            }
+            if (arena_[idx].clip_state == 2) return;
+            if (arena_[idx].clip_state == 1) {
+                emit_clip_cycle(idx, arena_[idx].clip_ref->span);
+                return;
+            }
+            arena_[idx].clip_state = 1;
+            dfs_stack.push_back(idx);
+
+            const ir::StringProp clip_prop = *arena_[idx].clip_ref;
+            auto hctx = make_expr_ctx(arena_[idx].scope_snapshot, expr::Axis::Horizontal, true);
+            bool str_err = false;
+            std::string raw = eval_string_prop(clip_prop, hctx, &str_err);
+            if (!str_err) {
+                std::string_view sv = raw;
+                while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) {
+                    sv.remove_prefix(1);
+                }
+                while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) {
+                    sv.remove_suffix(1);
+                }
+                if (!sv.starts_with('#')) {
+                    diags_.add_error("E221",
+                                     "'clip' string must be a live '#node_id' reference (got '" +
+                                         std::string(sv) + "')",
+                                     clip_prop.span);
+                } else {
+                    const std::string_view target_path = sv.substr(1);
+                    const auto dep_opt = find_anchor_target(idx, target_path);
+                    if (!dep_opt.has_value()) {
+                        diags_.add_error("E405",
+                                         "unknown clip target '#" + std::string(target_path) + "'",
+                                         clip_prop.span);
+                    } else {
+                        const size_t dep = *dep_opt;
+                        if (dep == idx || arena_[dep].clip_state == 1) {
+                            emit_clip_cycle(dep, clip_prop.span);
+                        } else {
+                            if (arena_[dep].clip_ref.has_value()) {
+                                resolve_clip(dep);
+                            }
+                            EvaluatedNode clip_n;
+                            bool is_shape = true;
+                            const auto& p = arena_[dep].node.payload;
+                            if (const auto* r = std::get_if<EvaluatedRect>(&p)) {
+                                EvaluatedRect cr;
+                                cr.width = r->width;
+                                cr.height = r->height;
+                                cr.rx = r->rx;
+                                cr.ry = r->ry;
+                                clip_n.payload = cr;
+                            } else if (const auto* c = std::get_if<EvaluatedCircle>(&p)) {
+                                EvaluatedCircle cc;
+                                cc.r = c->r;
+                                clip_n.payload = cc;
+                            } else if (const auto* e = std::get_if<EvaluatedEllipse>(&p)) {
+                                EvaluatedEllipse ce;
+                                ce.rx = e->rx;
+                                ce.ry = e->ry;
+                                clip_n.payload = ce;
+                            } else if (const auto* poly = std::get_if<EvaluatedPolygon>(&p)) {
+                                EvaluatedPolygon cp;
+                                cp.points = poly->points;
+                                clip_n.payload = std::move(cp);
+                            } else if (const auto* path = std::get_if<EvaluatedPath>(&p)) {
+                                EvaluatedPath cp;
+                                cp.commands = path->commands;
+                                cp.fill_rule = path->fill_rule;
+                                clip_n.payload = std::move(cp);
+                            } else {
+                                is_shape = false;
+                                diags_.add_error(
+                                    "E222",
+                                    "clip target '#" + std::string(target_path) +
+                                        "' must be a vector shape (rect, circle, ellipse, polygon, "
+                                        "or path), got '" +
+                                        arena_[dep].node.type_name + "'",
+                                    clip_prop.span);
+                            }
+                            if (is_shape) {
+                                clip_n.type_name = arena_[dep].node.type_name;
+                                clip_n.local_bounds = arena_[dep].node.local_bounds;
+                                const Matrix3x3& w_a = arena_[idx].node.world_transform;
+                                const double det = w_a.e11 * w_a.e22 - w_a.e12 * w_a.e21;
+                                if (std::abs(det) >= 1e-12) {
+                                    clip_n.local_transform = Matrix3x3::multiply(
+                                        w_a.inverse(), arena_[dep].node.world_transform);
+                                    arena_[idx].node.clip_node =
+                                        std::make_shared<EvaluatedNode>(std::move(clip_n));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            dfs_stack.pop_back();
+            arena_[idx].clip_state = 2;
+        };
+
+        for (size_t i = 0; i < arena_.size(); ++i) {
+            resolve_clip(i);
         }
     }
 
