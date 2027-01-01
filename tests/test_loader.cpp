@@ -1603,3 +1603,91 @@ nodes:
         CHECK(has_e221_mix);
     }
 }
+
+TEST_CASE("Stage 22 loader: line_height Length/em, text_box, and component bounds: auto") {
+    TempDir tmp("s22_loader");
+    tmp.write_file("project.toon", "name: s22-loader\nentries:\n  default: @art/main\n");
+    tmp.write_file("styles/s.toon", R"(kind: style
+line_height: 1.25em
+text_box: tight
+)");
+    tmp.write_file("art/comp.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: r
+    type: rect
+    width: 40px
+    height: 20px
+    fill: #ff0000
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 200px, height: 200px }
+nodes:
+  - id: t1
+    type: text
+    content: "A"
+    line_height: 24px
+    text_box: ascent
+  - id: t2
+    type: text
+    content: "B"
+    line_height: 1.4em
+    text_box: cap
+  - id: t3
+    type: text
+    content: "C"
+    line_height: 1.2
+    text_box: tight
+  - id: t4
+    type: text
+    content: "D"
+    line_height: 18pt
+)");
+    auto ok = loader::load_project(tmp.path);
+    INFO(ok.diagnostics().format_all());
+    REQUIRE(ok.ok());
+    const auto* st = ok.value().find_style("s");
+    REQUIRE(st != nullptr);
+    REQUIRE(st->text_box.has_value());
+    CHECK(*st->text_box == ir::TextBoxMode::Tight);
+    const auto* comp = ok.value().find_graphic("comp");
+    REQUIRE(comp != nullptr);
+    REQUIRE(comp->bounds.has_value());
+    CHECK(comp->bounds->is_auto);
+
+    const auto* main_g = ok.value().find_graphic("main");
+    REQUIRE(main_g != nullptr);
+    REQUIRE(main_g->nodes.size() == 4);
+    CHECK(*std::get<ir::TextIR>(main_g->nodes[0].payload).text_box == ir::TextBoxMode::Ascent);
+    CHECK(*std::get<ir::TextIR>(main_g->nodes[1].payload).text_box == ir::TextBoxMode::Cap);
+    CHECK(*std::get<ir::TextIR>(main_g->nodes[2].payload).text_box == ir::TextBoxMode::Tight);
+
+    // Invalid text_box -> E222
+    TempDir bad_tb("s22_bad_tb");
+    bad_tb.write_file("project.toon", "name: bad-tb\n");
+    bad_tb.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes:
+  - type: text
+    content: "x"
+    text_box: baseline
+)");
+    auto r_tb = loader::load_project(bad_tb.path);
+    CHECK_FALSE(r_tb.ok());
+    CHECK(r_tb.diagnostics().format_all().find("E222") != std::string::npos);
+
+    // bounds: auto on scene / template -> E203
+    TempDir bad_sc("s22_bad_scene_bounds");
+    bad_sc.write_file("project.toon", "name: bad-sc\n");
+    bad_sc.write_file("art/main.toon", "kind: scene\nbounds: auto\nnodes: []\n");
+    auto r_sc = loader::load_project(bad_sc.path);
+    CHECK_FALSE(r_sc.ok());
+    CHECK(r_sc.diagnostics().format_all().find("E203") != std::string::npos);
+
+    TempDir bad_tpl("s22_bad_tpl_bounds");
+    bad_tpl.write_file("project.toon", "name: bad-tpl\n");
+    bad_tpl.write_file("art/main.toon", "kind: template\nbounds: auto\nnodes: []\n");
+    auto r_tpl = loader::load_project(bad_tpl.path);
+    CHECK_FALSE(r_tpl.ok());
+    CHECK(r_tpl.diagnostics().format_all().find("E203") != std::string::npos);
+}

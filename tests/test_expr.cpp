@@ -297,3 +297,20 @@ TEST_CASE("Expr Stage 21: modulo %, comparisons, if(), choose(), and literal-0 i
     CHECK(eval_expression("1 + $rx", sp, ctx).diagnostics().items()[0].code == "E302");
     CHECK(eval_expression("0 - $rx", sp, ctx).ok());
 }
+
+TEST_CASE("Stage 22: font-relative em length unit and E305 outside font context") {
+    SourceSpan sp{"s22.toon", 1, 1, 1};
+    ExprContext no_em;
+    auto bad = eval_length_px("1.25em", sp, no_em);
+    CHECK_FALSE(bad.ok());
+    CHECK(bad.diagnostics().items()[0].code == "E305");
+    auto bad_expr = eval_expression("1.25em", sp, no_em);
+    CHECK_FALSE(bad_expr.ok());
+    CHECK(bad_expr.diagnostics().items()[0].code == "E305");
+
+    ExprContext with_em;
+    with_em.em_px = 20.0;
+    CHECK(eval_length_px("1.25em", sp, with_em).value() == doctest::Approx(25.0));
+    CHECK(eval_length_px("1.25em + 4px", sp, with_em).value() == doctest::Approx(29.0));
+    CHECK(eval_expression("1.5em", sp, with_em).value().is_length());
+}

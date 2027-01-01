@@ -76,3 +76,10 @@ nodes:
       self: bottom-center
       target: artboard.bottom-center
       offset: [0px, -12mm]
+    nodes:
+      - id: fallback_date
+        type: text
+        content: "${date}"
+        font: @fonts/typography.body
+        size: 14px
+        fill: $palette.text

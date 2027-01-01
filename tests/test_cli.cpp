@@ -1,4 +1,5 @@
 #include "cli/app.h"
+#include "fonts/font_resolver.h"
 #include "toon/parser.h"
 
 #include <array>
@@ -681,4 +682,72 @@ nodes:
     CHECK(rc != 0);
     CHECK(err.find("E406") != std::string::npos);
     CHECK(err.find("bloom_scale") != std::string::npos);
+}
+
+TEST_CASE("Stage 22 CLI: check and check --check-bounds emit W311/E311 once without duplicates") {
+    TempDir tmp("s22_w311_cli");
+    std::filesystem::create_directories(tmp.path / "art");
+    std::filesystem::create_directories(tmp.path / "fonts");
+    {
+        std::ofstream pf(tmp.path / "project.toon", std::ios::binary);
+        pf << "name: cli_w311\nentries:\n  default: @art/main\n";
+    }
+    {
+        fonts::FontResolver resolver;
+        auto dj = resolver.resolve_system_font("DejaVu Sans", 400, false, {"t", 1, 1, 1}, false);
+        REQUIRE(dj.ok());
+        std::filesystem::copy_file(dj.value().file_path, tmp.path / "fonts" / "DejaVuSans.ttf",
+                                   std::filesystem::copy_options::overwrite_existing);
+        std::ofstream ff(tmp.path / "fonts" / "sans.toon", std::ios::binary);
+        ff << "kind: font\nsource: file\npath: fonts/DejaVuSans.ttf\n";
+    }
+    {
+        std::ofstream sf(tmp.path / "art" / "main.toon", std::ios::binary);
+        sf << R"(kind: scene
+artboard: { width: 200px, height: 100px }
+nodes:
+  - id: glyph_node
+    type: text
+    content: "Hi 🚀"
+    font: @fonts/sans
+    size: 20px
+)";
+    }
+
+    auto count_occurrences = [](const std::string& hay, const std::string& needle) {
+        size_t count = 0;
+        size_t pos = 0;
+        while ((pos = hay.find(needle, pos)) != std::string::npos) {
+            ++count;
+            pos += needle.size();
+        }
+        return count;
+    };
+
+    std::string out, err;
+    CHECK(invoke_cli({"check", "-p", tmp.path.string()}, out, err) == 0);
+    CHECK(count_occurrences(err, "W311") == 1);
+    CHECK(err.find("U+1F680") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--check-bounds", "-p", tmp.path.string()}, out, err) == 0);
+    CHECK(count_occurrences(err, "W311") == 1);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--strict", "-p", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E311") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--all", "--strict", "-p", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E311") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"inspect", "--check-bounds", "--details", "-p", tmp.path.string()}, out,
+                     err) == 0);
+    CHECK(out.find("line_advance_px") != std::string::npos);
+    CHECK(count_occurrences(err, "W311") == 1);
 }

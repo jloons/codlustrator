@@ -2816,3 +2816,233 @@ timeline:
         CHECK(has_e218_rx);
     }
 }
+
+TEST_CASE("Stage 22 evaluator: line_height Length/em, text_box, curved overflow, bounds: auto, W415, W416") {
+    // 1. line_height bare Number vs px/mm/pt/em + animation (including $base)
+    {
+        TempProject tmp("s22_lh");
+        tmp.write_file("project.toon", "name: s22-lh\nentries:\n  default: @art/main\n");
+        tmp.write_file("styles/body.toon", "kind: style\nsize: 20px\nline_height: 1.5em\ntext_box: tight\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 400px, height: 300px }
+nodes:
+  - id: num_lh
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 1.5
+  - id: px_lh
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 24px
+  - id: pt_lh
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 18pt
+  - id: mm_lh
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 10mm
+  - id: em_lh
+    type: text
+    content: "A"
+    style: @styles/body
+  - id: anim_lh
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 24px
+  - id: anim_base
+    type: text
+    content: "A"
+    size: 20px
+    line_height: 1.0
+  - id: curved_ok
+    type: text
+    content: "HI"
+    size: 16px
+    path: "M 0 50 L 300 50"
+    path_overflow: clip
+  - id: curved_clip
+    type: text
+    content: "VERY LONG CURVED TEXT STRING"
+    size: 20px
+    path: "M 0 50 L 40 50"
+    path_overflow: clip
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: anim_lh.line_height
+      keyframes[2]{time,value}:
+        0s,24px
+        1s,2em
+    - target: anim_base.line_height
+      keyframes[2]{time,value}:
+        0s,$base
+        1s,"$base + 0.5"
+)");
+        auto loaded = loader::load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+
+        eval::EvalOptions o0;
+        o0.time_sec = 0.0;
+        auto r0 = eval::evaluate_project(loaded.value(), o0);
+        INFO(r0.diagnostics().format_all());
+        REQUIRE(r0.ok());
+        const auto& s0 = r0.value();
+
+        const auto& num_t = std::get<eval::EvaluatedText>(s0.find_by_id("num_lh")->payload);
+        const auto& px_t = std::get<eval::EvaluatedText>(s0.find_by_id("px_lh")->payload);
+        const auto& pt_t = std::get<eval::EvaluatedText>(s0.find_by_id("pt_lh")->payload);
+        const auto& mm_t = std::get<eval::EvaluatedText>(s0.find_by_id("mm_lh")->payload);
+        const auto& em_t = std::get<eval::EvaluatedText>(s0.find_by_id("em_lh")->payload);
+        const auto& a0 = std::get<eval::EvaluatedText>(s0.find_by_id("anim_lh")->payload);
+        const auto& b0 = std::get<eval::EvaluatedText>(s0.find_by_id("anim_base")->payload);
+        CHECK(num_t.line_advance_px == doctest::Approx(30.0));
+        CHECK(px_t.line_advance_px == doctest::Approx(24.0));
+        CHECK(pt_t.line_advance_px == doctest::Approx(24.0)); // 18pt @ 96dpi
+        CHECK(mm_t.line_advance_px == doctest::Approx(10.0 * 96.0 / 25.4));
+        CHECK(em_t.line_advance_px == doctest::Approx(30.0));
+        CHECK(em_t.text_box == ir::TextBoxMode::Tight);
+        CHECK(a0.line_advance_px == doctest::Approx(24.0));
+        CHECK(b0.line_advance_px == doctest::Approx(20.0));
+
+        // Curved overflow metadata
+        const auto& cok = std::get<eval::EvaluatedText>(s0.find_by_id("curved_ok")->payload);
+        const auto& cclip = std::get<eval::EvaluatedText>(s0.find_by_id("curved_clip")->payload);
+        CHECK(cok.path_length == doctest::Approx(300.0));
+        CHECK_FALSE(cok.path_clipped);
+        CHECK(cclip.path_length == doctest::Approx(40.0));
+        CHECK(cclip.path_clipped);
+
+        // Midpoint animation: 24px -> 2em (40px) => 32px; 1.0 -> 1.5 => 25px
+        eval::EvalOptions o_mid;
+        o_mid.time_sec = 0.5;
+        auto r_mid = eval::evaluate_project(loaded.value(), o_mid);
+        REQUIRE(r_mid.ok());
+        CHECK(std::get<eval::EvaluatedText>(r_mid.value().find_by_id("anim_lh")->payload)
+                  .line_advance_px == doctest::Approx(32.0));
+        CHECK(std::get<eval::EvaluatedText>(r_mid.value().find_by_id("anim_base")->payload)
+                  .line_advance_px == doctest::Approx(25.0));
+    }
+
+    // 2. bounds: auto on component pins tightly to child geometry
+    {
+        TempProject tmp("s22_bounds_auto");
+        tmp.write_file("project.toon", "name: s22-auto\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/chip.toon", R"(kind: component
+bounds: auto
+anchors:
+  top_peg: [50%, 0px]
+nodes:
+  - id: bg
+    type: rect
+    x: 10px
+    y: 20px
+    width: 100px
+    height: 40px
+    fill: #224466
+  - id: dot
+    type: circle
+    x: 90px
+    y: 50px
+    r: 15px
+    fill: #ff5500
+)");
+        tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 400px, height: 300px }
+nodes:
+  - id: chip_inst
+    type: use
+    ref: ./chip.toon
+    pin:
+      self: bottom-center
+      target: artboard.bottom-center
+)");
+        auto loaded = loader::load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+        auto ev = eval::evaluate_project(loaded.value());
+        INFO(ev.diagnostics().format_all());
+        REQUIRE(ev.ok());
+        const auto* ci = ev.value().find_by_id("chip_inst");
+        REQUIRE(ci != nullptr);
+        // Union of rect [10..110, 20..60] and circle [90..120, 50..80] => w=110, h=60
+        CHECK(ci->world_bounds.w == doctest::Approx(110.0));
+        CHECK(ci->world_bounds.h == doctest::Approx(60.0));
+        CHECK(ci->world_bounds.x + ci->world_bounds.w * 0.5 == doctest::Approx(200.0));
+        CHECK(ci->world_bounds.y + ci->world_bounds.h == doctest::Approx(300.0));
+    }
+
+    // 3. W415/E415 unused params and W416/E416 shadowed built-in anchors
+    {
+        TempProject tmp("s22_w415_w416");
+        tmp.write_file("project.toon", "name: s22-erg\nentries:\n  default: @art/main\n");
+        tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  used_interp: { type: String, default: "hi" }
+  used_timeline: { type: Number, default: 1.0 }
+  used_pal: { type: Palette, default: @palettes/p }
+  unused_one: { type: String, default: "nope" }
+artboard: { width: 200px, height: 200px }
+nodes:
+  - id: box
+    type: rect
+    width: 100px
+    height: 80px
+    fill: $used_pal.fg
+    anchors:
+      bottom_center: [50%, 100%]
+      bottom-center: [50%, 100%]
+      badge_socket: [90%, 10%]
+  - id: lbl
+    type: text
+    content: "${used_interp}"
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: box.opacity
+      keyframes[2]{time,value}:
+        0s,$used_timeline
+        1s,0.5
+)");
+        tmp.write_file("palettes/p.toon", "kind: palette\ncolors:\n  fg: #112233\n");
+
+        auto loaded = loader::load_project(tmp.path);
+        INFO(loaded.diagnostics().format_all());
+        REQUIRE(loaded.ok());
+
+        auto ev = eval::evaluate_project(loaded.value());
+        INFO(ev.diagnostics().format_all());
+        REQUIRE(ev.ok());
+        const std::string wmsg = ev.diagnostics().format_all();
+        CHECK(wmsg.find("W415") != std::string::npos);
+        CHECK(wmsg.find("unused_one") != std::string::npos);
+        CHECK(wmsg.find("used_interp") == std::string::npos);
+        CHECK(wmsg.find("used_timeline") == std::string::npos);
+        CHECK(wmsg.find("used_pal") == std::string::npos);
+
+        CHECK(wmsg.find("W416") != std::string::npos);
+        CHECK(wmsg.find("bottom_center") != std::string::npos);
+        CHECK(wmsg.find("badge_socket") == std::string::npos);
+        // Intentional override 'bottom-center' must NOT trigger W416
+        int w416_count = 0;
+        for (const auto& d : ev.diagnostics().items()) {
+            if (d.code == "W416") ++w416_count;
+        }
+        CHECK(w416_count == 1);
+
+        // Strict mode promotes both to E415 / E416
+        eval::EvalOptions sopts;
+        sopts.strict = true;
+        auto ev_strict = eval::evaluate_project(loaded.value(), sopts);
+        CHECK_FALSE(ev_strict.ok());
+        const std::string emsg = ev_strict.diagnostics().format_all();
+        CHECK(emsg.find("E415") != std::string::npos);
+        CHECK(emsg.find("E416") != std::string::npos);
+    }
+}

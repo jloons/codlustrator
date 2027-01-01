@@ -2243,3 +2243,150 @@ TEST_CASE("Render Stage 21: elliptical radial gradients render true ellipse fall
     CHECK(baked.value().find("ry: 30px") != std::string::npos);
     CHECK(baked.value().find("angle: 45deg") != std::string::npos);
 }
+
+TEST_CASE("Stage 22 renders text_box cap (default), ascent, tight, baseline alignment, and gradient") {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "codl_stage22_textbox";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "fonts");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream f(tmp_dir / rel, std::ios::binary);
+        f << content;
+    };
+    write_f("project.toon", "name: s22_textbox\nentries:\n  default: @art/main\n");
+    write_f("fonts/sans.toon",
+            "kind: font\nsource: system\nfamily: DejaVu Sans\nweight: 700\n");
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    auto measure_ink = [&](const std::string& body)
+        -> std::tuple<int, int, eval::WorldBounds> {
+        write_f("art/main.toon",
+                "kind: scene\nartboard:\n  width: 400px\n  height: 200px\n  background: #000000\n"
+                "nodes:\n" +
+                    body);
+        auto loaded = loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+        eval::EvalOptions eopts;
+        eopts.text_measurer = &session.text_measurer();
+        auto ev = eval::evaluate_project(loaded.value(), eopts);
+        REQUIRE(ev.ok());
+        auto img = render::render_scene(session, ev.value());
+        REQUIRE(img.ok());
+
+        int min_y = static_cast<int>(img.value().height);
+        int max_y = -1;
+        for (uint32_t y = 0; y < img.value().height; ++y) {
+            for (uint32_t x = 0; x < img.value().width; ++x) {
+                const auto p = sample_pixel(img.value(), x, y);
+                if (p.r > 128) {
+                    min_y = std::min(min_y, static_cast<int>(y));
+                    max_y = std::max(max_y, static_cast<int>(y));
+                }
+            }
+        }
+        REQUIRE(max_y >= min_y);
+        return {min_y, max_y, ev.value().find_by_id("t")->world_bounds};
+    };
+
+    const auto [cap_min, cap_max, cap_wb] = measure_ink(R"(  - id: t
+    type: text
+    x: 20px
+    y: 80px
+    content: "CFD"
+    font: @fonts/sans
+    size: 48px
+    fill: #ffffff
+)");
+    const auto [acc_min, acc_max, acc_wb] = measure_ink(R"(  - id: t
+    type: text
+    x: 20px
+    y: 80px
+    content: "INSCRÍBETE"
+    font: @fonts/sans
+    size: 48px
+    fill: #ffffff
+)");
+    const auto [asc_min, asc_max, asc_wb] = measure_ink(R"(  - id: t
+    type: text
+    x: 20px
+    y: 80px
+    content: "CFD"
+    font: @fonts/sans
+    size: 48px
+    text_box: ascent
+    fill: #ffffff
+)");
+    const auto [tight_min, tight_max, tight_wb] = measure_ink(R"(  - id: t
+    type: text
+    x: 20px
+    y: 80px
+    content: "CFD"
+    font: @fonts/sans
+    size: 48px
+    text_box: tight
+    fill: #ffffff
+)");
+
+    // Default text_box: cap shifts ink upward compared to ascent and matches world_bounds shift.
+    CHECK(cap_min < asc_min - 5);
+    CHECK(cap_max < asc_max - 5);
+    CHECK(std::abs(static_cast<double>(cap_min - asc_min) - (cap_wb.y - asc_wb.y)) < 2.0);
+    // Accented and unaccented titles share the exact same baseline under text_box: cap.
+    CHECK(std::abs(cap_max - acc_max) <= 1);
+    (void)acc_min;
+    (void)acc_wb;
+    // text_box: tight places top ink row and world_bounds.y right at y = 80.
+    CHECK(std::abs(tight_min - 80) <= 2);
+    CHECK(tight_wb.y == doctest::Approx(80.0));
+    (void)tight_max;
+
+    // Linear gradient on cap-trimmed text renders bright red on left and bright blue on right.
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 200px
+  background: #000000
+nodes:
+  - id: t
+    type: text
+    x: 20px
+    y: 80px
+    content: "MMMMMM"
+    font: @fonts/sans
+    size: 64px
+    fill:
+      type: linear
+      angle: 0deg
+      stops[2]{offset,color}:
+        0%,#ff0000
+        100%,#0000ff
+)");
+    auto gload = loader::load_project(tmp_dir);
+    REQUIRE(gload.ok());
+    eval::EvalOptions gopts;
+    gopts.text_measurer = &session.text_measurer();
+    auto gev = eval::evaluate_project(gload.value(), gopts);
+    REQUIRE(gev.ok());
+    auto gimg = render::render_scene(session, gev.value());
+    REQUIRE(gimg.ok());
+    const auto gwb = gev.value().find_by_id("t")->world_bounds;
+    int left_red = 0, right_blue = 0;
+    for (uint32_t y = static_cast<uint32_t>(std::max(0.0, gwb.y));
+         y < std::min<uint32_t>(gimg.value().height, static_cast<uint32_t>(gwb.y + gwb.h)); ++y) {
+        for (uint32_t x = static_cast<uint32_t>(std::max(0.0, gwb.x));
+             x < std::min<uint32_t>(gimg.value().width, static_cast<uint32_t>(gwb.x + gwb.w));
+             ++x) {
+            const auto p = sample_pixel(gimg.value(), x, y);
+            if (p.r > 150 && p.b < 80 && x < gwb.x + gwb.w * 0.25) ++left_red;
+            if (p.b > 150 && p.r < 80 && x > gwb.x + gwb.w * 0.75) ++right_blue;
+        }
+    }
+    CHECK(left_red > 10);
+    CHECK(right_blue > 10);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

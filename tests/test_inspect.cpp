@@ -564,3 +564,95 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 22 inspect: line_advance_px, curved path_overflow details, and W311/E311 cmap checks") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage22_inspect";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+    std::filesystem::create_directories(tmp_dir / "fonts");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: s22_inspect\nentries:\n  default: @art/main\n");
+    write_f("fonts/sans.toon",
+            "kind: font\nsource: system\nfamily: DejaVu Sans\nweight: 400\n");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 200px
+nodes:
+  - id: ok_text
+    type: text
+    content: "Hello\nWorld"
+    font: @fonts/sans
+    size: 20px
+    line_height: 28px
+  - id: arc_clip
+    type: text
+    content: "WAY TOO LONG FOR THIS TINY SEGMENT"
+    font: @fonts/sans
+    size: 20px
+    path: "M 0 50 L 30 50"
+    path_overflow: clip
+  - id: emoji_text
+    type: text
+    content: "Launch 🚀 now"
+    font: @fonts/sans
+    size: 20px
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    eval::EvalOptions eopts;
+    auto ev = eval::evaluate_project(loaded.value(), eopts);
+    REQUIRE(ev.ok());
+
+    // 1. TOON --details round-trip
+    inspect::InspectOptions topts;
+    topts.format = inspect::InspectFormat::Toon;
+    topts.include_details = true;
+    const std::string toon_out = inspect::inspect_scene(ev.value(), topts);
+    INFO(toon_out);
+    auto reparsed = toon::parse_string(toon_out, "<s22-inspect>");
+    INFO(reparsed.diagnostics().format_all());
+    REQUIRE(reparsed.ok());
+    const auto& arr = reparsed.value().get("nodes")->as_array();
+    REQUIRE(arr.size() == 3);
+    CHECK(arr[0].get("line_advance_px")->as_number() == doctest::Approx(28.0));
+    CHECK(arr[1].get("path_length")->as_number() == doctest::Approx(30.0));
+    CHECK(arr[1].get("path_overflow")->as_string() == "clip");
+    CHECK(arr[1].get("clipped")->as_bool() == true);
+
+    // 2. JSON --details
+    inspect::InspectOptions jopts;
+    jopts.format = inspect::InspectFormat::Json;
+    jopts.include_details = true;
+    const std::string json_out = inspect::inspect_scene(ev.value(), jopts);
+    CHECK(json_out.find("\"line_advance_px\": 28") != std::string::npos);
+    CHECK(json_out.find("\"path_length\": 30") != std::string::npos);
+    CHECK(json_out.find("\"path_overflow\": {\"mode\": \"clip\", \"clipped\": true}") !=
+          std::string::npos);
+
+    // 3. W311 / E311 missing glyph check (non-BMP U+1F680 absent in DejaVu Sans)
+    Diagnostics wdiags;
+    inspect::check_scene_glyphs(ev.value(), wdiags, /*strict=*/false);
+    const std::string wmsg = wdiags.format_all();
+    CHECK_FALSE(wdiags.has_errors());
+    CHECK(wmsg.find("W311") != std::string::npos);
+    CHECK(wmsg.find("U+1F680") != std::string::npos);
+    CHECK(wmsg.find("emoji_text") != std::string::npos);
+    CHECK(wmsg.find("@fonts/sans") != std::string::npos);
+    CHECK(wmsg.find("ok_text") == std::string::npos);
+
+    Diagnostics ediags;
+    inspect::check_scene_glyphs(ev.value(), ediags, /*strict=*/true);
+    CHECK(ediags.has_errors());
+    CHECK(ediags.format_all().find("E311") != std::string::npos);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
