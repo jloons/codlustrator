@@ -28,7 +28,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 | `FR-014` | `misunderstood` | `use` `(x, y)` is unscaled bounding-box top-left; `rotate` pivots around local `(0, 0)` unless `origin: center` | Document explicitly in `schema use` & `SKILL.md` (same pattern as `FR-001`) | 0 | 2 | 2 | `monitoring` |
 | `FR-015` | `misunderstood` | `inspect --anchors` lists only custom `anchors:` declarations (empty `anchors[0]` for built-in only) | Clarify `custom named anchors` in `cli_registry.cpp`; evaluate `--anchors=all` if friction persists | 0 | 2 | 2 | `monitoring` |
 | `FR-016` | `misunderstood` | `component` custom `anchors:` resolve `[x, y]` relative to `local_bounds` top-left, not local `(0, 0)` | Document explicitly in `schema component` & `SKILL.md` (`[50%, 50%]` for center) | 0 | 1 | 1 | `monitoring` |
-| `FR-017` | `misunderstood` | Mixing dimensionless literal `0` with `Length` (`"0 - $rx"` -> `E302`, vs `"0px - $rx"` / `"-$rx"`) | Add `0px` hint in `E302` (bugfix pass); promoted to Stage 21 (treat literal `0` as additive identity) | 0 | 1 | 1 | `promoted-to-spec` |
+| `FR-017` | `misunderstood` | Mixing dimensionless literal `0` with `Length` (`"0 - $rx"` -> `E302`, vs `"0px - $rx"` / `"-$rx"`) | Resolved in Stage 21 (literal `0` is additive identity with `Length`/`Angle`; `Number` vars still emit `E302` + `0px` hint) | 0 | 1 | 1 | `mitigated` |
 | `FR-018` | `misunderstood` | Compound expressions inside `${...}` require `$` on variables (`"${$w * 2}"`), only `${w}` omits `$` | Clarify explicitly in `schema expr` & `SKILL.md` | 0 | 1 | 1 | `monitoring` |
 | `FR-019` | `misunderstood` | TOON block lists (`- ...`) under a key (e.g. `effects:`) must be indented deeper than the key | Add block-list example & clarify indentation rule in `SKILL.md` + `E102` hint | 0 | 1 | 1 | `monitoring` |
 | `FR-020` | `misunderstood` | `#` line comments are rejected (`E102`); TOON only supports `//` comments (`#RRGGBB` are hex colors) | Keep `//`-only comments to avoid ambiguity with hex colors; add hint `"use // for comments, not #"` in `E102` | 0 | 1 | 1 | `monitoring` |
@@ -152,7 +152,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `misunderstood`
 - **Observed in:** `v0.2.1` (`water-lily-b`) — **1/7 projects**
 - **What happened:** Writing `"0 - $rx"` or `"${0 - $L * 0.22}"` failed with `E302: incompatible types for '+'/'-' operator` because `0` is `Number` while `$rx` is `Length` (`"0px - $rx"` and `"-$rx"` both succeed).
-- **Current Mitigation:** Add a `0px` hint and concrete type names to `E302` in the bugfix pass, and **promote to Stage 21** ([specs/21_expressions_patterns_and_radial_gradients.md](../specs/21_expressions_patterns_and_radial_gradients.md)) to treat literal `0` as an additive identity with `Length` and `Angle`.
+- **Current Mitigation:** Resolved in **Stage 21** ([specs/21_expressions_patterns_and_radial_gradients.md](../specs/21_expressions_patterns_and_radial_gradients.md)): exact numeric literal `0` now acts as an additive identity with `Length` and `Angle` (`0 - $rx` == `0px - $rx`, `0 - $ang` == `0deg - $ang`), while non-literal `Number` variables continue to emit `E302` with a `0px`/`0deg` hint. Marked **`mitigated`**.
 
 ### `FR-018` — `$` prefix required inside compound `${...}` expressions
 - **Category:** `misunderstood`

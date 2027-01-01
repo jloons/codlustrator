@@ -1,6 +1,6 @@
 # Stage 21 — Expression Logic, Organic Patterns & Elliptical Radial Gradients
 
-**Status:** `planned`  
+**Status:** `done`  
 **Milestone:** 5  
 **Motivation:** Standalone `v0.2.1` evaluation projects (`flag-garland`, `water-lily-b`, `apple`) exposed three high-value expressiveness gaps: (1) alternating/cyclic styles inside `pattern` required verbose per-index `overrides:` due to missing `%` modulo, comparison, and `if()`/`choose()` expression helpers, and mixing literal `0` with `Length` failed with `E302` (`FR-017`); (2) organic scatter patterns required fragile manual 40-index `skip:` lists without deterministic `jitter_*` + `seed`; and (3) scalar-only `radial.r` caused clipped capsule/pill shadows on flat ellipses, forcing a `circle + scale_y` workaround.
 

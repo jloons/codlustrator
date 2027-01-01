@@ -37,7 +37,7 @@ Inside schema directories (`palettes/`, `styles/`, `brushes/`, `fonts/`), files 
   - Inside `anchors:` -> `%` of the element's own local bounding box.
   - **Shape positioning:** `(x, y)` on `rect`, `circle`, and `ellipse` specifies the **top-left** of the node's bounding box (`2r×2r` for `circle`, `2rx×2ry` for `ellipse`); use `pin: { self: center, ... }` or `x: cx - r` to center circles/ellipses.
   - **Exceptions:** Root `artboard` dimensions cannot use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs, and `${...}` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
+- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, `%` (modulo on `Number`, `E303` on zero), comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=` returning `Bool`), literal-`0` additive identity with `Length`/`Angle` (`0 - $rx`, `0 - $ang`), unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), conditionals & cyclic selection (`if(cond, a, b)`, `choose(index, v0, v1, ...)`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs, and `${...}` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
 
 ---
 
@@ -53,7 +53,7 @@ Supported node `type` values across three tiers:
 - In `mode: path`, `end_offset` is an **absolute distance from the path start** (supporting `%` of arc length, e.g. `90%` or `"100% - 24px"`); `end_offset <= start_offset` with `count > 1` (or `step`) emits `W411`. `align_rotation` uses `0deg = +X` (tangent on `path`, `angle + 90deg` on `polar`).
 - Child alignment: `align_origin: true` places each child's `origin` directly on the pattern point, and `anchor: <name>` places a specific built-in or custom child anchor on the pattern point (mutually exclusive `E222`; unknown anchor emits `E405`).
 - Per-instance variables: `$i`, `$kept_i` (0-based compact index incrementing only for non-skipped instances), `$count`, `$t` (`i / (count - 1)`; normalized path position `s / total_length` for `offsets` and `items`+`path`), `$step_x`, `$step_y`, `$angle`, `$row`, `$col`, `$item.*` (`items` and `polar`).
-- Generates real child nodes (`<pattern_id>.0`, `<pattern_id>.1`, ...) visible in `inspect --anchors`, targetable by `pin`/`attach` and `timeline.tracks`, supporting `skip: [...]`, `overrides: { ... }` (including `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `fill`, `ref` on `use` prototypes, and `with`), and capped at `4096` instances (`E407`).
+- Generates real child nodes (`<pattern_id>.0`, `<pattern_id>.1`, ...) visible in `inspect --anchors`, targetable by `pin`/`attach` and `timeline.tracks`, supporting `skip: [...]`, `overrides: { ... }` (including `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `fill`, `ref` on `use` prototypes, and `with`), deterministic organic jitter across all modes (`jitter_x`, `jitter_y`, `jitter_rotate`, `jitter_scale`, `seed` keyed independently by `(seed, $i, channel)`), and capped at `4096` instances (`E407`).
 
 **Indexed Polygon Mesh (`type: polymesh`):**
 - Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` with **space-separated** vertex IDs (`"v1 v2 v3"`, `>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting node-level `style:` onto all faces (e.g. `stroke: { color: fill, width: 0.4px }` to seal anti-aliasing seams) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
@@ -77,12 +77,12 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 **Gradients (`fill`, `artboard.background`, `styles/`, and `stroke.color`):**
 - Native multi-stop gradients (`stops[N]{offset,color}:`, `spread: pad | reflect | repeat`):
   - `type: linear` (`angle:` or `from: [x1, y1]` + `to: [x2, y2]`)
-  - `type: radial` (`center: [cx, cy]`, `r`, optional `focal: [fx, fy]`, `fr`)
+  - `type: radial` (`center: [cx, cy]`, scalar `r` **or** mutually exclusive elliptical `rx` + `ry` with optional `angle`, optional `focal: [fx, fy]`, `fr`)
   - `type: conic` (`center: [cx, cy]`, `angle`)
 - 2D node gradients (`fill`, `artboard.background`, `text`, `styles/`):
   - `type: freeform` (`power`, optional `background`, `points[N]{x,y,color,weight,radius}:`)
   - `type: mesh` (`rows`, `cols`, `interpolation: smooth | linear`, `points[R*C]{x,y,color}:`)
-- Gradient sub-properties (`fill.angle`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `stroke.color.stops[i].*`) are animatable in `timeline.tracks`.
+- Gradient sub-properties (`fill.angle`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.focal.x/y`, `stroke.color.stops[i].*`) are animatable in `timeline.tracks`.
 
 **Images, Shape Image Frames & Dashed Strokes:**
 - **Asset references:** `@assets/<path>` (or `@<dep>/assets/<path>`) resolves media files (`PNG`, `JPEG`, `SVG`) strictly inside the owning project's `assets/` directory (`E315` if missing, `E321` on path escape).
@@ -149,7 +149,7 @@ A `kind: scene` or `kind: template` file may include a `timeline:` block specify
 | Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |
 | Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
-| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
 | Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
 | Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
 | Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |
@@ -176,7 +176,7 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 - **Deformer types:** `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice`, `pins`, `spine`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
 - **Blend modes:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`
-- **Expression functions:** `abs`, `round`, `floor`, `ceil`, `min`, `max`, `clamp`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`, `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`
+- **Expression functions:** `abs`, `round`, `floor`, `ceil`, `min`, `max`, `clamp`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`, `if`, `choose`, `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`
 
 | Node Type | Fields |
 | --- | --- |
@@ -191,6 +191,6 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 | `group` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `width`, `height`, `rx`, `ry`, `nodes`, `deform` |
 | `use` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `ref`, `with`, `slots`, `deform` |
 | `slot` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `name`, `nodes` |
-| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `offsets`, `spacing_ease`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `align_origin`, `anchor`, `items`, `skip`, `overrides`, `node` |
+| `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `offsets`, `spacing_ease`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `align_origin`, `anchor`, `items`, `skip`, `overrides`, `jitter_x`, `jitter_y`, `jitter_rotate`, `jitter_scale`, `seed`, `node` |
 | `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces`, `deform` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->
