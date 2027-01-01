@@ -863,9 +863,29 @@ private:
         return res.value();
     }
 
-    std::string eval_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx) {
+    std::string eval_string_prop(const ir::StringProp& prop, const expr::ExprContext& ctx,
+                                 bool* out_had_error = nullptr) {
+        if (out_had_error) *out_had_error = false;
         if (prop.is_literal()) return *prop.as_literal();
-        auto res = expr::eval_interpolated_string(prop.as_expr()->text, prop.span, ctx);
+        const std::string& raw = prop.as_expr()->text;
+        if (raw.find("${") == std::string::npos && raw.size() >= 2 && raw[0] == '$') {
+            auto res = expr::eval_expression(raw, prop.span, ctx);
+            if (!res.ok()) {
+                if (out_had_error) *out_had_error = true;
+                diags_.append(res.take_diagnostics());
+                return {};
+            }
+            if (res.value().is_string()) {
+                return res.value().as_string();
+            }
+            // Format non-string scalar variables (e.g. $i, $count) via interpolation.
+            auto fmt = expr::eval_interpolated_string("${" + raw + "}", prop.span, ctx);
+            diags_.append(fmt.take_diagnostics());
+            if (!fmt.ok() && out_had_error) *out_had_error = true;
+            return fmt.has_value() ? fmt.value() : std::string{};
+        }
+        auto res = expr::eval_interpolated_string(raw, prop.span, ctx);
+        if (!res.ok() && out_had_error) *out_had_error = true;
         diags_.append(res.take_diagnostics());
         return res.has_value() ? res.value() : std::string{};
     }
@@ -2244,7 +2264,16 @@ private:
                 arena_[my_idx].node.type_name = "path";
                 EvaluatedPath ep;
                 if (path->path.is_svg_d()) {
-                    ep.commands = parse_svg_path_d(std::get<ir::RawExpr>(path->path.data).text);
+                    const auto& d_prop = std::get<ir::StringProp>(path->path.data);
+                    bool str_err = false;
+                    const std::string d_str = eval_string_prop(d_prop, hctx, &str_err);
+                    if (!str_err) {
+                        std::string path_err;
+                        ep.commands = parse_svg_path_d_checked(d_str, path_err);
+                        if (!path_err.empty()) {
+                            diags_.add_error("E222", "invalid path 'd': " + path_err, d_prop.span);
+                        }
+                    }
                 } else {
                     for (const auto& cmd : std::get<std::vector<ir::PathCommandIR>>(path->path.data)) {
                         ep.commands.push_back(EvaluatedPathCommand{
@@ -2324,8 +2353,15 @@ private:
                 WorldBounds lb{};
                 if (txt->path.has_value()) {
                     et.on_path = true;
-                    const std::string path_str = eval_string_prop(*txt->path, hctx);
-                    const auto cmds = parse_svg_path_d(path_str);
+                    bool str_err = false;
+                    const std::string path_str = eval_string_prop(*txt->path, hctx, &str_err);
+                    std::string path_err;
+                    const auto cmds = str_err ? std::vector<EvaluatedPathCommand>{}
+                                              : parse_svg_path_d_checked(path_str, path_err);
+                    if (!str_err && !path_err.empty()) {
+                        diags_.add_error("E222", "invalid text 'path': " + path_err,
+                                         txt->path->span);
+                    }
                     ArcLengthPath arc(cmds);
                     ScopeFrame path_scope = scope;
                     path_scope.ref_w = arc.total_length();
@@ -2636,8 +2672,16 @@ private:
                 double path_start_off = 0.0;
                 double path_end_off = 0.0;
                 if (pat->mode == ir::PatternMode::Path && pat->path.has_value()) {
-                    const std::string pstr = eval_string_prop(*pat->path, hctx);
-                    arc_path.emplace(parse_svg_path_d(pstr));
+                    bool str_err = false;
+                    const std::string pstr = eval_string_prop(*pat->path, hctx, &str_err);
+                    std::string path_err;
+                    const auto pcmds = str_err ? std::vector<EvaluatedPathCommand>{}
+                                               : parse_svg_path_d_checked(pstr, path_err);
+                    if (!str_err && !path_err.empty()) {
+                        diags_.add_error("E222", "invalid pattern 'path': " + path_err,
+                                         pat->path->span);
+                    }
+                    arc_path.emplace(pcmds);
                     ScopeFrame pscope = scope;
                     pscope.ref_w = arc_path->total_length();
                     auto pctx = make_expr_ctx(pscope, expr::Axis::Horizontal, true);

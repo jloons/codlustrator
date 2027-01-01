@@ -13,6 +13,11 @@ namespace codlustrator::eval {
 // cubic Bezier commands (M/L/C/Z). Elliptical arcs (A/a) are converted via W3C SVG 1.1 F.6.5/F.6.6.
 std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d);
 
+// Strict variant that populates `out_error` when `d` is empty, contains unrecognized commands,
+// or is missing numeric arguments.
+std::vector<EvaluatedPathCommand> parse_svg_path_d_checked(std::string_view d,
+                                                           std::string& out_error);
+
 struct PathSample {
     Vec2 pos{};
     Vec2 tangent{1.0, 0.0};

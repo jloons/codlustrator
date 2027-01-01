@@ -129,7 +129,9 @@ Vec2 normalize_vec(double dx, double dy) noexcept {
 
 } // namespace
 
-std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
+std::vector<EvaluatedPathCommand> parse_svg_path_d_checked(std::string_view d,
+                                                           std::string& out_error) {
+    out_error.clear();
     std::vector<EvaluatedPathCommand> out;
     size_t i = 0;
 
@@ -147,7 +149,15 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
         return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.';
     };
 
+    bool parse_failed = false;
     auto read_number = [&]() -> double {
+        if (!has_number()) {
+            if (!parse_failed) {
+                out_error = "expected numeric coordinate in SVG path";
+                parse_failed = true;
+            }
+            return 0.0;
+        }
         skip_ws();
         size_t start = i;
         if (i < d.size() && (d[i] == '+' || d[i] == '-')) ++i;
@@ -179,12 +189,14 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
     char last_cmd = 0;
     char cmd = 0;
 
-    while (i < d.size()) {
+    while (i < d.size() && !parse_failed) {
         skip_ws();
         if (i >= d.size()) break;
         if ((d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= 'a' && d[i] <= 'z')) {
             cmd = d[i++];
         } else if (cmd == 0) {
+            out_error = std::string("unexpected token '") + d[i] + "' (expected SVG path command)";
+            parse_failed = true;
             break;
         }
 
@@ -332,11 +344,20 @@ std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
             last_cp_y = cur_y;
             last_cmd = cmd;
         } else {
-            while (has_number()) (void)read_number();
-            last_cmd = cmd;
+            out_error = std::string("unknown SVG path command '") + cmd + "'";
+            parse_failed = true;
+            break;
         }
     }
+    if (!parse_failed && out.empty()) {
+        out_error = "SVG path is empty";
+    }
     return out;
+}
+
+std::vector<EvaluatedPathCommand> parse_svg_path_d(std::string_view d) {
+    std::string ignored_err;
+    return parse_svg_path_d_checked(d, ignored_err);
 }
 
 ArcLengthPath::ArcLengthPath(const std::vector<EvaluatedPathCommand>& cmds) {

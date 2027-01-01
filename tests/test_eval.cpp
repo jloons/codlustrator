@@ -971,3 +971,119 @@ nodes:
     CHECK_FALSE(cap_res.ok());
     CHECK(cap_res.diagnostics().format_all().find("E407") != std::string::npos);
 }
+
+TEST_CASE("Evaluator resolves $var and interpolation in path.d, pattern.path, text.content and validates SVG paths") {
+    TempProject tmp("eval_string_prop_and_paths");
+    tmp.write_file("project.toon", "name: sp\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/main.toon", R"(kind: scene
+params:
+  curve:
+    type: String
+    default: "M 10 20 L 110 20"
+  title:
+    type: String
+    default: "Hello World"
+artboard:
+  width: 300px
+  height: 200px
+nodes:
+  - id: p_direct
+    type: path
+    d: $curve
+    stroke: { color: #112233, width: 2px }
+  - id: p_interp
+    type: path
+    d: "${curve}"
+    stroke: { color: #112233, width: 2px }
+  - id: pat_direct
+    type: pattern
+    mode: path
+    count: 3
+    path: $curve
+    node:
+      type: circle
+      r: 2px
+      fill: #ff0000
+  - id: txt_direct
+    type: text
+    content: $title
+    size: 16px
+    fill: #000000
+  - id: txt_price
+    type: text
+    content: "$50"
+    size: 16px
+    fill: #000000
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    const auto* p1 = res.value().find_by_id("p_direct");
+    REQUIRE(p1 != nullptr);
+    CHECK(p1->world_bounds.x == doctest::Approx(10.0));
+    CHECK(p1->world_bounds.w == doctest::Approx(100.0));
+
+    const auto* p2 = res.value().find_by_id("p_interp");
+    REQUIRE(p2 != nullptr);
+    CHECK(p2->world_bounds.w == doctest::Approx(100.0));
+
+    const auto* bead1 = res.value().find_by_id("pat_direct.1");
+    REQUIRE(bead1 != nullptr);
+    CHECK(bead1->world_bounds.x == doctest::Approx(60.0));
+    CHECK(bead1->world_bounds.y == doctest::Approx(20.0));
+
+    const auto* t1 = res.value().find_by_id("txt_direct");
+    REQUIRE(t1 != nullptr);
+    CHECK(std::get<eval::EvaluatedText>(t1->payload).content == "Hello World");
+
+    const auto* t2 = res.value().find_by_id("txt_price");
+    REQUIRE(t2 != nullptr);
+    CHECK(std::get<eval::EvaluatedText>(t2->payload).content == "$50");
+
+    // Invalid SVG path emits E222 instead of failing silently
+    TempProject bad_path("eval_bad_svg_path");
+    bad_path.write_file("project.toon", "name: badp\nentries:\n  default: @art/main\n");
+    bad_path.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: broken
+    type: path
+    d: "not_a_path"
+    fill: #ff0000
+)");
+    auto bad_loaded = loader::load_project(bad_path.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_res = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_res.ok());
+    CHECK(bad_res.diagnostics().format_all().find("E222") != std::string::npos);
+
+    // PolyMesh comma-separated vertices emit E222 with space-separator hint
+    TempProject bad_pm("eval_polymesh_comma_hint");
+    bad_pm.write_file("project.toon", "name: badpm\nentries:\n  default: @art/main\n");
+    bad_pm.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 100px
+  height: 100px
+nodes:
+  - id: m
+    type: polymesh
+    vertices[3]{id,x,y}:
+      a,0px,0px
+      b,50px,0px
+      c,25px,50px
+    faces[1]{vertices,fill}:
+      "a,b,c",#ff0000
+)");
+    auto pm_loaded = loader::load_project(bad_pm.path);
+    CHECK_FALSE(pm_loaded.ok());
+    const std::string pm_msg = pm_loaded.diagnostics().format_all();
+    CHECK(pm_msg.find("E222") != std::string::npos);
+    CHECK(pm_msg.find("separate vertex IDs with spaces") != std::string::npos);
+}

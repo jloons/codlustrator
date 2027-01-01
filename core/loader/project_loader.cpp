@@ -64,9 +64,31 @@ ir::ColorProp parse_color_prop(const toon::DocNode& node) {
     return ir::ColorProp::expr(std::move(text), node.span);
 }
 
+bool is_direct_var_ref(std::string_view sv) noexcept {
+    if (sv.size() < 2 || sv[0] != '$') return false;
+    const unsigned char c1 = static_cast<unsigned char>(sv[1]);
+    if (!((c1 >= 'A' && c1 <= 'Z') || (c1 >= 'a' && c1 <= 'z') || c1 == '_')) {
+        return false;
+    }
+    bool prev_dot = false;
+    for (size_t i = 2; i < sv.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(sv[i]);
+        if (ch == '.') {
+            if (prev_dot || i + 1 == sv.size()) return false;
+            prev_dot = true;
+            continue;
+        }
+        prev_dot = false;
+        const bool ok = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                        (ch >= '0' && ch <= '9') || ch == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 ir::StringProp parse_string_prop(const toon::DocNode& node) {
     std::string text = node_to_raw_text(node);
-    if (text.find("${") != std::string::npos) {
+    if (text.find("${") != std::string::npos || is_direct_var_ref(text)) {
         return ir::StringProp::expr(std::move(text), node.span);
     }
     return ir::StringProp::literal(std::move(text), node.span);
@@ -1406,7 +1428,7 @@ private:
                 diags_.add_error("E212", "path 'd' must be a string", d_field->span);
                 return std::nullopt;
             }
-            return ir::PathDataIR{ir::RawExpr{d_field->as_string(), d_field->span}, d_field->span};
+            return ir::PathDataIR{parse_string_prop(*d_field), d_field->span};
         }
 
         if (!cmds_field->is_array()) {
@@ -1962,9 +1984,11 @@ private:
                     if (p > start) {
                         std::string vname = vlist.substr(start, p - start);
                         if (seen_verts.count(vname) == 0) {
-                            diags_.add_error("E222",
-                                             "unknown vertex '" + vname + "' referenced in face",
-                                             fverts->span);
+                            std::string msg = "unknown vertex '" + vname + "' referenced in face";
+                            if (vname.find(',') != std::string::npos) {
+                                msg += " (hint: separate vertex IDs with spaces, e.g. \"v1 v2 v3\")";
+                            }
+                            diags_.add_error("E222", std::move(msg), fverts->span);
                         }
                         face.vertex_ids.push_back(std::move(vname));
                     }

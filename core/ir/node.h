@@ -28,10 +28,10 @@ struct PathCommandIR {
 };
 
 struct PathDataIR {
-    std::variant<RawExpr, std::vector<PathCommandIR>> data;
+    std::variant<StringProp, std::vector<PathCommandIR>> data;
     SourceSpan span;
 
-    bool is_svg_d() const noexcept { return std::holds_alternative<RawExpr>(data); }
+    bool is_svg_d() const noexcept { return std::holds_alternative<StringProp>(data); }
     bool is_command_table() const noexcept {
         return std::holds_alternative<std::vector<PathCommandIR>>(data);
     }
