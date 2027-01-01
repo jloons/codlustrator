@@ -1635,20 +1635,24 @@ private:
     ir::StrokeIR parse_flat_stroke_fields(const toon::DocNode& obj, bool& out_has_flat) {
         ir::StrokeIR st;
         st.span = obj.span;
-        const auto* fc = obj.get("stroke.color");
-        const auto* fw = obj.get("stroke.width");
-        const auto* fcap = obj.get("stroke.cap");
-        const auto* fjoin = obj.get("stroke.join");
-        const auto* fdoff = obj.get("stroke.dash_offset");
-        const auto* fml = obj.get("stroke.miter_limit");
-        const auto* ford = obj.get("stroke.order");
-        const auto* fal = obj.get("stroke.align");
-        const auto* fts = obj.get("stroke.trim_start");
-        const auto* fte = obj.get("stroke.trim_end");
-        const auto* fbr = obj.get("stroke.brush");
-        const auto* fbs = obj.get("stroke.brush_seed");
-        const auto* fbv = obj.get("stroke.brush_variant");
-        const auto* fbi = obj.get("stroke.brush_index");
+        auto get_nn = [&](const char* key) -> const toon::DocNode* {
+            const auto* n = obj.get(key);
+            return (n && !n->is_null()) ? n : nullptr;
+        };
+        const auto* fc = get_nn("stroke.color");
+        const auto* fw = get_nn("stroke.width");
+        const auto* fcap = get_nn("stroke.cap");
+        const auto* fjoin = get_nn("stroke.join");
+        const auto* fdoff = get_nn("stroke.dash_offset");
+        const auto* fml = get_nn("stroke.miter_limit");
+        const auto* ford = get_nn("stroke.order");
+        const auto* fal = get_nn("stroke.align");
+        const auto* fts = get_nn("stroke.trim_start");
+        const auto* fte = get_nn("stroke.trim_end");
+        const auto* fbr = get_nn("stroke.brush");
+        const auto* fbs = get_nn("stroke.brush_seed");
+        const auto* fbv = get_nn("stroke.brush_variant");
+        const auto* fbi = get_nn("stroke.brush_index");
 
         out_has_flat = fc || fw || fcap || fjoin || fdoff || fml || ford || fal || fts || fte ||
                        fbr || fbs || fbv || fbi;
@@ -1749,14 +1753,18 @@ private:
         style.id = std::move(id);
         style.span = obj.span;
         ir::validate_object_keys(obj, schema, diags_);
-        if (const auto* fill = obj.get("fill")) {
+        auto get_nn = [&](const char* key) -> const toon::DocNode* {
+            const auto* n = obj.get(key);
+            return (n && !n->is_null()) ? n : nullptr;
+        };
+        if (const auto* fill = get_nn("fill")) {
             style.fill = parse_paint_prop(*fill, true);
         }
-        if (const auto* fr = obj.get("fill_rule")) {
+        if (const auto* fr = get_nn("fill_rule")) {
             style.fill_rule = parse_fill_rule(*fr);
         }
 
-        const auto* nested_stroke = obj.get("stroke");
+        const auto* nested_stroke = get_nn("stroke");
         bool has_flat_stroke = false;
         ir::StrokeIR flat_stroke = parse_flat_stroke_fields(obj, has_flat_stroke);
 
@@ -1765,45 +1773,62 @@ private:
                              "cannot mix nested 'stroke' object with flat 'stroke.*' fields",
                              obj.span);
         } else if (nested_stroke) {
-            style.stroke = parse_stroke(*nested_stroke);
+            if (nested_stroke->is_string()) {
+                diags_.add_error(
+                    "E203",
+                    "'stroke' must be an object (hint: object fields cannot be quoted strings in "
+                    "tabular style_collection rows; use 'kind: style' or object-map 'styles:')",
+                    nested_stroke->span);
+            } else {
+                style.stroke = parse_stroke(*nested_stroke);
+            }
         } else if (has_flat_stroke) {
             style.stroke = std::move(flat_stroke);
         }
 
-        if (const auto* opacity = obj.get("opacity")) {
+        if (const auto* opacity = get_nn("opacity")) {
             style.opacity = parse_number_prop(*opacity);
         }
-        if (const auto* font = obj.get("font"); font && font->is_string()) {
+        if (const auto* font = get_nn("font"); font && font->is_string()) {
             style.font = font->as_string();
         }
-        if (const auto* size = obj.get("size")) {
+        if (const auto* size = get_nn("size")) {
             style.font_size = parse_length_prop(*size);
         }
-        if (const auto* ta = obj.get("text_align")) {
+        if (const auto* ta = get_nn("text_align")) {
             style.text_align = parse_text_align(*ta);
         }
-        if (const auto* wr = obj.get("wrap")) {
+        if (const auto* wr = get_nn("wrap")) {
             style.wrap = parse_text_wrap(*wr);
         }
-        if (const auto* lh = obj.get("line_height")) {
+        if (const auto* lh = get_nn("line_height")) {
             style.line_height = parse_number_prop(*lh);
         }
-        if (const auto* ls = obj.get("letter_spacing")) {
+        if (const auto* ls = get_nn("letter_spacing")) {
             style.letter_spacing = parse_number_prop(*ls);
         }
-        if (const auto* it = obj.get("italic")) {
+        if (const auto* it = get_nn("italic")) {
             style.italic = parse_italic_prop(*it);
         }
-        if (const auto* tb = obj.get("text_baseline")) {
+        if (const auto* tb = get_nn("text_baseline")) {
             style.text_baseline = parse_text_baseline(*tb);
         }
-        if (const auto* bo = obj.get("baseline_offset")) {
+        if (const auto* bo = get_nn("baseline_offset")) {
             style.baseline_offset = parse_length_prop(*bo);
         }
-        if (const auto* effs = obj.get("effects")) {
-            style.effects = parse_effects_list(*effs);
+        if (const auto* effs = get_nn("effects")) {
+            if (effs->is_string()) {
+                diags_.add_error(
+                    "E221",
+                    "'effects' must be a list of effect objects (hint: list fields cannot be "
+                    "quoted strings in tabular style_collection rows; use 'kind: style' or "
+                    "object-map 'styles:')",
+                    effs->span);
+            } else {
+                style.effects = parse_effects_list(*effs);
+            }
         }
-        if (const auto* bl = obj.get("blend")) {
+        if (const auto* bl = get_nn("blend")) {
             style.blend = parse_blend_mode(*bl);
         }
         return style;
@@ -3599,13 +3624,18 @@ private:
                 if (const auto* fid = frow.get("id"); fid && fid->is_string()) {
                     face.id = fid->as_string();
                 }
-                if (const auto* fl = frow.get("fill")) face.fill = parse_paint_prop(*fl, true);
+                if (const auto* fl = frow.get("fill"); fl && !fl->is_null()) {
+                    face.fill = parse_paint_prop(*fl, true);
+                }
                 if (const auto* st = frow.get("style"); st && st->is_string()) {
                     face.style_ref = st->as_string();
                 }
-                if (const auto* op = frow.get("opacity")) face.opacity = parse_number_prop(*op);
+                if (const auto* op = frow.get("opacity"); op && !op->is_null()) {
+                    face.opacity = parse_number_prop(*op);
+                }
 
                 const auto* nested_st = frow.get("stroke");
+                if (nested_st && nested_st->is_null()) nested_st = nullptr;
                 bool has_flat_st = false;
                 ir::StrokeIR flat_st = parse_flat_stroke_fields(frow, has_flat_st);
                 if (nested_st && has_flat_st) {
@@ -3665,6 +3695,7 @@ private:
                 diags_.add_error("E217", "timeline 'tracks' must be a list", tracks->span);
                 return tl;
             }
+            std::unordered_map<std::string, SourceSpan> seen_targets;
             for (const auto& tnode : tracks->as_array()) {
                 if (!tnode.is_object()) {
                     diags_.add_error("E217", "timeline track entry must be an object", tnode.span);
@@ -3708,6 +3739,15 @@ private:
                 track.target_node_id = tstr.substr(0, split_dot);
                 track.property_name = tstr.substr(split_dot + 1);
                 track.span = tnode.span;
+
+                const std::string target_key = track.target_node_id + "." + track.property_name;
+                if (auto it = seen_targets.find(target_key); it != seen_targets.end()) {
+                    diags_.add_error("E217", "duplicate timeline track target '" + target_key + "'",
+                                     target->span,
+                                     {DiagnosticNote{"first defined here", it->second}});
+                    continue;
+                }
+                seen_targets.emplace(target_key, target->span);
 
                 const auto* kfs = tnode.get("keyframes");
                 if (!kfs || !kfs->is_array() || kfs->as_array().empty()) {
