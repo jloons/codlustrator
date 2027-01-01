@@ -84,10 +84,12 @@ constexpr std::array<FlagSpec, 1> kDepsFlags = {{
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
 }};
 
-constexpr std::array<FlagSpec, 9> kBakeFlags = {{
+constexpr std::array<FlagSpec, 10> kBakeFlags = {{
     {"-o", "--out", "<path>", "Output baked .toon file path (required; never mutates source)",
      false},
     {"", "--node", "<qualified_id>", "Bake a single node/subtree as a standalone kind: component",
+     false},
+    {"", "--bake-strokes", "", "Materialize expanded brush strokes into concrete filled path nodes",
      false},
     {"", "--time", "<sec|ms>", "Evaluate scene at an animation timestamp before baking", false},
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
@@ -98,9 +100,17 @@ constexpr std::array<FlagSpec, 9> kBakeFlags = {{
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
+constexpr std::array<FlagSpec, 4> kBrushesFlags = {{
+    {"", "--tag", "<tag>", "Filter brushes by tag (repeatable)", true},
+    {"", "--medium", "<medium>", "Filter brushes by canonical medium", false},
+    {"-p", "--project", "<dir>", "Optional project root directory (loads local & deps brushes)",
+     false},
+    {"", "--format", "<toon|json>", "Output format (default: toon)", false},
+}};
+
 constexpr std::array<FlagSpec, 0> kNoFlags = {};
 
-constexpr std::array<CommandSpec, 8> kCommands = {{
+constexpr std::array<CommandSpec, 9> kCommands = {{
     {"init", "codlustrator init [dir] [--force] [--no-agent]",
      "Scaffold a starter project (with .gitignore & agent skill)",
      "Scaffold a starter codlustrator project with project.toon, palettes/, art/,\n"
@@ -129,6 +139,11 @@ constexpr std::array<CommandSpec, 8> kCommands = {{
      "non-destructive .toon file with deformed shapes, splines, composed segments, and expanded\n"
      "patterns baked into compact cubic Bezier paths (never modifies source files in-place).",
      kBakeFlags},
+    {"brushes", "codlustrator brushes [options]",
+     "Discover @std/brushes/*, local brushes/, and deps brushes",
+     "List canonical brush mediums, tags, and matching built-in @std/brushes/*, local brushes/,\n"
+     "and dependency brushes (with variant counts and recommended widths) in TOON or JSON.",
+     kBrushesFlags},
     {"deps", "codlustrator deps <sync|update> [alias] [-p/--project <dir>]",
      "Sync or update remote Git dependencies and lockfile",
      "Manage remote Git dependencies declared in project.toon and pinned in codlustrator.lock.\n"

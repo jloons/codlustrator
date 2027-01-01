@@ -6,6 +6,7 @@
 #include "embedded_guides.h"
 #include "eval/evaluator.h"
 #include "inspect/inspector.h"
+#include "ir/brush_catalog.h"
 #include "ir/schema_registry.h"
 #include "loader/project_loader.h"
 #include "pkg/package_manager.h"
@@ -329,6 +330,7 @@ struct CommonArgs {
     std::string inspect_filter;
     bool inspect_summary = false;
     std::optional<std::string> bake_node_id;
+    bool bake_strokes = false;
     render::DebugOverlayOptions debug_overlays;
     bool show_help = false;
 };
@@ -416,6 +418,8 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
             out_args.bake_node_id = std::string(val);
+        } else if (cmd == "bake" && opt == "--bake-strokes") {
+            out_args.bake_strokes = true;
         } else if (cmd == "render" && opt == "--fps") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -787,6 +791,7 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
     if (cmd == "bake") {
         bake::BakeOptions bopts;
         bopts.node_id = parsed.bake_node_id;
+        bopts.bake_strokes = parsed.bake_strokes;
         auto baked = bake::bake_scene_to_toon(scene, bopts);
         emit_diagnostics(baked.diagnostics(), err);
         if (!baked.ok()) {
@@ -871,6 +876,258 @@ int cmd_deps(const std::vector<std::string_view>& args, std::ostream& out, std::
     return 0;
 }
 
+std::string json_escape_str(std::string_view sv) {
+    std::string out;
+    out.reserve(sv.size() + 2);
+    out.push_back('"');
+    for (char c : sv) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
+    std::vector<std::string> filter_tags;
+    std::optional<ir::BrushMedium> filter_medium;
+    fs::path project_dir = ".";
+    bool project_explicit = false;
+    bool json_format = false;
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        const size_t eq = a.find('=');
+        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
+
+        if (a.starts_with("-") && !is_flag_allowed("brushes", opt)) {
+            err << "error: unknown option '" << a << "' for 'brushes'\n";
+            return 2;
+        }
+        if (opt == "-h" || opt == "--help") {
+            print_subcommand_help("brushes", out);
+            return 0;
+        }
+        auto read_val = [&](std::string_view& val) -> bool {
+            if (eq != std::string_view::npos) {
+                val = a.substr(eq + 1);
+                return true;
+            }
+            if (i + 1 >= args.size()) {
+                err << "error: missing value for option '" << a << "'\n";
+                return false;
+            }
+            val = args[++i];
+            return true;
+        };
+        if (opt == "--tag") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            filter_tags.emplace_back(val);
+        } else if (opt == "--medium") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            auto med = ir::parse_brush_medium(val);
+            if (!med.has_value()) {
+                err << "error: unknown brush medium '" << val
+                    << "' (expected ink, pen, marker, pencil, charcoal, paint, pastel, or "
+                       "geometric)\n";
+                return 2;
+            }
+            filter_medium = *med;
+        } else if (opt == "-p" || opt == "--project") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            project_dir = fs::path(val);
+            project_explicit = true;
+        } else if (opt == "--format") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            if (val == "toon") json_format = false;
+            else if (val == "json") json_format = true;
+            else {
+                err << "error: invalid --format '" << val << "' (expected 'toon' or 'json')\n";
+                return 2;
+            }
+        } else {
+            err << "error: unexpected argument '" << a << "' for 'brushes'\n";
+            return 2;
+        }
+    }
+
+    struct BrushRow {
+        std::string ref;
+        std::string kind;
+        std::string type;
+        std::string medium;
+        size_t variants = 1;
+        std::string rec_width;
+        std::vector<std::string> tags;
+    };
+
+    auto fmt_num_compact = [](double v) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.2f", v);
+        std::string s(buf);
+        if (s.find('.') != std::string::npos) {
+            while (!s.empty() && s.back() == '0') s.pop_back();
+            if (!s.empty() && s.back() == '.') s.pop_back();
+        }
+        return s;
+    };
+
+    auto matches = [&](const std::optional<ir::BrushMedium>& med,
+                       const std::vector<std::string>& tags) -> bool {
+        if (filter_medium.has_value()) {
+            if (!med.has_value() || *med != *filter_medium) return false;
+        }
+        for (const auto& ft : filter_tags) {
+            if (std::find(tags.begin(), tags.end(), ft) == tags.end()) return false;
+        }
+        return true;
+    };
+
+    auto fmt_rw = [&](const std::optional<std::pair<double, double>>& rw) {
+        if (!rw.has_value()) return std::string("—");
+        return fmt_num_compact(rw->first) + "-" + fmt_num_compact(rw->second) + "px";
+    };
+
+    std::vector<BrushRow> rows;
+    for (const auto& b : ir::std_brushes()) {
+        if (!matches(b.medium, b.tags)) continue;
+        rows.push_back(BrushRow{
+            "@std/brushes/" + b.id,
+            "brush",
+            std::string(ir::brush_type_name(b.type)),
+            std::string(ir::brush_medium_name(b.medium)),
+            std::max<size_t>(1, b.variants.size()),
+            fmt_rw(b.recommended_width),
+            b.tags,
+        });
+    }
+
+    auto append_project_brushes = [&](const ir::ProjectIR& proj, const std::string& alias) {
+        const std::string prefix = alias.empty() ? "@brushes/" : ("@" + alias + "/brushes/");
+        for (const auto& b : proj.brushes) {
+            if (!matches(b.medium, b.tags)) continue;
+            rows.push_back(BrushRow{
+                prefix + b.id,
+                "brush",
+                std::string(ir::brush_type_name(b.type)),
+                std::string(ir::brush_medium_name(b.medium)),
+                std::max<size_t>(1, b.variants.size()),
+                fmt_rw(b.recommended_width),
+                b.tags,
+            });
+        }
+        for (const auto& g : proj.brush_groups) {
+            if (!matches(g.medium, g.tags)) continue;
+            rows.push_back(BrushRow{
+                prefix + g.id,
+                "brush_group",
+                "group",
+                g.medium ? std::string(ir::brush_medium_name(*g.medium)) : "mixed",
+                g.brushes.size(),
+                fmt_rw(g.recommended_width),
+                g.tags,
+            });
+        }
+    };
+
+    std::error_code ec;
+    const bool has_manifest = fs::exists(project_dir / "project.toon", ec);
+    if (project_explicit || has_manifest) {
+        auto loaded = loader::load_project(project_dir);
+        emit_diagnostics(loaded.diagnostics(), err);
+        if (!loaded.ok()) {
+            return 1;
+        }
+        const auto& root_proj = loaded.value();
+        append_project_brushes(root_proj, "");
+
+        pkg::Lockfile lockfile;
+        auto lock_res = pkg::load_lockfile(root_proj.root_dir / "codlustrator.lock");
+        if (lock_res.ok()) lockfile = lock_res.take_value();
+        pkg::PackageOptions popts;
+        popts.offline = true;
+        for (const auto& dep : root_proj.manifest.deps) {
+            auto ddir = pkg::resolve_dependency_dir(root_proj.root_dir, dep.key, dep.value,
+                                                    lockfile, popts, dep.span);
+            if (!ddir.ok()) continue;
+            auto dproj = loader::load_project(ddir.value());
+            if (!dproj.ok()) continue;
+            append_project_brushes(dproj.value(), dep.key);
+        }
+    }
+
+    auto join_tags = [](const std::vector<std::string>& ts) {
+        std::string s;
+        for (size_t i = 0; i < ts.size(); ++i) {
+            if (i > 0) s += ' ';
+            s += ts[i];
+        }
+        return s;
+    };
+
+    if (json_format) {
+        out << "{\n  \"mediums\": [";
+        const auto meds = ir::all_brush_mediums();
+        for (size_t i = 0; i < meds.size(); ++i) {
+            if (i > 0) out << ", ";
+            out << json_escape_str(meds[i]);
+        }
+        out << "],\n  \"tags\": [";
+        const auto tags = ir::all_brush_tags();
+        for (size_t i = 0; i < tags.size(); ++i) {
+            if (i > 0) out << ", ";
+            out << json_escape_str(tags[i]);
+        }
+        out << "],\n  \"brushes\": [\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
+            out << "    {\"ref\": " << json_escape_str(r.ref)
+                << ", \"kind\": " << json_escape_str(r.kind)
+                << ", \"type\": " << json_escape_str(r.type)
+                << ", \"medium\": " << json_escape_str(r.medium)
+                << ", \"variants\": " << r.variants
+                << ", \"recommended_width\": " << json_escape_str(r.rec_width)
+                << ", \"tags\": [";
+            for (size_t ti = 0; ti < r.tags.size(); ++ti) {
+                if (ti > 0) out << ", ";
+                out << json_escape_str(r.tags[ti]);
+            }
+            out << "]}" << (i + 1 < rows.size() ? "," : "") << "\n";
+        }
+        out << "  ]\n}\n";
+        return 0;
+    }
+
+    out << "mediums: [";
+    const auto meds = ir::all_brush_mediums();
+    for (size_t i = 0; i < meds.size(); ++i) {
+        if (i > 0) out << ", ";
+        out << meds[i];
+    }
+    out << "]\ntags: [";
+    const auto tags = ir::all_brush_tags();
+    for (size_t i = 0; i < tags.size(); ++i) {
+        if (i > 0) out << ", ";
+        out << tags[i];
+    }
+    out << "]\nbrushes[" << rows.size() << "]{ref,kind,type,medium,variants,recommended_width,tags}:\n";
+    for (const auto& r : rows) {
+        out << "  " << r.ref << "," << r.kind << "," << r.type << "," << r.medium << ","
+            << r.variants << "," << r.rec_width << ",\"" << join_tags(r.tags) << "\"\n";
+    }
+    return 0;
+}
+
 } // namespace
 
 int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err) {
@@ -921,6 +1178,10 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
 
     if (subcmd == "deps") {
         return cmd_deps(rest, out, err);
+    }
+
+    if (subcmd == "brushes") {
+        return cmd_brushes(rest, out, err);
     }
 
     if (subcmd == "guide") {

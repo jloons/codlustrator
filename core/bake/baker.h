@@ -10,6 +10,7 @@ namespace codlustrator::bake {
 
 struct BakeOptions {
     std::optional<std::string> node_id; // Qualified node ID to emit as `kind: component`.
+    bool bake_strokes = false;          // Materialize expanded brush strokes as filled `path` nodes.
 };
 
 // Evaluates and serializes a scene (or subtree when `opts.node_id` is set) into standalone,

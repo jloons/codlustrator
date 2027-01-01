@@ -218,6 +218,31 @@ void write_stroke(std::ostringstream& out, int depth, const eval::EvaluatedStrok
     if (std::fabs(st.dash_offset) > 0.005) {
         out << ind(d) << "dash_offset: " << fmt_px(st.dash_offset * width_scale) << "\n";
     }
+    if (std::fabs(st.miter_limit - 4.0) > 0.005) {
+        out << ind(d) << "miter_limit: " << fmt_num(st.miter_limit) << "\n";
+    }
+    if (st.order == ir::StrokeOrder::Under) {
+        out << ind(d) << "order: under\n";
+    }
+    if (st.align != ir::StrokeAlign::Center) {
+        out << ind(d) << "align: ";
+        switch (st.align) {
+            case ir::StrokeAlign::Inside: out << "inside\n"; break;
+            case ir::StrokeAlign::Outside: out << "outside\n"; break;
+            case ir::StrokeAlign::Left: out << "left\n"; break;
+            case ir::StrokeAlign::Right: out << "right\n"; break;
+            case ir::StrokeAlign::Center: break;
+        }
+    }
+    if (st.trim_start > 0.0005) {
+        out << ind(d) << "trim_start: " << fmt_num(st.trim_start * 100.0) << "%\n";
+    }
+    if (st.trim_end < 0.9995) {
+        out << ind(d) << "trim_end: " << fmt_num(st.trim_end * 100.0) << "%\n";
+    }
+    if (!st.brush_ref.empty()) {
+        out << ind(d) << "brush: " << st.brush_ref << "\n";
+    }
 }
 
 void write_effects(std::ostringstream& out, int depth,
@@ -346,7 +371,7 @@ bool extract_vector_path(const eval::EvaluatedNode::Payload& payload,
 }
 
 void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNode& node,
-                     const eval::Matrix3x3& eff_transform, bool as_list_item,
+                     const eval::Matrix3x3& eff_transform, bool as_list_item, bool bake_strokes,
                      const std::string& id_override = "") {
     const std::string first_prefix = as_list_item ? (ind(depth) + "- ") : ind(depth);
     const int d = as_list_item ? (depth + 1) : depth;
@@ -367,31 +392,78 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
         }
     };
 
+    const DecomposedTransform dt = decompose_matrix(eff_transform);
+
     if (!nid.empty()) {
         write_field_head("id", nid);
     }
 
-    const DecomposedTransform dt = decompose_matrix(eff_transform);
-
     if (is_vec) {
-        write_field_head("type", "path");
-        const bool can_bake_xform =
-            !node.clip_node && !node.mask.has_value() && node.effects.empty() &&
-            (!fill.has_value() || fill->is_solid()) &&
-            (!stroke.has_value() || (stroke->color.is_solid() && dt.uniform_scale));
+        const bool expand_stroke_node =
+            bake_strokes && stroke.has_value() && stroke->has_expanded_path &&
+            !stroke->expanded_commands.empty();
 
-        if (can_bake_xform) {
-            const auto baked_cmds = eval::transform_path_commands(cmds, eff_transform);
-            out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(baked_cmds)) << "\n";
-            if (fill.has_value()) write_paint(out, d, "fill", *fill);
-            if (stroke.has_value()) {
-                write_stroke(out, d, *stroke, std::max(0.001, std::fabs(dt.sx)));
+        if (expand_stroke_node && !fill.has_value()) {
+            write_field_head("type", "path");
+            const bool can_bake_xform =
+                !node.clip_node && !node.mask.has_value() && node.effects.empty() &&
+                stroke->color.is_solid();
+            if (can_bake_xform) {
+                const auto baked_cmds =
+                    eval::transform_path_commands(stroke->expanded_commands, eff_transform);
+                out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(baked_cmds)) << "\n";
+            } else {
+                write_transform(out, d, dt);
+                out << ind(d) << "d: "
+                    << quote_str(eval::format_svg_path_d(stroke->expanded_commands)) << "\n";
+            }
+            write_paint(out, d, "fill", stroke->color);
+        } else if (expand_stroke_node && fill.has_value()) {
+            write_field_head("type", "group");
+            write_transform(out, d, dt);
+            out << ind(d) << "nodes:\n";
+            const std::string base_id = nid.empty() ? "shape" : nid;
+            auto write_fill_child = [&]() {
+                out << ind(d + 1) << "- id: " << base_id << "_fill\n";
+                out << ind(d + 2) << "type: path\n";
+                out << ind(d + 2) << "d: " << quote_str(eval::format_svg_path_d(cmds)) << "\n";
+                write_paint(out, d + 2, "fill", *fill);
+            };
+            auto write_stroke_child = [&]() {
+                out << ind(d + 1) << "- id: " << base_id << "_stroke\n";
+                out << ind(d + 2) << "type: path\n";
+                out << ind(d + 2)
+                    << "d: " << quote_str(eval::format_svg_path_d(stroke->expanded_commands))
+                    << "\n";
+                write_paint(out, d + 2, "fill", stroke->color);
+            };
+            if (stroke->order == ir::StrokeOrder::Under) {
+                write_stroke_child();
+                write_fill_child();
+            } else {
+                write_fill_child();
+                write_stroke_child();
             }
         } else {
-            write_transform(out, d, dt);
-            out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(cmds)) << "\n";
-            if (fill.has_value()) write_paint(out, d, "fill", *fill);
-            if (stroke.has_value()) write_stroke(out, d, *stroke, 1.0);
+            write_field_head("type", "path");
+            const bool can_bake_xform =
+                !node.clip_node && !node.mask.has_value() && node.effects.empty() &&
+                (!fill.has_value() || fill->is_solid()) &&
+                (!stroke.has_value() || (stroke->color.is_solid() && dt.uniform_scale));
+
+            if (can_bake_xform) {
+                const auto baked_cmds = eval::transform_path_commands(cmds, eff_transform);
+                out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(baked_cmds)) << "\n";
+                if (fill.has_value()) write_paint(out, d, "fill", *fill);
+                if (stroke.has_value()) {
+                    write_stroke(out, d, *stroke, std::max(0.001, std::fabs(dt.sx)));
+                }
+            } else {
+                write_transform(out, d, dt);
+                out << ind(d) << "d: " << quote_str(eval::format_svg_path_d(cmds)) << "\n";
+                if (fill.has_value()) write_paint(out, d, "fill", *fill);
+                if (stroke.has_value()) write_stroke(out, d, *stroke, 1.0);
+            }
         }
     } else if (const auto* g = std::get_if<eval::EvaluatedGroup>(&node.payload)) {
         write_field_head("type", "group");
@@ -406,7 +478,7 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
         if (!g->children.empty()) {
             out << ind(d) << "nodes:\n";
             for (const auto& ch : g->children) {
-                write_node_body(out, d + 1, ch, ch.local_transform, true);
+                write_node_body(out, d + 1, ch, ch.local_transform, true, bake_strokes);
             }
         }
     } else if (const auto* txt = std::get_if<eval::EvaluatedText>(&node.payload)) {
@@ -441,13 +513,15 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
     }
     if (node.clip_node) {
         out << ind(d) << "clip:\n";
-        write_node_body(out, d + 1, *node.clip_node, node.clip_node->local_transform, false);
+        write_node_body(out, d + 1, *node.clip_node, node.clip_node->local_transform, false,
+                        bake_strokes);
     }
     if (node.mask && node.mask->node) {
         out << ind(d) << "mask:\n";
         out << ind(d + 1) << "method: " << mask_method_name(node.mask->method) << "\n";
         out << ind(d + 1) << "node:\n";
-        write_node_body(out, d + 2, *node.mask->node, node.mask->node->local_transform, false);
+        write_node_body(out, d + 2, *node.mask->node, node.mask->node->local_transform, false,
+                        bake_strokes);
     }
     write_effects(out, d, node.effects);
 }
@@ -477,7 +551,7 @@ Result<std::string> bake_scene_to_toon(const eval::EvaluatedScene& scene,
         out << "nodes:\n";
         const eval::Matrix3x3 shifted = eval::Matrix3x3::multiply(
             eval::Matrix3x3::translate(-wb.x, -wb.y), target->world_transform);
-        write_node_body(out, 1, *target, shifted, true);
+        write_node_body(out, 1, *target, shifted, true, opts.bake_strokes);
         return Result<std::string>::ok(out.str());
     }
 
@@ -493,7 +567,7 @@ Result<std::string> bake_scene_to_toon(const eval::EvaluatedScene& scene,
     }
     out << "nodes:\n";
     for (const auto& n : scene.nodes) {
-        write_node_body(out, 1, n, n.local_transform, true);
+        write_node_body(out, 1, n, n.local_transform, true, opts.bake_strokes);
     }
     return Result<std::string>::ok(out.str());
 }
