@@ -566,11 +566,42 @@ private:
                 }
                 if (const auto* q = item.get("quality")) eff.quality = parse_number_prop(*q);
                 out.push_back(ir::EffectIR{std::move(eff), item.span});
+            } else if (type == "grain") {
+                ir::validate_object_keys(item, ir::grain_effect_schema(), diags_);
+                ir::GrainEffectIR eff;
+                eff.span = item.span;
+                if (const auto* amt = item.get("amount")) eff.amount = parse_number_prop(*amt);
+                if (const auto* sc = item.get("scale")) eff.scale = parse_number_prop(*sc);
+                if (const auto* mono = item.get("monochrome")) {
+                    eff.monochrome = parse_bool_prop(*mono);
+                }
+                if (const auto* bl = item.get("blend")) {
+                    if (!bl->is_string()) {
+                        diags_.add_error(
+                            "E221",
+                            "grain 'blend' must be 'overlay', 'soft-light', or 'multiply'",
+                            bl->span);
+                    } else if (bl->as_string() == "overlay") {
+                        eff.blend = ir::GrainBlend::Overlay;
+                    } else if (bl->as_string() == "soft-light") {
+                        eff.blend = ir::GrainBlend::SoftLight;
+                    } else if (bl->as_string() == "multiply") {
+                        eff.blend = ir::GrainBlend::Multiply;
+                    } else {
+                        diags_.add_error(
+                            "E221",
+                            "unknown grain blend '" + bl->as_string() +
+                                "' (expected 'overlay', 'soft-light', or 'multiply')",
+                            bl->span);
+                    }
+                }
+                if (const auto* sd = item.get("seed")) eff.seed = parse_number_prop(*sd);
+                out.push_back(ir::EffectIR{std::move(eff), item.span});
             } else {
                 diags_.add_error(
                     "E221",
                     "unknown effect type '" + type +
-                        "' (expected 'drop_shadow', 'inner_shadow', 'outer_glow', 'inner_glow', or 'blur')",
+                        "' (expected 'drop_shadow', 'inner_shadow', 'outer_glow', 'inner_glow', 'blur', or 'grain')",
                     tnode->span);
             }
         }
@@ -1182,11 +1213,180 @@ private:
             return ir::PaintIR{std::move(img), node.span};
         }
 
+        if (type == "halftone") {
+            if (!allow_raster_gradients) {
+                diags_.add_error("E221",
+                                 "halftone fill is not supported on 'stroke.color' (use solid "
+                                 "color or 'linear', 'radial', 'conic' gradient)",
+                                 type_node->span);
+                return std::nullopt;
+            }
+            ir::validate_object_keys(node, ir::halftone_fill_schema(), diags_);
+            const auto* col = node.get("color");
+            if (!col) {
+                diags_.add_error("E221", "halftone fill requires 'color'", node.span);
+                return std::nullopt;
+            }
+            ir::HalftoneFillIR hf;
+            hf.span = node.span;
+            hf.color = parse_color_prop(*col);
+            if (const auto* bg = node.get("background")) hf.background = parse_color_prop(*bg);
+            if (const auto* sp = node.get("spacing")) hf.spacing = parse_length_prop(*sp);
+            if (const auto* ang = node.get("angle")) hf.angle = parse_angle_prop(*ang);
+            if (const auto* sh = node.get("shape")) {
+                if (!sh->is_string()) {
+                    diags_.add_error("E221",
+                                     "halftone 'shape' must be 'circle', 'diamond', or 'square'",
+                                     sh->span);
+                } else if (sh->as_string() == "circle") {
+                    hf.shape = ir::HalftoneShape::Circle;
+                } else if (sh->as_string() == "diamond") {
+                    hf.shape = ir::HalftoneShape::Diamond;
+                } else if (sh->as_string() == "square") {
+                    hf.shape = ir::HalftoneShape::Square;
+                } else {
+                    diags_.add_error("E221",
+                                     "unknown halftone shape '" + sh->as_string() +
+                                         "' (expected 'circle', 'diamond', or 'square')",
+                                     sh->span);
+                }
+            }
+
+            const auto* fade_node = node.get("fade");
+            bool explicit_linear = false;
+            bool explicit_radial = false;
+            if (fade_node) {
+                if (!fade_node->is_string()) {
+                    diags_.add_error("E221", "halftone 'fade' must be 'linear' or 'radial'",
+                                     fade_node->span);
+                } else if (fade_node->as_string() == "linear") {
+                    hf.fade = ir::HalftoneFadeMode::Linear;
+                    explicit_linear = true;
+                } else if (fade_node->as_string() == "radial") {
+                    hf.fade = ir::HalftoneFadeMode::Radial;
+                    explicit_radial = true;
+                } else {
+                    diags_.add_error("E221",
+                                     "unknown halftone fade mode '" + fade_node->as_string() +
+                                         "' (expected 'linear' or 'radial')",
+                                     fade_node->span);
+                }
+            }
+
+            const auto* rad = node.get("radius");
+            const auto* rad_from = node.get("radius_from");
+            const auto* rad_to = node.get("radius_to");
+            if (rad && (rad_from || rad_to)) {
+                diags_.add_error("E221",
+                                 "halftone fill cannot specify both 'radius' and "
+                                 "'radius_from'/'radius_to'",
+                                 node.span);
+            }
+            if ((rad_from != nullptr) != (rad_to != nullptr)) {
+                diags_.add_error("E221",
+                                 "halftone fill must specify both 'radius_from' and 'radius_to'",
+                                 node.span);
+            }
+            if (rad) hf.radius = parse_length_prop(*rad);
+            if (rad_from) hf.radius_from = parse_length_prop(*rad_from);
+            if (rad_to) hf.radius_to = parse_length_prop(*rad_to);
+
+            const auto* fade_angle = node.get("fade_angle");
+            const auto* from = node.get("from");
+            const auto* to = node.get("to");
+            const auto* center = node.get("center");
+            const auto* fade_r = node.get("fade_r");
+
+            const bool has_linear_fields = (fade_angle || from || to);
+            const bool has_radial_fields = (center || fade_r);
+
+            if (fade_angle && (from || to)) {
+                diags_.add_error("E221",
+                                 "halftone fill cannot specify both 'fade_angle' and 'from'/'to'",
+                                 node.span);
+            }
+            if ((from != nullptr) != (to != nullptr)) {
+                diags_.add_error("E221", "halftone fill must specify both 'from' and 'to'",
+                                 node.span);
+            }
+            if (has_radial_fields && has_linear_fields) {
+                diags_.add_error("E221",
+                                 "halftone fill cannot mix radial fade fields "
+                                 "('center'/'fade_r') with linear fade fields "
+                                 "('fade_angle'/'from'/'to')",
+                                 node.span);
+            }
+            if (explicit_linear && has_radial_fields) {
+                diags_.add_error("E221",
+                                 "halftone fill with 'fade: linear' cannot specify 'center' or "
+                                 "'fade_r'",
+                                 node.span);
+            }
+            if (explicit_radial && has_linear_fields) {
+                diags_.add_error("E221",
+                                 "halftone fill with 'fade: radial' cannot specify 'fade_angle', "
+                                 "'from', or 'to'",
+                                 node.span);
+            }
+            if (!fade_node && has_radial_fields && !has_linear_fields) {
+                hf.fade = ir::HalftoneFadeMode::Radial;
+            }
+
+            if (fade_angle) hf.fade_angle = parse_angle_prop(*fade_angle);
+            if (from) parse_vec2_length(*from, "from", hf.from_x, hf.from_y);
+            if (to) parse_vec2_length(*to, "to", hf.to_x, hf.to_y);
+            if (center) parse_vec2_length(*center, "center", hf.center_x, hf.center_y);
+            if (fade_r) hf.fade_r = parse_length_prop(*fade_r);
+            return ir::PaintIR{std::move(hf), node.span};
+        }
+
+        if (type == "hatch") {
+            if (!allow_raster_gradients) {
+                diags_.add_error("E221",
+                                 "hatch fill is not supported on 'stroke.color' (use solid color "
+                                 "or 'linear', 'radial', 'conic' gradient)",
+                                 type_node->span);
+                return std::nullopt;
+            }
+            ir::validate_object_keys(node, ir::hatch_fill_schema(), diags_);
+            const auto* col = node.get("color");
+            if (!col) {
+                diags_.add_error("E221", "hatch fill requires 'color'", node.span);
+                return std::nullopt;
+            }
+            ir::HatchFillIR ht;
+            ht.span = node.span;
+            ht.color = parse_color_prop(*col);
+            if (const auto* bg = node.get("background")) ht.background = parse_color_prop(*bg);
+            if (const auto* sp = node.get("spacing")) ht.spacing = parse_length_prop(*sp);
+            if (const auto* lw = node.get("line_width")) ht.line_width = parse_length_prop(*lw);
+            if (const auto* ang = node.get("angle")) ht.angle = parse_angle_prop(*ang);
+            if (const auto* ca = node.get("cross_angle")) ht.cross_angle = parse_angle_prop(*ca);
+            if (const auto* jit = node.get("jitter")) ht.jitter = parse_number_prop(*jit);
+            if (const auto* sd = node.get("seed")) ht.seed = parse_number_prop(*sd);
+            return ir::PaintIR{std::move(ht), node.span};
+        }
+
         diags_.add_error("E221",
                          "unknown fill/gradient type '" + type +
-                             "' (expected 'linear', 'radial', 'conic', 'freeform', 'mesh', or 'image')",
+                             "' (expected 'linear', 'radial', 'conic', 'freeform', 'mesh', "
+                             "'image', 'halftone', or 'hatch')",
                          type_node->span);
         return std::nullopt;
+    }
+
+    ir::FillRule parse_fill_rule(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222", "'fill_rule' must be 'nonzero' or 'evenodd'", n.span);
+            return ir::FillRule::NonZero;
+        }
+        const std::string& s = n.as_string();
+        if (s == "nonzero") return ir::FillRule::NonZero;
+        if (s == "evenodd") return ir::FillRule::EvenOdd;
+        diags_.add_error("E222",
+                         "unknown fill_rule '" + s + "' (expected 'nonzero' or 'evenodd')",
+                         n.span);
+        return ir::FillRule::NonZero;
     }
 
     ir::TextAlign parse_text_align(const toon::DocNode& n) {
@@ -1551,6 +1751,9 @@ private:
         ir::validate_object_keys(obj, schema, diags_);
         if (const auto* fill = obj.get("fill")) {
             style.fill = parse_paint_prop(*fill, true);
+        }
+        if (const auto* fr = obj.get("fill_rule")) {
+            style.fill_rule = parse_fill_rule(*fr);
         }
 
         const auto* nested_stroke = obj.get("stroke");
@@ -2734,9 +2937,27 @@ private:
                         node.clip_node = std::make_shared<ir::NodeIR>(std::move(*parsed_clip));
                     }
                 }
+            } else if (clip->is_string()) {
+                std::string_view sv = clip->as_string();
+                while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) {
+                    sv.remove_prefix(1);
+                }
+                while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) {
+                    sv.remove_suffix(1);
+                }
+                if (sv.find('$') == std::string_view::npos && !sv.starts_with('#')) {
+                    diags_.add_error("E221",
+                                     "'clip' string must be a live '#node_id' reference",
+                                     clip->span);
+                } else {
+                    node.clip_ref = parse_string_prop(*clip);
+                }
             } else {
-                diags_.add_error("E221", "'clip' must be a boolean (on group) or a shape node object",
-                                 clip->span);
+                diags_.add_error(
+                    "E221",
+                    "'clip' must be a boolean (on group), a shape node object, or a live "
+                    "'#node_id' reference",
+                    clip->span);
             }
         }
 
@@ -2828,7 +3049,9 @@ private:
             if (!pdata.has_value()) {
                 return std::nullopt;
             }
-            ir::PathIR p{std::move(*pdata), std::nullopt, std::nullopt};
+            ir::PathIR p;
+            p.path = std::move(*pdata);
+            if (const auto* fr = obj.get("fill_rule")) p.fill_rule = parse_fill_rule(*fr);
             if (const auto* fill = obj.get("fill")) p.fill = parse_paint_prop(*fill, true);
             if (const auto* stroke = obj.get("stroke")) p.stroke = parse_stroke(*stroke);
             node.payload = std::move(p);
