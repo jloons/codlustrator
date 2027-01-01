@@ -905,6 +905,8 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
             return t;
         };
 
+        const bool has_text_shift = !txt->on_path && std::fabs(txt->text_offset_y) > 1e-6;
+
         auto style_text_paint = [&](tvg::Text* t, bool as_white_mask) {
             if (as_white_mask) {
                 t->fill(255, 255, 255);
@@ -913,8 +915,25 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
             if (txt->fill.has_value()) {
                 if (const auto* c = txt->fill->as_solid()) {
                     t->fill(c->r, c->g, c->b);
-                } else if (tvg::Fill* gf = build_tvg_fill(*txt->fill)) {
-                    t->fill(gf);
+                } else {
+                    eval::EvaluatedPaint adj = *txt->fill;
+                    if (has_text_shift) {
+                        // Compensate gradient Y so ThorVG's text transform aligns it with local_bounds.
+                        if (auto* lg = std::get_if<eval::EvaluatedLinearGradient>(&adj.value)) {
+                            lg->y1 -= txt->text_offset_y;
+                            lg->y2 -= txt->text_offset_y;
+                        } else if (auto* rg =
+                                       std::get_if<eval::EvaluatedRadialGradient>(&adj.value)) {
+                            rg->cy -= txt->text_offset_y;
+                            rg->fy -= txt->text_offset_y;
+                        } else if (auto* cg =
+                                       std::get_if<eval::EvaluatedConicGradient>(&adj.value)) {
+                            cg->cy -= txt->text_offset_y;
+                        }
+                    }
+                    if (tvg::Fill* gf = build_tvg_fill(adj)) {
+                        t->fill(gf);
+                    }
                 }
             } else {
                 t->fill(0, 0, 0);
@@ -950,6 +969,9 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
             auto* t = make_text(txt->content.c_str(), /*apply_layout=*/true);
             if (!t) return nullptr;
             style_text_paint(t, as_white_mask);
+            if (has_text_shift) {
+                t->transform(to_tvg_matrix(eval::Matrix3x3::translate(0.0, txt->text_offset_y)));
+            }
             return t;
         };
 
@@ -993,6 +1015,9 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
                 }
             }
             paint = build_text_body(/*as_white_mask=*/false);
+            if (has_text_shift) {
+                needs_transform_wrapper = true;
+            }
         }
     } else if (const auto* img = std::get_if<eval::EvaluatedImage>(&node.payload)) {
         const eval::WorldBounds box{0.0, 0.0, img->width, img->height};

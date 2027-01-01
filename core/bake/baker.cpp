@@ -569,6 +569,14 @@ void write_node_body(std::ostringstream& out, int depth, const eval::EvaluatedNo
         write_transform(out, d, dt);
         out << ind(d) << "content: " << quote_str(txt->content) << "\n";
         out << ind(d) << "size: " << fmt_px(txt->size_px) << "\n";
+        if (std::fabs(txt->line_height - 1.0) > 1e-4) {
+            out << ind(d) << "line_height: " << fmt_num(txt->line_height) << "\n";
+        }
+        if (txt->text_box == ir::TextBoxMode::Ascent) {
+            out << ind(d) << "text_box: ascent\n";
+        } else if (txt->text_box == ir::TextBoxMode::Tight) {
+            out << ind(d) << "text_box: tight\n";
+        }
         if (txt->max_width > 0.005) out << ind(d) << "max_width: " << fmt_px(txt->max_width) << "\n";
         if (txt->max_height > 0.005) {
             out << ind(d) << "max_height: " << fmt_px(txt->max_height) << "\n";
