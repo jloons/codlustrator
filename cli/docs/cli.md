@@ -23,11 +23,25 @@ Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore
 - `--force`: Overwrite an existing `project.toon` (without `--force`, exits `2`).
 - `--no-agent`: Skip generating `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`.
 
+### `codlustrator info [entry] [--format toon|json] [-p/--project <dir>] [--palette <ref>]`
+Prints a compact, read-only project summary (valid TOON or JSON) without expanding child trees or initializing ThorVG: project `name`, `version`, `dpi`, `active_palette`, `palettes`, and per-entry (or selected `[entry]`) `ref`, `kind`, `artboard` (`width`, `height`, `clip`), `timeline` (`duration`, `loop`), top-level `node_count`, and declared `params:` (`name`, `type`, `required`, `default`). Resolves `use:` template delegations and `with:` bindings automatically.
+- `[entry]`: Optional; short key from `entries:` in `project.toon`, `@art/...`, or canonical ID (omitting lists all declared entries).
+- `--format <toon|json>`: Output format (default: `toon`, round-trip parseable by `libs/toon/`).
+- `-p, --project <dir>`: Project root directory (default: `.`).
+- `--palette <ref>`: Override active palette (e.g., `@palettes/warm-paper`).
+
+### `codlustrator fmt [--check] [--fix-counts] [-p/--project <dir>] [files...]`
+Formats `.toon` files canonically with 2-space indentation while preserving `//` comments and single blank-line grouping, and writes changes atomically (temp file + rename). Keeps strict `[N]` validation in `libs/toon/parser.cpp` unchanged and post-validates every formatted output with the strict parser.
+- `--check`: Check formatting without writing files (exits `1` if any file would change or has syntax/count errors).
+- `--fix-counts`: Recalculate `[N]` headers on tabular arrays, multiline single-column arrays, empty brackets `[]`, and inline primitive arrays directly from actual rows on disk.
+- `-p, --project <dir>`: Project root directory to scan recursively when no `[files...]` are given (default: `.`, skipping hidden directories).
+- `[files...]`: Optional explicit `.toon` file or directory paths.
+
 ### `codlustrator check [entry] [--all] [--check-bounds]`
 Loads and evaluates the project (including real glyph text measurement) without rasterizing pixels. Emits compiler-style diagnostics (`file:line:col: error[E...]: ...`) to `stderr`.
 - `[entry]`: Optional; accepts a short key from `entries:` in `project.toon`, `@art/...`, or a canonical ID (default: `entries.default`).
 - `--all`: Validate all entries declared in `project.toon` plus every `.toon` file in the project (cannot be combined with an explicit `[entry]`).
-- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard, and warn (`W412`, or `E412` error under `--strict`) when wrapped `text` nodes overflow `max_height` (checked even when `artboard.clip: true`). Out-of-bounds checks are suppressed when `artboard.clip: true` and animation-aware when `timeline:` is present (emits `N410` note for nodes that animate into view).
+- `--check-bounds`: Warn (`W410`, or `E410` error under `--strict`) when visible unclipped nodes extend outside the artboard, and warn (`W412`, or `E412` error under `--strict`) when wrapped `text` nodes overflow `max_height` (checked even when `artboard.clip: true`). Out-of-bounds checks are suppressed when `artboard.clip: true` and sample evenly spaced timeline timestamps (`0%`, `25%`, `50%`, `75%`, `100%`) when `timeline:` is present: emits `N410` notes for nodes that start outside and animate into view, and `W410`/`E410` annotated with exit timestamp(s) when in-view nodes leave the artboard during the timeline.
 - `--time <t>`: Evaluate scene at animation timestamp `t`.
 - `-p, --project <dir>`: Project root directory (default: `.`)
 - `--param <key>=<value>`: Override a scene/template parameter (repeatable)
@@ -95,6 +109,8 @@ Prints the live `.toon` schema and CLI reference compiled into the binary direct
 | Command | Usage | Options | Purpose |
 | --- | --- | --- | --- |
 | `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
+| `info` | `codlustrator info [entry] [--format toon|json] [-p/--project <dir>] [--palette <ref>]` | `--format`, `--project`, `--palette` | Inspect project metadata, entries, palettes, and declared params |
+| `fmt` | `codlustrator fmt [--check] [--fix-counts] [-p/--project <dir>] [files...]` | `--check`, `--fix-counts`, `--project` | Format .toon files (2-space indent, optional --fix-counts) |
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
 | `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
 | `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |

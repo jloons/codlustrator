@@ -41,11 +41,12 @@ Never assume `codlustrator` is preinstalled globally in `PATH`. Resolve the exec
 
 Always iterate in this tight feedback loop instead of guessing coordinates:
 
-1. **Discover** live schema fields or CLI flags anytime without guessing:
+1. **Discover** project entries/params, live schema fields, or CLI flags anytime without guessing:
    ```bash
+   codlustrator info [-p <dir>] [entry] [--format json]
    codlustrator schema [topic]   # e.g. text, gradients, effects, pattern, polymesh, timeline, cli
    ```
-2. **Edit** small `.toon` files (`palettes/`, `styles/`, `brushes/`, `fonts/`, `assets/`, `art/`).
+2. **Edit** small `.toon` files (`palettes/`, `styles/`, `brushes/`, `fonts/`, `assets/`, `art/`), optionally running `codlustrator fmt --fix-counts` to canonicalize 2-space indent and recalculate `[N]` table row counts.
 3. **Validate** syntax, strict schemas (`E220`), imports, params, bounds, and anchor cycles:
    ```bash
    codlustrator check [--project <dir>] [--all] [--check-bounds] [--strict]
@@ -66,6 +67,8 @@ Always iterate in this tight feedback loop instead of guessing coordinates:
 | Command | Usage | Options | Purpose |
 | --- | --- | --- | --- |
 | `init` | `codlustrator init [dir] [--force] [--no-agent]` | `--force`, `--no-agent` | Scaffold a starter project (with .gitignore & agent skill) |
+| `info` | `codlustrator info [entry] [--format toon|json] [-p/--project <dir>] [--palette <ref>]` | `--format`, `--project`, `--palette` | Inspect project metadata, entries, palettes, and declared params |
+| `fmt` | `codlustrator fmt [--check] [--fix-counts] [-p/--project <dir>] [files...]` | `--check`, `--fix-counts`, `--project` | Format .toon files (2-space indent, optional --fix-counts) |
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
 | `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
 | `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |

@@ -56,3 +56,17 @@ Result<DocNode> codlustrator::toon::parse_file(const std::filesystem::path& path
 | `E107` | Invalid or incomplete escape sequence inside double-quoted string |
 | `E108` | Unterminated double-quoted string |
 | `E109` | Unexpected trailing characters after closing quote |
+
+---
+
+## 3. Comment-Preserving Formatter (`libs/toon/formatter.{h,cpp}`)
+
+Separated strictly from the read-only parser so `E105` row-count enforcement remains intact during compilation:
+```cpp
+Result<FormatResult> codlustrator::toon::format_string(
+    std::string_view source, std::string_view filename, const FormatOptions& options = {});
+```
+- Canonicalizes indentation to **2 spaces** per nesting level (rejecting tabs with `E101`).
+- Preserves standalone and aligned inline `//` comments, collapses multiple consecutive blank lines to a single blank line, strips trailing blank lines, and ensures a single trailing `\n` on non-empty files (idempotent).
+- With `FormatOptions::fix_counts = true`, recalculates `[N]` headers on tabular arrays, single-column multiline arrays, empty brackets `[]`, and inline primitive arrays (`tags[N]: a,b,c`) from actual rows/items on disk.
+- Post-validates every formatted buffer via `parse_string()`, guaranteeing `codlustrator fmt` never emits invalid TOON.

@@ -7,8 +7,8 @@
 ```text
 +-----------------------------------------------------------------------+
 | cli/            Thin executable & testable app layer (cli/app.cpp)    |
-|                 Exposes: init, check, render, inspect, bake, brushes, |
-|                 deps, guide, schema (governed by cli/cli_registry.cpp)|
+|                 Exposes: init, info, fmt, check, render, inspect,     |
+|                 bake, brushes, deps, guide, schema (cli_registry.cpp) |
 +-----------------------------------+-----------------------------------+
                                     |
                                     v
@@ -26,7 +26,7 @@
 +-----------------------------------+   +-------------------------------+
 | libs/           First-party C++20 |   | thirdparty/                   |
 |   libs/common/  Diagnostics,Result|   |   thorvg/  (pruned 1.2.0 MIT) |
-|   libs/toon/    TOON parser       |   |   doctest/ (2.5.3 MIT)        |
+|   libs/toon/    TOON parser & fmt |   |   doctest/ (2.5.3 MIT)        |
 |   libs/expr/    Typed expressions |   +-------------------------------+
 |   libs/fonts/   SFNT font scanner |
 |   libs/pkg/     Import resolver   |

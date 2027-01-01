@@ -19,10 +19,10 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 | `FR-005` | `misunderstood` | `pattern` (`mode: path`) `end_offset` is absolute from start (and already supports `%`) | Documented absolute semantics & `%` support in `schema pattern` + `W411`; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
 | `FR-006` | `misunderstood` | `ANIMATABLE_REFERENCE` scalar sub-targets (`effects[i].offset_x/y`, `step_x/y`) vs static `Vec2` fields | Clarified in `SKILL.md` / `ANIMATABLE_REFERENCE` that `_x`/`_y` suffixes are timeline track targets; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
 | `FR-007` | `misunderstood` | `radial` gradient `r: 100%` resolves against normalized diagonal (`50%` = radius to edge) | Documented `%` basis in `schema radial` / `schema gradients`; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
-| `FR-008` | `misunderstood` | `line_height` multiplies font's native `hhea` advance (appears tall on fonts like `Saira`) | Recurred with `Saira` in `v0.2.1` (`cfd-flyer`); promoted to Stage 22 (explicit `Length` / `em` units in `line_height`) | 1 | 1 | 2 | `promoted-to-spec` |
+| `FR-008` | `misunderstood` | `line_height` scaling against font `hhea` advance (appears tall on fonts like `Saira`) | Resolved in Stage 22 (explicit `Length` / `em` units in `line_height` & `text_box: cap\|ascent\|tight`) | 1 | 1 | 2 | `mitigated` |
 | `FR-009` | `misunderstood` | `pattern` `align_rotation` `0deg` reference axis (`+X`; `polar` adds `+90deg` tangent) | Documented axis and `polar`/`path` tangent convention in `schema pattern`; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
 | `FR-010` | `misunderstood` | Unquoted expressions with commas inside TOON tabular rows (`E106`) | Hint `"wrap expressions containing commas in double quotes"` in `E106`; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
-| `FR-011` | `deferred` | Uncounted TOON tables (`faces[]{...}:`) to avoid manual `[N]` edits | Hit 3 times across 2 rounds (`dragon-head`, `frog-top`, `water-lily`); promoted to Stage 23 (`codlustrator fmt --fix-counts`, keeping strict `[N]` in parser) | 1 | 2 | 3 | `promoted-to-spec` |
+| `FR-011` | `deferred` | Uncounted TOON tables (`faces[]{...}:`) to avoid manual `[N]` edits | Resolved in Stage 23 (`codlustrator fmt --fix-counts`, keeping strict `[N]` in parser) | 1 | 2 | 3 | `mitigated` |
 | `FR-012` | `deferred` | Silent plural aliases in `codlustrator schema` (`fonts` -> `font`) | Canonical singular topics + `did you mean '...'?` suggestion; 0 hits in `v0.2.1` | 1 | 0 | 1 | `mitigated` |
 | `FR-013` | `deferred` | Generic `inspect --overlaps` visual collision detector | Deferred due to high false-positive rate in layered vector art; `cfd-flyer` requested text-only/group bounds overlap checks | 1 | 1 | 2 | `monitoring` |
 | `FR-014` | `misunderstood` | `use` `(x, y)` is unscaled bounding-box top-left; `rotate` pivots around local `(0, 0)` unless `origin: center` | Document explicitly in `schema use` & `SKILL.md` (same pattern as `FR-001`) | 0 | 2 | 2 | `monitoring` |
@@ -95,7 +95,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `misunderstood`
 - **Observed in:** `v0.2.0` (`hx-flyer`) — **1/6 projects**; `v0.2.1` (`cfd-flyer`) — **1/7 projects**
 - **What happened:** With `Saira` (a font whose native `hhea` ratio is `1.574` relative to em-size), CSS-like values such as `line_height: 1.25`–`1.35` produced effective line advances exceeding `2x` the font size and overflowed cards, forcing authors to tune values down to `0.78`–`0.80`.
-- **Outcome (`v0.2.1`):** Recurred despite explicit `hhea` documentation in `schema text` and `SKILL.md`. **Promoted to Stage 22** ([specs/22_typography_cmap_and_component_ergonomics.md](../specs/22_typography_cmap_and_component_ergonomics.md)) to support explicit `Length` (`px`/`mm`/`pt`) and `em` units in `line_height`.
+- **Outcome (`v0.2.1`):** Recurred despite explicit `hhea` documentation in `schema text` and `SKILL.md`. Resolved in **Stage 22** (graduated into [docs/language.md](../docs/language.md) and [core/docs/evaluator.md](../core/docs/evaluator.md)) with explicit `Length` (`px`/`mm`/`pt`) and `em` units in `line_height`. Marked **`mitigated`**.
 
 ### `FR-009` — `pattern` `align_rotation` `0deg` reference axis
 - **Category:** `misunderstood`
@@ -115,7 +115,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `deferred`
 - **Observed in:** `v0.2.0` (`dragon-head`) — **1/6 projects**; `v0.2.1` (`frog-top`, `water-lily`) — **2/7 projects**
 - **What happened:** Editing `polymesh` (`faces[N]`) and gradient (`stops[N]`) tables iteratively required repeatedly updating `[N]` to avoid `E105` mismatches.
-- **Outcome (`v0.2.1`):** Hit 3 times across 2 rounds. Strict `[N]` row counts remain mandatory in `libs/toon` per core TOON spec compliance (to catch truncated LLM edits early), and the ergonomics request is **promoted to Stage 23** ([specs/23_cli_discovery_and_toon_formatter.md](../specs/23_cli_discovery_and_toon_formatter.md)) as an opt-in `codlustrator fmt --fix-counts` formatter.
+- **Outcome (`v0.2.1`):** Hit 3 times across 2 rounds. Strict `[N]` row counts remain mandatory in `libs/toon` per core TOON spec compliance (to catch truncated LLM edits early), and the ergonomics request is resolved in **Stage 23** (graduated into [libs/docs/toon.md](../libs/docs/toon.md) and [cli/docs/cli.md](../cli/docs/cli.md)) via the opt-in `codlustrator fmt --fix-counts` formatter. Marked **`mitigated`**.
 
 ### `FR-012` — Plural aliases in `codlustrator schema` (`fonts`, `palettes`, `styles`)
 - **Category:** `deferred`
@@ -152,7 +152,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `misunderstood`
 - **Observed in:** `v0.2.1` (`water-lily-b`) — **1/7 projects**
 - **What happened:** Writing `"0 - $rx"` or `"${0 - $L * 0.22}"` failed with `E302: incompatible types for '+'/'-' operator` because `0` is `Number` while `$rx` is `Length` (`"0px - $rx"` and `"-$rx"` both succeed).
-- **Current Mitigation:** Resolved in **Stage 21** ([specs/21_expressions_patterns_and_radial_gradients.md](../specs/21_expressions_patterns_and_radial_gradients.md)): exact numeric literal `0` now acts as an additive identity with `Length` and `Angle` (`0 - $rx` == `0px - $rx`, `0 - $ang` == `0deg - $ang`), while non-literal `Number` variables continue to emit `E302` with a `0px`/`0deg` hint. Marked **`mitigated`**.
+- **Current Mitigation:** Resolved in **Stage 21** (graduated into [libs/docs/expr.md](../libs/docs/expr.md) and [docs/language.md](../docs/language.md)): exact numeric literal `0` now acts as an additive identity with `Length` and `Angle` (`0 - $rx` == `0px - $rx`, `0 - $ang` == `0deg - $ang`), while non-literal `Number` variables still emit `E302` with a `0px`/`0deg` hint. Marked **`mitigated`**.
 
 ### `FR-018` — `$` prefix required inside compound `${...}` expressions
 - **Category:** `misunderstood`
