@@ -6,6 +6,7 @@
 #include "eval/path_utils.h"
 #include "expr/evaluator.h"
 #include "fonts/font_resolver.h"
+#include "fonts/sfnt_reader.h"
 #include "ir/brush_catalog.h"
 #include "ir/schema_registry.h"
 #include "loader/project_loader.h"
@@ -78,6 +79,540 @@ std::optional<Vec2> find_node_local_anchor(const EvaluatedNode& node,
         if (a.name == name) return a.local_pos;
     }
     return builtin_anchor(node.local_bounds, name);
+}
+
+bool is_param_ident_start(char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+bool is_param_ident_char(char c) noexcept {
+    return is_param_ident_start(c) || (c >= '0' && c <= '9') || c == '-';
+}
+
+// Extracts top-level variable base names referenced as `$ident`, `$ident.member`,
+// `${ident}`, or `${ident.member}` (skipping escaped `\$`).
+void collect_param_refs_in_text(std::string_view text, std::unordered_set<std::string>& out) {
+    size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] == '\\' && i + 1 < text.size() && text[i + 1] == '$') {
+            i += 2;
+            continue;
+        }
+        if (text[i] != '$') {
+            ++i;
+            continue;
+        }
+        if (i + 1 < text.size() && text[i + 1] == '{') {
+            const size_t close = text.find('}', i + 2);
+            if (close == std::string_view::npos) {
+                ++i;
+                continue;
+            }
+            std::string_view inner = text.substr(i + 2, close - (i + 2));
+            size_t t0 = 0;
+            while (t0 < inner.size() && (inner[t0] == ' ' || inner[t0] == '\t')) ++t0;
+            size_t t1 = inner.size();
+            while (t1 > t0 && (inner[t1 - 1] == ' ' || inner[t1 - 1] == '\t')) --t1;
+            std::string_view trimmed = inner.substr(t0, t1 - t0);
+            if (!trimmed.empty() && is_param_ident_start(trimmed[0])) {
+                size_t k = 1;
+                while (k < trimmed.size() && is_param_ident_char(trimmed[k])) ++k;
+                std::string_view head = trimmed.substr(0, k);
+                // Check if entire trimmed expression is a bare var shorthand (`${title}` or `${palette.accent}`).
+                bool bare_var = true;
+                for (size_t j = k; j < trimmed.size(); ++j) {
+                    if (!is_param_ident_char(trimmed[j]) && trimmed[j] != '.') {
+                        bare_var = false;
+                        break;
+                    }
+                }
+                if (bare_var && head != "true" && head != "false") {
+                    out.emplace(head);
+                }
+            }
+            // Also scan inside `${...}` for explicit `$var` references (e.g. `${$w * 2}`).
+            collect_param_refs_in_text(inner, out);
+            i = close + 1;
+            continue;
+        }
+        if (i + 1 < text.size() && is_param_ident_start(text[i + 1])) {
+            const size_t start = i + 1;
+            size_t end = start + 1;
+            while (end < text.size() && is_param_ident_char(text[end])) ++end;
+            out.emplace(text.substr(start, end - start));
+            i = end;
+            continue;
+        }
+        ++i;
+    }
+}
+
+void collect_raw_expr_refs(const ir::RawExpr& expr, std::unordered_set<std::string>& out) {
+    collect_param_refs_in_text(expr.text, out);
+}
+
+void collect_raw_expr_opt_refs(const std::optional<ir::RawExpr>& expr,
+                               std::unordered_set<std::string>& out) {
+    if (expr.has_value()) collect_raw_expr_refs(*expr, out);
+}
+
+template <typename T>
+void collect_prop_refs(const ir::EvaluableProp<T>& prop, std::unordered_set<std::string>& out) {
+    if (const auto* e = prop.as_expr()) {
+        collect_raw_expr_refs(*e, out);
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        if (const auto* s = prop.as_literal()) {
+            collect_param_refs_in_text(*s, out);
+        }
+    }
+}
+
+template <typename T>
+void collect_prop_opt_refs(const std::optional<ir::EvaluableProp<T>>& prop,
+                           std::unordered_set<std::string>& out) {
+    if (prop.has_value()) collect_prop_refs(*prop, out);
+}
+
+void collect_paint_refs(const ir::PaintIR& paint, std::unordered_set<std::string>& out) {
+    if (const auto* c = std::get_if<ir::ColorProp>(&paint.value)) {
+        collect_prop_refs(*c, out);
+    } else if (const auto* lg = std::get_if<ir::LinearGradientIR>(&paint.value)) {
+        collect_prop_opt_refs(lg->angle, out);
+        collect_prop_opt_refs(lg->from_x, out);
+        collect_prop_opt_refs(lg->from_y, out);
+        collect_prop_opt_refs(lg->to_x, out);
+        collect_prop_opt_refs(lg->to_y, out);
+        for (const auto& s : lg->stops) {
+            collect_prop_refs(s.offset, out);
+            collect_prop_refs(s.color, out);
+        }
+    } else if (const auto* rg = std::get_if<ir::RadialGradientIR>(&paint.value)) {
+        collect_prop_opt_refs(rg->cx, out);
+        collect_prop_opt_refs(rg->cy, out);
+        collect_prop_opt_refs(rg->r, out);
+        collect_prop_opt_refs(rg->rx, out);
+        collect_prop_opt_refs(rg->ry, out);
+        collect_prop_opt_refs(rg->angle, out);
+        collect_prop_opt_refs(rg->fx, out);
+        collect_prop_opt_refs(rg->fy, out);
+        collect_prop_opt_refs(rg->fr, out);
+        for (const auto& s : rg->stops) {
+            collect_prop_refs(s.offset, out);
+            collect_prop_refs(s.color, out);
+        }
+    } else if (const auto* cg = std::get_if<ir::ConicGradientIR>(&paint.value)) {
+        collect_prop_opt_refs(cg->cx, out);
+        collect_prop_opt_refs(cg->cy, out);
+        collect_prop_opt_refs(cg->angle, out);
+        for (const auto& s : cg->stops) {
+            collect_prop_refs(s.offset, out);
+            collect_prop_refs(s.color, out);
+        }
+    } else if (const auto* fg = std::get_if<ir::FreeformGradientIR>(&paint.value)) {
+        collect_prop_opt_refs(fg->power, out);
+        collect_prop_opt_refs(fg->background, out);
+        for (const auto& p : fg->points) {
+            collect_prop_refs(p.x, out);
+            collect_prop_refs(p.y, out);
+            collect_prop_refs(p.color, out);
+            collect_prop_opt_refs(p.weight, out);
+            collect_prop_opt_refs(p.radius, out);
+        }
+    } else if (const auto* mg = std::get_if<ir::MeshGradientIR>(&paint.value)) {
+        for (const auto& p : mg->points) {
+            collect_prop_refs(p.x, out);
+            collect_prop_refs(p.y, out);
+            collect_prop_refs(p.color, out);
+        }
+    } else if (const auto* img = std::get_if<ir::ImageFillIR>(&paint.value)) {
+        collect_prop_refs(img->src, out);
+        collect_prop_opt_refs(img->align_x, out);
+        collect_prop_opt_refs(img->align_y, out);
+        collect_prop_opt_refs(img->offset_x, out);
+        collect_prop_opt_refs(img->offset_y, out);
+        collect_prop_opt_refs(img->scale, out);
+        collect_prop_opt_refs(img->rotate, out);
+    } else if (const auto* hf = std::get_if<ir::HalftoneFillIR>(&paint.value)) {
+        collect_prop_refs(hf->color, out);
+        collect_prop_opt_refs(hf->background, out);
+        collect_prop_opt_refs(hf->spacing, out);
+        collect_prop_opt_refs(hf->angle, out);
+        collect_prop_opt_refs(hf->radius, out);
+        collect_prop_opt_refs(hf->radius_from, out);
+        collect_prop_opt_refs(hf->radius_to, out);
+        collect_prop_opt_refs(hf->fade_angle, out);
+        collect_prop_opt_refs(hf->from_x, out);
+        collect_prop_opt_refs(hf->from_y, out);
+        collect_prop_opt_refs(hf->to_x, out);
+        collect_prop_opt_refs(hf->to_y, out);
+        collect_prop_opt_refs(hf->center_x, out);
+        collect_prop_opt_refs(hf->center_y, out);
+        collect_prop_opt_refs(hf->fade_r, out);
+    } else if (const auto* ht = std::get_if<ir::HatchFillIR>(&paint.value)) {
+        collect_prop_refs(ht->color, out);
+        collect_prop_opt_refs(ht->background, out);
+        collect_prop_opt_refs(ht->spacing, out);
+        collect_prop_opt_refs(ht->line_width, out);
+        collect_prop_opt_refs(ht->angle, out);
+        collect_prop_opt_refs(ht->cross_angle, out);
+        collect_prop_opt_refs(ht->jitter, out);
+        collect_prop_opt_refs(ht->seed, out);
+    }
+}
+
+void collect_paint_opt_refs(const std::optional<ir::PaintIR>& paint,
+                            std::unordered_set<std::string>& out) {
+    if (paint.has_value()) collect_paint_refs(*paint, out);
+}
+
+void collect_stroke_opt_refs(const std::optional<ir::StrokeIR>& stroke,
+                             std::unordered_set<std::string>& out) {
+    if (!stroke.has_value()) return;
+    collect_paint_opt_refs(stroke->color, out);
+    collect_prop_opt_refs(stroke->width, out);
+    for (const auto& d : stroke->dash) collect_prop_refs(d, out);
+    collect_prop_opt_refs(stroke->dash_offset, out);
+    collect_prop_opt_refs(stroke->miter_limit, out);
+    collect_prop_opt_refs(stroke->trim_start, out);
+    collect_prop_opt_refs(stroke->trim_end, out);
+    collect_prop_opt_refs(stroke->brush, out);
+    collect_prop_opt_refs(stroke->brush_seed, out);
+    collect_prop_opt_refs(stroke->brush_variant, out);
+    collect_prop_opt_refs(stroke->brush_index, out);
+}
+
+void collect_effect_refs(const std::vector<ir::EffectIR>& effects,
+                         std::unordered_set<std::string>& out) {
+    for (const auto& eff : effects) {
+        if (const auto* ds = std::get_if<ir::DropShadowEffectIR>(&eff.value)) {
+            collect_prop_opt_refs(ds->color, out);
+            collect_prop_opt_refs(ds->opacity, out);
+            collect_prop_opt_refs(ds->offset_x, out);
+            collect_prop_opt_refs(ds->offset_y, out);
+            collect_prop_opt_refs(ds->angle, out);
+            collect_prop_opt_refs(ds->distance, out);
+            collect_prop_opt_refs(ds->blur, out);
+            collect_prop_opt_refs(ds->quality, out);
+        } else if (const auto* is = std::get_if<ir::InnerShadowEffectIR>(&eff.value)) {
+            collect_prop_opt_refs(is->color, out);
+            collect_prop_opt_refs(is->opacity, out);
+            collect_prop_opt_refs(is->offset_x, out);
+            collect_prop_opt_refs(is->offset_y, out);
+            collect_prop_opt_refs(is->angle, out);
+            collect_prop_opt_refs(is->distance, out);
+            collect_prop_opt_refs(is->blur, out);
+            collect_prop_opt_refs(is->quality, out);
+        } else if (const auto* og = std::get_if<ir::OuterGlowEffectIR>(&eff.value)) {
+            collect_prop_opt_refs(og->color, out);
+            collect_prop_opt_refs(og->opacity, out);
+            collect_prop_opt_refs(og->blur, out);
+            collect_prop_opt_refs(og->quality, out);
+        } else if (const auto* ig = std::get_if<ir::InnerGlowEffectIR>(&eff.value)) {
+            collect_prop_opt_refs(ig->color, out);
+            collect_prop_opt_refs(ig->opacity, out);
+            collect_prop_opt_refs(ig->blur, out);
+            collect_prop_opt_refs(ig->quality, out);
+        } else if (const auto* bl = std::get_if<ir::BlurEffectIR>(&eff.value)) {
+            collect_prop_refs(bl->sigma, out);
+            collect_prop_opt_refs(bl->quality, out);
+        } else if (const auto* gr = std::get_if<ir::GrainEffectIR>(&eff.value)) {
+            collect_prop_opt_refs(gr->amount, out);
+            collect_prop_opt_refs(gr->scale, out);
+            collect_prop_opt_refs(gr->monochrome, out);
+            collect_prop_opt_refs(gr->seed, out);
+        }
+    }
+}
+
+void collect_deform_refs(const std::vector<ir::DeformIR>& deforms,
+                         std::unordered_set<std::string>& out) {
+    for (const auto& def : deforms) {
+        if (const auto* d = std::get_if<ir::SwayDeformIR>(&def.value)) {
+            collect_prop_refs(d->amplitude, out);
+            collect_prop_opt_refs(d->power, out);
+        } else if (const auto* d = std::get_if<ir::WaveDeformIR>(&def.value)) {
+            collect_prop_refs(d->amplitude, out);
+            collect_prop_opt_refs(d->frequency, out);
+            collect_prop_opt_refs(d->phase, out);
+        } else if (const auto* d = std::get_if<ir::BendDeformIR>(&def.value)) {
+            collect_prop_refs(d->angle, out);
+        } else if (const auto* d = std::get_if<ir::BulgeDeformIR>(&def.value)) {
+            collect_prop_refs(d->amount, out);
+            collect_prop_opt_refs(d->center, out);
+        } else if (const auto* d = std::get_if<ir::TaperDeformIR>(&def.value)) {
+            collect_prop_refs(d->amount, out);
+            collect_prop_opt_refs(d->center, out);
+        } else if (const auto* d = std::get_if<ir::TwistDeformIR>(&def.value)) {
+            collect_prop_refs(d->angle, out);
+        } else if (const auto* d = std::get_if<ir::SkewDeformIR>(&def.value)) {
+            collect_prop_refs(d->angle, out);
+        } else if (const auto* d = std::get_if<ir::RoughenDeformIR>(&def.value)) {
+            collect_prop_refs(d->amount, out);
+            collect_prop_opt_refs(d->detail, out);
+        } else if (const auto* d = std::get_if<ir::LatticeDeformIR>(&def.value)) {
+            for (const auto& p : d->points) {
+                collect_prop_refs(p.x, out);
+                collect_prop_refs(p.y, out);
+            }
+        } else if (const auto* d = std::get_if<ir::PinsDeformIR>(&def.value)) {
+            for (const auto& p : d->pins) {
+                collect_prop_refs(p.rest_x, out);
+                collect_prop_refs(p.rest_y, out);
+                collect_prop_opt_refs(p.x, out);
+                collect_prop_opt_refs(p.y, out);
+                collect_prop_opt_refs(p.radius, out);
+                collect_prop_opt_refs(p.weight, out);
+                collect_prop_opt_refs(p.rotate, out);
+            }
+        } else if (const auto* d = std::get_if<ir::SpineDeformIR>(&def.value)) {
+            collect_prop_refs(d->guide, out);
+        }
+    }
+}
+
+void collect_point_expr_refs(const ir::PointExprIR& pt, std::unordered_set<std::string>& out) {
+    collect_prop_refs(pt.x, out);
+    collect_prop_refs(pt.y, out);
+    collect_raw_expr_opt_refs(pt.point_ref, out);
+}
+
+void collect_origin_opt_refs(const std::optional<ir::OriginIR>& orig,
+                             std::unordered_set<std::string>& out) {
+    if (!orig.has_value()) return;
+    if (orig->point.has_value()) collect_point_expr_refs(*orig->point, out);
+    collect_raw_expr_opt_refs(orig->point_ref, out);
+}
+
+void collect_anchor_decls_refs(const std::vector<ir::AnchorDeclIR>& anchors,
+                               std::unordered_set<std::string>& out) {
+    for (const auto& a : anchors) {
+        collect_prop_refs(a.x, out);
+        collect_prop_refs(a.y, out);
+        collect_raw_expr_opt_refs(a.point_ref, out);
+    }
+}
+
+void collect_node_param_refs(const ir::NodeIR& node, std::unordered_set<std::string>& out) {
+    collect_prop_opt_refs(node.x, out);
+    collect_prop_opt_refs(node.y, out);
+    collect_origin_opt_refs(node.origin, out);
+    collect_prop_opt_refs(node.rotate, out);
+    collect_prop_opt_refs(node.scale, out);
+    collect_prop_opt_refs(node.scale_x, out);
+    collect_prop_opt_refs(node.scale_y, out);
+    collect_prop_opt_refs(node.opacity, out);
+    collect_prop_opt_refs(node.visible, out);
+    if (node.style_ref.has_value()) collect_param_refs_in_text(*node.style_ref, out);
+    if (node.clip_node) collect_node_param_refs(*node.clip_node, out);
+    collect_prop_opt_refs(node.clip_ref, out);
+    if (node.mask && node.mask->node) collect_node_param_refs(*node.mask->node, out);
+    collect_effect_refs(node.effects, out);
+    collect_deform_refs(node.deforms, out);
+    collect_anchor_decls_refs(node.anchors, out);
+    if (node.anchor_link.has_value()) {
+        collect_prop_opt_refs(node.anchor_link->offset_x, out);
+        collect_prop_opt_refs(node.anchor_link->offset_y, out);
+        collect_raw_expr_opt_refs(node.anchor_link->offset_point_ref, out);
+    }
+
+    if (const auto* r = std::get_if<ir::RectIR>(&node.payload)) {
+        collect_prop_refs(r->width, out);
+        collect_prop_refs(r->height, out);
+        collect_prop_opt_refs(r->rx, out);
+        collect_prop_opt_refs(r->ry, out);
+        collect_paint_opt_refs(r->fill, out);
+        collect_stroke_opt_refs(r->stroke, out);
+    } else if (const auto* c = std::get_if<ir::CircleIR>(&node.payload)) {
+        collect_prop_refs(c->r, out);
+        collect_paint_opt_refs(c->fill, out);
+        collect_stroke_opt_refs(c->stroke, out);
+    } else if (const auto* e = std::get_if<ir::EllipseIR>(&node.payload)) {
+        collect_prop_refs(e->rx, out);
+        collect_prop_refs(e->ry, out);
+        collect_paint_opt_refs(e->fill, out);
+        collect_stroke_opt_refs(e->stroke, out);
+    } else if (const auto* l = std::get_if<ir::LineIR>(&node.payload)) {
+        collect_prop_refs(l->x1, out);
+        collect_prop_refs(l->y1, out);
+        collect_prop_refs(l->x2, out);
+        collect_prop_refs(l->y2, out);
+        collect_stroke_opt_refs(l->stroke, out);
+    } else if (const auto* poly = std::get_if<ir::PolygonIR>(&node.payload)) {
+        for (const auto& pt : poly->points) collect_point_expr_refs(pt, out);
+        collect_paint_opt_refs(poly->fill, out);
+        collect_stroke_opt_refs(poly->stroke, out);
+    } else if (const auto* p = std::get_if<ir::PathIR>(&node.payload)) {
+        if (const auto* d = std::get_if<ir::StringProp>(&p->path.data)) {
+            collect_prop_refs(*d, out);
+        } else if (const auto* cmds = std::get_if<std::vector<ir::PathCommandIR>>(&p->path.data)) {
+            for (const auto& cmd : *cmds) {
+                collect_prop_refs(cmd.x1, out);
+                collect_prop_refs(cmd.y1, out);
+                collect_prop_refs(cmd.x2, out);
+                collect_prop_refs(cmd.y2, out);
+                collect_prop_refs(cmd.x, out);
+                collect_prop_refs(cmd.y, out);
+            }
+        } else if (const auto* pts = std::get_if<ir::PathPointsIR>(&p->path.data)) {
+            for (const auto& pt : pts->points) {
+                collect_prop_refs(pt.x, out);
+                collect_prop_refs(pt.y, out);
+                collect_raw_expr_opt_refs(pt.point_ref, out);
+                collect_prop_opt_refs(pt.in_x, out);
+                collect_prop_opt_refs(pt.in_y, out);
+                collect_prop_opt_refs(pt.out_x, out);
+                collect_prop_opt_refs(pt.out_y, out);
+            }
+        } else if (const auto* segs = std::get_if<ir::PathSegmentsIR>(&p->path.data)) {
+            for (const auto& seg : segs->segments) {
+                collect_prop_refs(seg.ref, out);
+                collect_prop_refs(seg.reverse, out);
+                collect_prop_opt_refs(seg.range_start, out);
+                collect_prop_opt_refs(seg.range_end, out);
+            }
+        }
+        collect_paint_opt_refs(p->fill, out);
+        collect_stroke_opt_refs(p->stroke, out);
+    } else if (const auto* t = std::get_if<ir::TextIR>(&node.payload)) {
+        collect_prop_refs(t->content, out);
+        if (t->font.has_value()) collect_param_refs_in_text(*t->font, out);
+        collect_prop_opt_refs(t->size, out);
+        collect_paint_opt_refs(t->fill, out);
+        collect_stroke_opt_refs(t->stroke, out);
+        collect_prop_opt_refs(t->max_width, out);
+        collect_prop_opt_refs(t->max_height, out);
+        collect_prop_opt_refs(t->line_height, out);
+        collect_prop_opt_refs(t->letter_spacing, out);
+        collect_prop_opt_refs(t->italic, out);
+        collect_prop_opt_refs(t->path, out);
+        collect_prop_opt_refs(t->start_offset, out);
+        collect_prop_opt_refs(t->baseline_offset, out);
+    } else if (const auto* img = std::get_if<ir::ImageIR>(&node.payload)) {
+        collect_prop_refs(img->src, out);
+        collect_prop_opt_refs(img->width, out);
+        collect_prop_opt_refs(img->height, out);
+        collect_prop_opt_refs(img->align_x, out);
+        collect_prop_opt_refs(img->align_y, out);
+    } else if (const auto* g = std::get_if<ir::GroupIR>(&node.payload)) {
+        collect_prop_opt_refs(g->width, out);
+        collect_prop_opt_refs(g->height, out);
+        collect_prop_opt_refs(g->rx, out);
+        collect_prop_opt_refs(g->ry, out);
+        for (const auto& ch : g->children) collect_node_param_refs(ch, out);
+    } else if (const auto* u = std::get_if<ir::UseIR>(&node.payload)) {
+        collect_param_refs_in_text(u->ref, out);
+        for (const auto& wb : u->with) collect_raw_expr_refs(wb.value, out);
+        for (const auto& sb : u->slots) {
+            for (const auto& sn : sb.nodes) collect_node_param_refs(sn, out);
+        }
+    } else if (const auto* sl = std::get_if<ir::SlotIR>(&node.payload)) {
+        for (const auto& fn : sl->fallback) collect_node_param_refs(fn, out);
+    } else if (const auto* pat = std::get_if<ir::PatternIR>(&node.payload)) {
+        collect_prop_opt_refs(pat->count, out);
+        collect_prop_opt_refs(pat->step_x, out);
+        collect_prop_opt_refs(pat->step_y, out);
+        collect_prop_opt_refs(pat->radius, out);
+        collect_prop_opt_refs(pat->start_angle, out);
+        collect_prop_opt_refs(pat->sweep, out);
+        collect_prop_opt_refs(pat->rows, out);
+        collect_prop_opt_refs(pat->cols, out);
+        collect_prop_opt_refs(pat->path, out);
+        collect_prop_opt_refs(pat->path_step, out);
+        for (const auto& off : pat->offsets) collect_prop_refs(off, out);
+        collect_prop_opt_refs(pat->start_offset, out);
+        collect_prop_opt_refs(pat->end_offset, out);
+        for (const auto& row : pat->items) {
+            for (const auto& col : row.columns) collect_raw_expr_refs(col.value, out);
+        }
+        for (const auto& ov : pat->overrides) {
+            collect_prop_opt_refs(ov.x, out);
+            collect_prop_opt_refs(ov.y, out);
+            collect_origin_opt_refs(ov.origin, out);
+            collect_prop_opt_refs(ov.rotate, out);
+            collect_prop_opt_refs(ov.scale, out);
+            collect_prop_opt_refs(ov.scale_x, out);
+            collect_prop_opt_refs(ov.scale_y, out);
+            collect_prop_opt_refs(ov.opacity, out);
+            collect_prop_opt_refs(ov.visible, out);
+            collect_paint_opt_refs(ov.fill, out);
+            for (const auto& wb : ov.with) collect_raw_expr_refs(wb.value, out);
+        }
+        collect_prop_opt_refs(pat->jitter_x, out);
+        collect_prop_opt_refs(pat->jitter_y, out);
+        collect_prop_opt_refs(pat->jitter_rotate, out);
+        collect_prop_opt_refs(pat->jitter_scale, out);
+        collect_prop_opt_refs(pat->seed, out);
+        if (pat->template_node) collect_node_param_refs(*pat->template_node, out);
+    } else if (const auto* pm = std::get_if<ir::PolyMeshIR>(&node.payload)) {
+        for (const auto& v : pm->vertices) {
+            collect_prop_refs(v.x, out);
+            collect_prop_refs(v.y, out);
+        }
+        for (const auto& f : pm->faces) {
+            collect_paint_opt_refs(f.fill, out);
+            collect_stroke_opt_refs(f.stroke, out);
+            collect_prop_opt_refs(f.opacity, out);
+            if (f.style_ref.has_value()) collect_param_refs_in_text(*f.style_ref, out);
+        }
+    }
+}
+
+std::unordered_set<std::string> collect_graphic_param_refs(const ir::GraphicIR& graphic) {
+    std::unordered_set<std::string> out;
+    for (const auto& v : graphic.vars) {
+        if (const auto* raw = std::get_if<ir::RawExpr>(&v.value)) {
+            collect_raw_expr_refs(*raw, out);
+        } else if (const auto* pt = std::get_if<ir::PointExprIR>(&v.value)) {
+            collect_point_expr_refs(*pt, out);
+        }
+    }
+    if (graphic.artboard.has_value()) {
+        collect_prop_refs(graphic.artboard->width, out);
+        collect_prop_refs(graphic.artboard->height, out);
+        collect_paint_opt_refs(graphic.artboard->background, out);
+    }
+    if (graphic.bounds.has_value() && !graphic.bounds->is_auto) {
+        collect_prop_refs(graphic.bounds->width, out);
+        collect_prop_refs(graphic.bounds->height, out);
+    }
+    collect_anchor_decls_refs(graphic.anchors, out);
+    for (const auto& wb : graphic.with) collect_raw_expr_refs(wb.value, out);
+    for (const auto& sb : graphic.slots) {
+        for (const auto& sn : sb.nodes) collect_node_param_refs(sn, out);
+    }
+    for (const auto& n : graphic.nodes) collect_node_param_refs(n, out);
+    if (graphic.timeline.has_value()) {
+        for (const auto& tr : graphic.timeline->tracks) {
+            for (const auto& kf : tr.keyframes) {
+                collect_raw_expr_refs(kf.value, out);
+            }
+        }
+    }
+    return out;
+}
+
+std::optional<std::string_view> match_shadowed_builtin_anchor(std::string_view name) noexcept {
+    static constexpr std::string_view kHyphenBuiltins[] = {
+        "top-left",     "top-center",   "top-right",     "center-left",
+        "center-right", "bottom-left",  "bottom-center", "bottom-right",
+    };
+    if (name.find('_') == std::string_view::npos) return std::nullopt;
+    for (std::string_view b : kHyphenBuiltins) {
+        if (name.size() != b.size()) continue;
+        bool differs_only_sep = false;
+        bool match = true;
+        for (size_t i = 0; i < b.size(); ++i) {
+            if (name[i] == b[i]) continue;
+            if (name[i] == '_' && b[i] == '-') {
+                differs_only_sep = true;
+            } else {
+                match = false;
+                break;
+            }
+        }
+        if (match && differs_only_sep) return b;
+    }
+    return std::nullopt;
 }
 
 WorldBounds compute_path_bounds(const std::vector<EvaluatedPathCommand>& cmds) noexcept {
@@ -346,6 +881,8 @@ public:
             // Bind template params from `with:` (evaluated in caller scene_scope) + CLI overrides + defaults.
             bind_graphic_params(*render_graphic, target_g->with, cli_params, scene_scope,
                                 root_scope, *target_proj, target_g->use_span);
+            audit_graphic_ergonomics(*target_g, *target_proj);
+            audit_graphic_ergonomics(*render_graphic, *render_project);
             for (const auto& sb : target_g->slots) {
                 root_scope.slots[sb.name] = &sb;
             }
@@ -355,6 +892,7 @@ public:
             validate_cli_params(*render_graphic, nullptr);
             bind_graphic_params(*render_graphic, {}, cli_params, root_scope, root_scope,
                                 *target_proj, target_g->span);
+            audit_graphic_ergonomics(*render_graphic, *render_project);
         }
 
         if (root_scope.active_palette) {
@@ -421,7 +959,7 @@ public:
                     scene.background = std::move(*bg);
                 }
             }
-        } else if (render_graphic->bounds.has_value()) {
+        } else if (render_graphic->bounds.has_value() && !render_graphic->bounds->is_auto) {
             const auto& b = *render_graphic->bounds;
             auto w_res = eval_length_prop(b.width, make_expr_ctx(root_scope, expr::Axis::Horizontal, false));
             auto h_res = eval_length_prop(b.height, make_expr_ctx(root_scope, expr::Axis::Vertical, false));
@@ -460,6 +998,18 @@ public:
             EvaluatedNode n = materialize_arena_node(idx);
             propagate_world_transforms(n, Matrix3x3::identity());
             scene.nodes.push_back(std::move(n));
+        }
+
+        if (render_graphic->bounds.has_value() && render_graphic->bounds->is_auto &&
+            scene.artboard_w <= 0.0 && scene.artboard_h <= 0.0) {
+            WorldBounds auto_b{};
+            for (const auto& n : scene.nodes) {
+                auto_b = union_bounds(auto_b, n.world_bounds);
+            }
+            if (!auto_b.empty()) {
+                scene.artboard_w = auto_b.w;
+                scene.artboard_h = auto_b.h;
+            }
         }
 
         // 7. Validate all timeline track targets against evaluated scene nodes.
@@ -1283,6 +1833,164 @@ private:
             return std::nullopt;
         }
         return ra.value() + (rb.value() - ra.value()) * s.eased_t;
+    }
+
+    // Returns {is_px, value}: bare Number is multiplier (is_px=false); Length/em is px (is_px=true).
+    std::optional<std::pair<bool, double>> eval_line_height_val(const ir::NumberProp& prop,
+                                                                const expr::ExprContext& lh_ctx) {
+        if (prop.is_literal()) return std::pair<bool, double>{false, *prop.as_literal()};
+        auto res = expr::eval_expression(prop.as_expr()->text, prop.span, lh_ctx);
+        if (!res.ok()) {
+            diags_.append(res.take_diagnostics());
+            return std::nullopt;
+        }
+        const auto& v = res.value();
+        if (v.is_number()) return std::pair<bool, double>{false, v.as_number()};
+        if (v.is_length()) {
+            if (v.as_length().unit == expr::LengthUnit::Percent) {
+                diags_.add_error("E305", "percentage unit '%' is not allowed in 'line_height'",
+                                 prop.span);
+                return std::nullopt;
+            }
+            return std::pair<bool, double>{true, expr::resolve_length_to_px(v.as_length(), lh_ctx)};
+        }
+        diags_.add_error("E302", "'line_height' expects a Number multiplier or Length/em value",
+                         prop.span);
+        return std::nullopt;
+    }
+
+    std::optional<double>
+    eval_track_line_height(const ir::TrackIR& track, double sampled_time,
+                           const expr::ExprContext& lh_ctx, double native_advance_px,
+                           std::optional<std::pair<bool, double>> base_val) {
+        const KeyframeSample s = find_keyframe_sample(track, sampled_time);
+        if (!s.a || !s.b) return std::nullopt;
+        expr::ExprContext tctx = lh_ctx;
+        if (base_val.has_value()) {
+            tctx = base_val->first
+                       ? with_base_var(lh_ctx,
+                                       expr::ExprValue::length(base_val->second, expr::LengthUnit::Px))
+                       : with_base_var(lh_ctx, expr::ExprValue::number(base_val->second));
+        }
+        auto eval_kf_px = [&](const ir::KeyframeIR& kf) -> std::optional<double> {
+            auto r = expr::eval_expression(kf.value.text, kf.span, tctx);
+            if (!r.ok()) {
+                diags_.append(r.take_diagnostics());
+                return std::nullopt;
+            }
+            const auto& v = r.value();
+            if (v.is_number()) return v.as_number() * native_advance_px;
+            if (v.is_length()) {
+                if (v.as_length().unit == expr::LengthUnit::Percent) {
+                    diags_.add_error("E305", "percentage unit '%' is not allowed in 'line_height'",
+                                     kf.span);
+                    return std::nullopt;
+                }
+                return expr::resolve_length_to_px(v.as_length(), tctx);
+            }
+            diags_.add_error("E302",
+                             "'line_height' keyframe expects a Number multiplier or Length/em value",
+                             kf.span);
+            return std::nullopt;
+        };
+        auto ra = eval_kf_px(*s.a);
+        if (!ra.has_value()) return std::nullopt;
+        if (s.a == s.b || s.eased_t == 0.0) return *ra;
+        auto rb = eval_kf_px(*s.b);
+        if (!rb.has_value()) return std::nullopt;
+        return *ra + (*rb - *ra) * s.eased_t;
+    }
+
+    double compute_text_box_offset_y(const fs::path& font_path, double size_px,
+                                     const TextFontMetrics& fm, const TextBounds& tb,
+                                     ir::TextBoxMode mode) {
+        if (mode == ir::TextBoxMode::Ascent) return 0.0;
+        if (mode == ir::TextBoxMode::Tight) return -tb.y;
+
+        // TextBoxMode::Cap (default): shift text up by (ascent - capHeight).
+        if (!font_path.empty()) {
+            const std::string key = font_path.string();
+            auto it = sfnt_metrics_cache_.find(key);
+            if (it == sfnt_metrics_cache_.end()) {
+                it = sfnt_metrics_cache_
+                         .emplace(key, fonts::read_sfnt_vertical_metrics(font_path))
+                         .first;
+            }
+            if (it->second.has_value() && it->second->units_per_em > 0) {
+                const auto& m = *it->second;
+                const double ascent_px =
+                    (fm.ascent > 1e-6)
+                        ? fm.ascent
+                        : (static_cast<double>(m.hhea_ascent) /
+                           static_cast<double>(m.units_per_em) * size_px);
+                const double cap_px =
+                    (m.cap_height / static_cast<double>(m.units_per_em)) * size_px;
+                return -(ascent_px - cap_px);
+            }
+        }
+        const double ascent_px = (fm.ascent > 1e-6) ? fm.ascent : (size_px * 0.8);
+        return -(ascent_px - ascent_px * 0.72);
+    }
+
+    void audit_anchor_list_for_shadowing(const std::vector<ir::AnchorDeclIR>& anchors) {
+        for (const auto& a : anchors) {
+            if (auto builtin = match_shadowed_builtin_anchor(a.name)) {
+                std::string msg =
+                    "custom anchor '" + a.name + "' differs from built-in anchor '" +
+                    std::string(*builtin) + "' only by '_' vs '-' (rename it or use '" +
+                    std::string(*builtin) + "' to override intentionally)";
+                if (options_.strict) {
+                    diags_.add_error("E416", std::move(msg), a.span);
+                } else {
+                    diags_.add_warning("W416", std::move(msg), a.span);
+                }
+            }
+        }
+    }
+
+    void audit_node_anchors_for_shadowing(const ir::NodeIR& node) {
+        audit_anchor_list_for_shadowing(node.anchors);
+        if (node.clip_node) audit_node_anchors_for_shadowing(*node.clip_node);
+        if (node.mask && node.mask->node) audit_node_anchors_for_shadowing(*node.mask->node);
+        if (const auto* g = std::get_if<ir::GroupIR>(&node.payload)) {
+            for (const auto& ch : g->children) audit_node_anchors_for_shadowing(ch);
+        } else if (const auto* sl = std::get_if<ir::SlotIR>(&node.payload)) {
+            for (const auto& fn : sl->fallback) audit_node_anchors_for_shadowing(fn);
+        } else if (const auto* pat = std::get_if<ir::PatternIR>(&node.payload)) {
+            if (pat->template_node) audit_node_anchors_for_shadowing(*pat->template_node);
+        } else if (const auto* u = std::get_if<ir::UseIR>(&node.payload)) {
+            for (const auto& sb : u->slots) {
+                for (const auto& sn : sb.nodes) audit_node_anchors_for_shadowing(sn);
+            }
+        }
+    }
+
+    void audit_graphic_ergonomics(const ir::GraphicIR& graphic, const ir::ProjectIR& owner_proj) {
+        if (&owner_proj != &root_project_) return;
+        if (!audited_graphics_.insert(&graphic).second) return;
+
+        // W415/E415: unused declared parameters.
+        if (!graphic.params.empty()) {
+            const auto referenced = collect_graphic_param_refs(graphic);
+            for (const auto& decl : graphic.params) {
+                if (referenced.count(decl.name) == 0) {
+                    std::string msg = "parameter '" + decl.name + "' is declared in '" +
+                                      graphic.canonical_id + "' but never referenced";
+                    if (options_.strict) {
+                        diags_.add_error("E415", std::move(msg), decl.span);
+                    } else {
+                        diags_.add_warning("W415", std::move(msg), decl.span);
+                    }
+                }
+            }
+        }
+
+        // W416/E416: custom anchor names differing from built-ins solely by '_' vs '-'.
+        audit_anchor_list_for_shadowing(graphic.anchors);
+        for (const auto& sb : graphic.slots) {
+            for (const auto& sn : sb.nodes) audit_node_anchors_for_shadowing(sn);
+        }
+        for (const auto& n : graphic.nodes) audit_node_anchors_for_shadowing(n);
     }
 
     std::optional<double> eval_track_number(const ir::TrackIR& track, double sampled_time,
@@ -3434,6 +4142,13 @@ private:
         }
         const double eff_baseline_y = base_y + baseline_offset_px;
 
+        et.text_offset_y = 0.0;
+        et.path_length = arc.total_length();
+        et.path_overflow_mode = (txt.path_overflow == ir::TextPathOverflow::Auto)
+                                    ? (arc.is_closed() ? ir::TextPathOverflow::Wrap
+                                                       : ir::TextPathOverflow::Clip)
+                                    : txt.path_overflow;
+        et.path_clipped = false;
         et.placed_glyphs.clear();
         double cursor = 0.0;
         bool any_glyph = false;
@@ -3449,7 +4164,10 @@ private:
                 (txt.side == ir::TextPathSide::Right) ? (arc.total_length() - s_mid) : s_mid;
             bool vis = false;
             PathSample ps = arc.sample(s_eff, txt.path_overflow, vis);
-            if (!vis) continue;
+            if (!vis) {
+                et.path_clipped = true;
+                continue;
+            }
             const double ang = ps.angle_deg + (txt.side == ir::TextPathSide::Right ? 180.0 : 0.0);
             et.placed_glyphs.push_back(
                 EvaluatedPlacedGlyph{g.utf8, ps.pos.x, ps.pos.y, ang, g.advance, eff_baseline_y});
@@ -4240,13 +4958,17 @@ private:
             } else if (const auto* txt = std::get_if<ir::TextIR>(&ir_node.payload)) {
                 arena_[my_idx].node.type_name = "text";
                 EvaluatedText et;
+                et.source_span = ir_node.span;
                 et.content = eval_string_prop(txt->content, hctx);
                 if (txt->size) et.size_px = eval_length_prop(*txt->size, vctx).value_or(16.0);
                 else if (base_style && base_style->font_size) {
                     et.size_px = eval_length_prop(*base_style->font_size, vctx).value_or(16.0);
                 }
-                if (txt->font) et.font_path = resolve_font_path(scope, *txt->font, ir_node.span);
-                else if (base_style && base_style->font) {
+                if (txt->font) {
+                    et.font_ref = *txt->font;
+                    et.font_path = resolve_font_path(scope, *txt->font, ir_node.span);
+                } else if (base_style && base_style->font) {
+                    et.font_ref = *base_style->font;
                     et.font_path = resolve_font_path(scope, *base_style->font, ir_node.span);
                 }
 
@@ -4266,22 +4988,43 @@ private:
                 else if (et.max_width > 0.0) et.wrap = ir::TextWrapMode::Word;
                 else et.wrap = ir::TextWrapMode::None;
 
+                if (txt->text_box) et.text_box = *txt->text_box;
+                else if (base_style && base_style->text_box) et.text_box = *base_style->text_box;
+                else et.text_box = ir::TextBoxMode::Cap;
+
+                TextFontMetrics fm{};
+                measurer_->measure_font_metrics(et.font_path, et.size_px, fm);
+                const double native_advance_px = (fm.advance > 1e-6) ? fm.advance : et.size_px;
+                expr::ExprContext lh_ctx = make_expr_ctx(scope, expr::Axis::Vertical, false);
+                lh_ctx.em_px = et.size_px;
+
+                double resolved_advance_px = native_advance_px;
                 if (const auto* tr = find_track(scope, ir_node.id, "line_height")) {
-                    std::optional<double> bv;
+                    std::optional<std::pair<bool, double>> bv;
                     if (track_uses_base(*tr)) {
-                        if (txt->line_height) bv = eval_number_prop(*txt->line_height, hctx).value_or(1.0);
+                        if (txt->line_height) bv = eval_line_height_val(*txt->line_height, lh_ctx);
                         else if (base_style && base_style->line_height) {
-                            bv = eval_number_prop(*base_style->line_height, hctx).value_or(1.0);
-                        } else bv = 1.0;
+                            bv = eval_line_height_val(*base_style->line_height, lh_ctx);
+                        } else {
+                            bv = std::pair<bool, double>{false, 1.0};
+                        }
                     }
-                    et.line_height =
-                        std::max(0.0, eval_track_number(*tr, scope.sampled_time_sec, hctx, bv).value_or(1.0));
+                    resolved_advance_px =
+                        eval_track_line_height(*tr, scope.sampled_time_sec, lh_ctx,
+                                               native_advance_px, bv)
+                            .value_or(native_advance_px);
                 } else if (txt->line_height) {
-                    et.line_height = std::max(0.0, eval_number_prop(*txt->line_height, hctx).value_or(1.0));
+                    if (auto lv = eval_line_height_val(*txt->line_height, lh_ctx)) {
+                        resolved_advance_px = lv->first ? lv->second : (lv->second * native_advance_px);
+                    }
                 } else if (base_style && base_style->line_height) {
-                    et.line_height =
-                        std::max(0.0, eval_number_prop(*base_style->line_height, hctx).value_or(1.0));
+                    if (auto lv = eval_line_height_val(*base_style->line_height, lh_ctx)) {
+                        resolved_advance_px = lv->first ? lv->second : (lv->second * native_advance_px);
+                    }
                 }
+                et.line_advance_px = std::max(0.0, resolved_advance_px);
+                et.line_height =
+                    (native_advance_px > 1e-6) ? (et.line_advance_px / native_advance_px) : 1.0;
 
                 if (const auto* tr = find_track(scope, ir_node.id, "letter_spacing")) {
                     std::optional<double> bv;
@@ -4351,16 +5094,20 @@ private:
                     opts.italic = et.italic;
                     const TextBounds tb =
                         measurer_->measure(et.font_path, et.size_px, et.content, opts);
-                    lb = WorldBounds{tb.x, tb.y, tb.w, tb.h};
+                    et.text_offset_y = compute_text_box_offset_y(et.font_path, et.size_px, fm, tb,
+                                                                 et.text_box);
+                    lb = WorldBounds{tb.x, tb.y + et.text_offset_y, tb.w, tb.h};
                     if (!et.content.empty()) {
                         if (et.max_height > 0.0) {
                             TextLayoutOptions unc_opts = opts;
                             unc_opts.max_height = 0.0;
                             const TextBounds unc_tb = measurer_->measure(
                                 et.font_path, et.size_px, et.content, unc_opts);
-                            et.measured_height = std::max(unc_tb.h, unc_tb.y + unc_tb.h);
+                            et.measured_height =
+                                std::max(unc_tb.h, unc_tb.y + et.text_offset_y + unc_tb.h);
                         } else {
-                            et.measured_height = std::max(tb.h, tb.y + tb.h);
+                            et.measured_height =
+                                std::max(tb.h, tb.y + et.text_offset_y + tb.h);
                         }
                     }
                 }
@@ -4531,6 +5278,7 @@ private:
 
                         bind_graphic_params(*comp->second, use->with, {}, scope, comp_scope,
                                             *scope.project, use->ref_span);
+                        audit_graphic_ergonomics(*comp->second, *comp->first);
                         for (const auto& sb : use->slots) {
                             comp_scope.slots[sb.name] = &sb;
                         }
@@ -4538,7 +5286,7 @@ private:
                         auto deferred_comp_vars = eval_graphic_vars_pre_bounds(
                             comp->second->vars, comp_scope, /*check_artboard=*/false);
 
-                        if (comp->second->bounds.has_value()) {
+                        if (comp->second->bounds.has_value() && !comp->second->bounds->is_auto) {
                             auto cw = eval_length_prop(
                                           comp->second->bounds->width,
                                           make_expr_ctx(comp_scope, expr::Axis::Horizontal, true))
@@ -5943,6 +6691,8 @@ private:
     std::unordered_map<std::string, std::unordered_set<std::string>> polymesh_vertices_;
     std::unordered_map<std::string, std::unordered_set<std::string>> path_point_ids_;
     std::unordered_map<std::string, std::vector<NodeDeformMeta>> node_deform_meta_;
+    std::unordered_map<std::string, std::optional<fonts::SfntVerticalMetrics>> sfnt_metrics_cache_;
+    std::unordered_set<const ir::GraphicIR*> audited_graphics_;
 
     const ir::PaletteIR* default_palette_ = nullptr;
     const ir::ProjectIR* slot_owner_project_ = nullptr;

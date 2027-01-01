@@ -87,6 +87,42 @@ public:
         return out;
     }
 
+    bool measure_font_metrics(const fs::path& font_path, double font_size_px,
+                              eval::TextFontMetrics& out_font) const override {
+        if (!session_ || !session_->is_ready() || font_path.empty() || font_size_px <= 0.0) {
+            return fallback_.measure_font_metrics(font_path, font_size_px, out_font);
+        }
+
+        std::string key;
+        if (!session_->ensure_font_loaded(font_path, key)) {
+            return fallback_.measure_font_metrics(font_path, font_size_px, out_font);
+        }
+
+        auto* t = tvg::Text::gen();
+        if (!t) {
+            return fallback_.measure_font_metrics(font_path, font_size_px, out_font);
+        }
+
+        bool ok = false;
+        if (t->font(key.c_str()) == tvg::Result::Success &&
+            t->size(static_cast<float>(font_size_px * kPxToTvgPt)) == tvg::Result::Success) {
+            tvg::TextMetrics tm{};
+            if (t->metrics(tm) == tvg::Result::Success && tm.advance > 0.0f) {
+                out_font.ascent = static_cast<double>(tm.ascent);
+                out_font.descent = static_cast<double>(tm.descent);
+                out_font.linegap = static_cast<double>(tm.linegap);
+                out_font.advance = static_cast<double>(tm.advance);
+                ok = true;
+            }
+        }
+
+        tvg::Paint::rel(t);
+        if (!ok) {
+            return fallback_.measure_font_metrics(font_path, font_size_px, out_font);
+        }
+        return true;
+    }
+
     bool measure_glyphs(const fs::path& font_path, double font_size_px, std::string_view text,
                         double letter_spacing, eval::TextFontMetrics& out_font,
                         std::vector<eval::GlyphMetricInfo>& out_glyphs) const override {

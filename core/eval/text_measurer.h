@@ -54,6 +54,9 @@ public:
                                std::string_view text,
                                const TextLayoutOptions& opts = {}) const = 0;
 
+    virtual bool measure_font_metrics(const std::filesystem::path& font_path, double font_size_px,
+                                      TextFontMetrics& out_font) const = 0;
+
     virtual bool measure_glyphs(const std::filesystem::path& font_path, double font_size_px,
                                 std::string_view text, double letter_spacing,
                                 TextFontMetrics& out_font,
@@ -90,6 +93,15 @@ public:
         double h = static_cast<double>(std::max(1, total_lines)) * line_h;
         if (opts.max_height > 0.0) h = std::min(h, opts.max_height);
         return TextBounds{0.0, 0.0, max_line_w, h};
+    }
+
+    bool measure_font_metrics(const std::filesystem::path& /*font_path*/, double font_size_px,
+                              TextFontMetrics& out_font) const override {
+        out_font.ascent = font_size_px * 0.8;
+        out_font.descent = -font_size_px * 0.2;
+        out_font.linegap = 0.0;
+        out_font.advance = font_size_px;
+        return true;
     }
 
     bool measure_glyphs(const std::filesystem::path& /*font_path*/, double font_size_px,

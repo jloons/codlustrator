@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/source_span.h"
 #include "eval/math2d.h"
 #include "expr/value.h"
 #include "ir/effects.h"
@@ -282,6 +283,8 @@ struct EvaluatedPlacedGlyph {
 struct EvaluatedText {
     std::string content;
     std::filesystem::path font_path;
+    std::string font_ref;
+    SourceSpan source_span;
     double size_px = 16.0;
     std::optional<EvaluatedPaint> fill;
     std::optional<EvaluatedStroke> stroke;
@@ -291,10 +294,16 @@ struct EvaluatedText {
     double measured_height = 0.0;
     ir::TextWrapMode wrap = ir::TextWrapMode::None;
     double line_height = 1.0;
+    double line_advance_px = 16.0;
     double letter_spacing = 1.0;
     double italic = 0.0;
+    ir::TextBoxMode text_box = ir::TextBoxMode::Cap;
+    double text_offset_y = 0.0;
     bool on_path = false;
     double start_offset_px = 0.0;
+    double path_length = 0.0;
+    ir::TextPathOverflow path_overflow_mode = ir::TextPathOverflow::Clip;
+    bool path_clipped = false;
     std::vector<EvaluatedPlacedGlyph> placed_glyphs;
 };
 
