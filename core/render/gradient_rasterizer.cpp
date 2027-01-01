@@ -347,19 +347,54 @@ RasterizedGradient rasterize_mesh_gradient(const eval::EvaluatedMeshGradient& gr
             }
 
             if (!hit) {
-                // Fallback for pixels outside a warped mesh boundary: clamp to nearest vertex color.
+                // Smooth fallback for pixels outside a warped mesh boundary: project onto the
+                // nearest outer perimeter edge and evaluate the cell color along that edge.
                 double best_d2 = std::numeric_limits<double>::max();
-                size_t best_idx = 0;
-                for (size_t i = 0; i < grad.points.size(); ++i) {
-                    const double dx = px - grad.points[i].x;
-                    const double dy = py - grad.points[i].y;
+                uint32_t best_r = 0;
+                uint32_t best_c = 0;
+                double best_u = 0.0;
+                double best_v = 0.0;
+
+                auto test_edge = [&](const eval::Vec2& a, const eval::Vec2& b, uint32_t cr,
+                                     uint32_t cc, bool along_u, double fixed_coord) {
+                    const double ex = b.x - a.x;
+                    const double ey = b.y - a.y;
+                    const double len2 = ex * ex + ey * ey;
+                    const double t = (len2 > 1e-12)
+                                         ? std::clamp(((px - a.x) * ex + (py - a.y) * ey) / len2,
+                                                      0.0, 1.0)
+                                         : 0.0;
+                    const double cx = a.x + ex * t;
+                    const double cy = a.y + ey * t;
+                    const double dx = px - cx;
+                    const double dy = py - cy;
                     const double d2 = dx * dx + dy * dy;
                     if (d2 < best_d2) {
                         best_d2 = d2;
-                        best_idx = i;
+                        best_r = cr;
+                        best_c = cc;
+                        if (along_u) {
+                            best_u = t;
+                            best_v = fixed_coord;
+                        } else {
+                            best_u = fixed_coord;
+                            best_v = t;
+                        }
                     }
+                };
+
+                for (uint32_t c = 0; c + 1 < cols; ++c) {
+                    test_edge(grid_pos(0, c), grid_pos(0, c + 1), 0, c, true, 0.0);
+                    test_edge(grid_pos(rows - 1, c), grid_pos(rows - 1, c + 1), rows - 2, c, true,
+                              1.0);
                 }
-                col = grid_colors[best_idx];
+                for (uint32_t r = 0; r + 1 < rows; ++r) {
+                    test_edge(grid_pos(r, 0), grid_pos(r + 1, 0), r, 0, false, 0.0);
+                    test_edge(grid_pos(r, cols - 1), grid_pos(r + 1, cols - 1), r, cols - 2, false,
+                              1.0);
+                }
+
+                col = sample_cell_color(best_r, best_c, best_u, best_v);
             }
 
             out.pixels[row_off + x] = pack_abgr8888(col);

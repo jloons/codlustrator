@@ -59,8 +59,12 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
 
     const uint32_t total_frames =
         static_cast<uint32_t>(std::max<long>(1L, std::lround(duration * anim_opts.fps)));
-    const uint32_t delay_cs =
-        static_cast<uint32_t>(std::max<long>(1L, std::lround(100.0 / anim_opts.fps)));
+    auto frame_delay_cs = [&](uint32_t frame_idx) -> uint32_t {
+        const long start_cs = std::lround(static_cast<double>(frame_idx) * 100.0 / anim_opts.fps);
+        const long end_cs =
+            std::lround(static_cast<double>(frame_idx + 1u) * 100.0 / anim_opts.fps);
+        return static_cast<uint32_t>(std::max<long>(1L, end_cs - start_cs));
+    };
 
     RenderOptions ropts;
     ropts.scale = anim_opts.scale;
@@ -86,8 +90,9 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
     const fs::path tmp_gif = parent / ("." + output_gif.stem().string() + ".codlustrator.tmp." +
                                        std::to_string(gif_pid()) + ".gif");
 
+    const uint32_t delay0 = frame_delay_cs(0);
     GifWriter writer{};
-    if (!gifBegin(&writer, tmp_gif.string().c_str(), w, h, delay_cs)) {
+    if (!gifBegin(&writer, tmp_gif.string().c_str(), w, h, delay0)) {
         fs::remove(tmp_gif, ec);
         return Result<uint32_t>::err("E504", "failed to initialize GIF encoder", {});
     }
@@ -98,7 +103,7 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
     const bool transparent = anim_opts.transparent_gif || !first_eval.value().background.has_value();
 
     if (!gifWriteFrame(&writer, reinterpret_cast<const uint8_t*>(first_img.value().pixels.data()),
-                       w, h, delay_cs, transparent)) {
+                       w, h, delay0, transparent)) {
         gifEnd(&writer);
         fs::remove(tmp_gif, ec);
         return Result<uint32_t>::err("E504", "failed to encode GIF frame 0", {});
@@ -123,7 +128,7 @@ Result<uint32_t> render_animation_to_gif(const RenderSession& session, const ir:
         }
 
         if (!gifWriteFrame(&writer, reinterpret_cast<const uint8_t*>(img.value().pixels.data()), w,
-                           h, delay_cs, transparent)) {
+                           h, frame_delay_cs(frame), transparent)) {
             gifEnd(&writer);
             fs::remove(tmp_gif, ec);
             return Result<uint32_t>::err(
