@@ -1053,6 +1053,21 @@ private:
                 parse_vec2_length(*center, "center", g.cx, g.cy);
             }
             if (const auto* r = node.get("r")) g.r = parse_length_prop(*r);
+            if (const auto* rx = node.get("rx")) g.rx = parse_length_prop(*rx);
+            if (const auto* ry = node.get("ry")) g.ry = parse_length_prop(*ry);
+            if (const auto* angle = node.get("angle")) g.angle = parse_angle_prop(*angle);
+            if (g.rx.has_value() != g.ry.has_value()) {
+                diags_.add_error("E221",
+                                 "radial gradient 'rx' and 'ry' must be specified together",
+                                 node.span);
+            }
+            if (g.r.has_value() && (g.rx.has_value() || g.ry.has_value())) {
+                diags_.add_error(
+                    "E221",
+                    "radial gradient cannot combine 'r' with 'rx'/'ry'; use either 'r' or 'rx' "
+                    "and 'ry'",
+                    node.span);
+            }
             if (const auto* focal = node.get("focal")) {
                 parse_vec2_length(*focal, "focal", g.fx, g.fy);
             }
@@ -3247,6 +3262,13 @@ private:
                 pat.start_offset = parse_length_prop(*so);
             }
             if (const auto* eo = obj.get("end_offset")) pat.end_offset = parse_length_prop(*eo);
+            if (const auto* jx = obj.get("jitter_x")) pat.jitter_x = parse_length_prop(*jx);
+            if (const auto* jy = obj.get("jitter_y")) pat.jitter_y = parse_length_prop(*jy);
+            if (const auto* jr = obj.get("jitter_rotate")) {
+                pat.jitter_rotate = parse_angle_prop(*jr);
+            }
+            if (const auto* js = obj.get("jitter_scale")) pat.jitter_scale = parse_number_prop(*js);
+            if (const auto* sd = obj.get("seed")) pat.seed = parse_number_prop(*sd);
             if (const auto* ar = obj.get("align_rotation")) {
                 if (ar->is_bool()) {
                     pat.align_rotation = ar->as_bool();
