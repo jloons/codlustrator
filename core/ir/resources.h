@@ -89,6 +89,12 @@ enum class TextBaseline {
     Bottom,
 };
 
+enum class TextBoxMode {
+    Cap,
+    Ascent,
+    Tight,
+};
+
 enum class FillRule {
     NonZero,
     EvenOdd,
@@ -212,6 +218,7 @@ struct StyleIR {
     std::optional<NumberProp> italic;
     std::optional<TextBaseline> text_baseline;
     std::optional<LengthProp> baseline_offset;
+    std::optional<TextBoxMode> text_box;
     std::optional<FillRule> fill_rule;
     std::vector<EffectIR> effects;
     std::optional<BlendMode> blend;

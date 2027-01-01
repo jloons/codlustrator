@@ -155,6 +155,7 @@ struct TextIR {
     TextPathOverflow path_overflow = TextPathOverflow::Auto;
     std::optional<TextBaseline> text_baseline;
     std::optional<LengthProp> baseline_offset;
+    std::optional<TextBoxMode> text_box;
 };
 
 struct ImageIR {

@@ -47,7 +47,7 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 30> kStyleFields = {{
+constexpr std::array<FieldSpec, 31> kStyleFields = {{
     {"kind", "String", true, false},
     {"fill", "Paint", false, false},
     {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
@@ -71,11 +71,14 @@ constexpr std::array<FieldSpec, 30> kStyleFields = {{
     {"size", "Length", false, false},
     {"text_align", "TextAlign", false, false},
     {"wrap", "TextWrap", false, false},
-    {"line_height", "Number", false, false},
+    {"line_height", "Number|Length", false, false,
+     "Bare Number multiplies native hhea advance (default 1.0); Length (px/mm/pt/em) sets explicit advance"},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
     {"text_baseline", "TextBaseline", false, false},
     {"baseline_offset", "Length", false, false},
+    {"text_box", "TextBox", false, false,
+     "cap | ascent | tight (default cap; trims hhea.ascent dead space above capitals)"},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -85,7 +88,7 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 29> kStyleEntryFields = {{
+constexpr std::array<FieldSpec, 30> kStyleEntryFields = {{
     {"fill", "Paint", false, false},
     {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
     {"stroke", "Stroke", false, false},
@@ -108,16 +111,19 @@ constexpr std::array<FieldSpec, 29> kStyleEntryFields = {{
     {"size", "Length", false, false},
     {"text_align", "TextAlign", false, false},
     {"wrap", "TextWrap", false, false},
-    {"line_height", "Number", false, false},
+    {"line_height", "Number|Length", false, false,
+     "Bare Number multiplies native hhea advance (default 1.0); Length (px/mm/pt/em) sets explicit advance"},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
     {"text_baseline", "TextBaseline", false, false},
     {"baseline_offset", "Length", false, false},
+    {"text_box", "TextBox", false, false,
+     "cap | ascent | tight (default cap; trims hhea.ascent dead space above capitals)"},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 30> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 31> kStyleRowFields = {{
     {"id", "String", true, false},
     {"fill", "Paint", false, false},
     {"fill_rule", "FillRule", false, false, "nonzero | evenodd (default nonzero)"},
@@ -141,11 +147,14 @@ constexpr std::array<FieldSpec, 30> kStyleRowFields = {{
     {"size", "Length", false, false},
     {"text_align", "TextAlign", false, false},
     {"wrap", "TextWrap", false, false},
-    {"line_height", "Number", false, false},
+    {"line_height", "Number|Length", false, false,
+     "Bare Number multiplies native hhea advance (default 1.0); Length (px/mm/pt/em) sets explicit advance"},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
     {"text_baseline", "TextBaseline", false, false},
     {"baseline_offset", "Length", false, false},
+    {"text_box", "TextBox", false, false,
+     "cap | ascent | tight (default cap; trims hhea.ascent dead space above capitals)"},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -274,7 +283,8 @@ constexpr std::array<FieldSpec, 11> kSceneFields = {{
     {"params", "Object", false, false},
     {"vars", "Object", false, false},
     {"artboard", "Object", false, false},
-    {"bounds", "Object", false, false},
+    {"bounds", "Object|auto", false, false,
+     "Explicit { width, height } or 'auto' to derive tightly from evaluated child geometry"},
     {"anchors", "Object", false, false},
     {"use", "GraphicRef", false, false},
     {"with", "Object", false, false},
@@ -288,7 +298,8 @@ constexpr std::array<FieldSpec, 8> kTemplateFields = {{
     {"params", "Object", false, false},
     {"vars", "Object", false, false},
     {"artboard", "Object", false, false},
-    {"bounds", "Object", false, false},
+    {"bounds", "Object|auto", false, false,
+     "Explicit { width, height } or 'auto' to derive tightly from evaluated child geometry"},
     {"anchors", "Object", false, false},
     {"nodes", "NodeList", false, false},
     {"timeline", "Object", false, false},
@@ -298,7 +309,8 @@ constexpr std::array<FieldSpec, 6> kComponentFields = {{
     {"kind", "String", true, false},
     {"params", "Object", false, false},
     {"vars", "Object", false, false},
-    {"bounds", "Object", false, false},
+    {"bounds", "Object|auto", false, false,
+     "Explicit { width, height } or 'auto' to derive tightly from evaluated child geometry"},
     {"anchors", "Object", false, false,
      "Custom [x, y] coordinates are relative to local_bounds top-left (use [50%, 50%] for center)"},
     {"nodes", "NodeList", false, false},
@@ -770,7 +782,7 @@ constexpr std::array<FieldSpec, 29> kPathNodeFields = {{
     {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 37> kTextNodeFields = {{
+constexpr std::array<FieldSpec, 38> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"content", "String", true, false, "Supports $var and \"${expr}\" interpolation"},
     {"font", "FontRef", false, false},
@@ -781,7 +793,8 @@ constexpr std::array<FieldSpec, 37> kTextNodeFields = {{
     {"max_width", "Length", false, false, "Enables word wrapping by default"},
     {"max_height", "Length", false, false},
     {"wrap", "TextWrap", false, false, "none | word | character | smart | ellipsis"},
-    {"line_height", "Number", false, true, "Multiplier on font native hhea line advance (default 1.0)"},
+    {"line_height", "Number|Length", false, true,
+     "Bare Number multiplies native hhea advance (default 1.0); Length (px/mm/pt/em) sets explicit advance"},
     {"letter_spacing", "Number", false, true, "Advance multiplier (default 1.0 = normal, NOT additive)"},
     {"italic", "Bool|Number", false, false, "true/false or shear 0.0..0.5"},
     {"path", "String", false, false, "Live '#path_id' reference, SVG path string, $var, or \"${expr}\""},
@@ -790,6 +803,8 @@ constexpr std::array<FieldSpec, 37> kTextNodeFields = {{
     {"path_overflow", "TextPathOverflow", false, false, "clip | wrap | extend"},
     {"text_baseline", "TextBaseline", false, false, "alphabetic | middle | top | bottom (curved text_path, default alphabetic)"},
     {"baseline_offset", "Length", false, true, "Perpendicular offset on curved text_path (+ shifts upward/above path; % resolves to font size)"},
+    {"text_box", "TextBox", false, false,
+     "cap | ascent | tight (default cap; trims hhea.ascent dead space above capitals)"},
 }};
 
 constexpr std::array<FieldSpec, 25> kImageNodeFields = {{

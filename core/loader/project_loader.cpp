@@ -1486,6 +1486,21 @@ private:
         return ir::TextBaseline::Alphabetic;
     }
 
+    ir::TextBoxMode parse_text_box(const toon::DocNode& n) {
+        if (!n.is_string()) {
+            diags_.add_error("E222", "'text_box' must be 'cap', 'ascent', or 'tight'", n.span);
+            return ir::TextBoxMode::Cap;
+        }
+        const std::string& s = n.as_string();
+        if (s == "cap") return ir::TextBoxMode::Cap;
+        if (s == "ascent") return ir::TextBoxMode::Ascent;
+        if (s == "tight") return ir::TextBoxMode::Tight;
+        diags_.add_error("E222",
+                         "unknown text_box '" + s + "' (expected 'cap', 'ascent', or 'tight')",
+                         n.span);
+        return ir::TextBoxMode::Cap;
+    }
+
     ir::NumberProp parse_italic_prop(const toon::DocNode& n) {
         if (n.is_bool()) {
             return ir::NumberProp::literal(n.as_bool() ? 0.18 : 0.0, n.span);
@@ -1830,6 +1845,9 @@ private:
         }
         if (const auto* bo = get_nn("baseline_offset")) {
             style.baseline_offset = parse_length_prop(*bo);
+        }
+        if (const auto* tbx = get_nn("text_box")) {
+            style.text_box = parse_text_box(*tbx);
         }
         if (const auto* effs = get_nn("effects")) {
             if (effs->is_string()) {
@@ -3130,6 +3148,9 @@ private:
             if (const auto* bo = obj.get("baseline_offset")) {
                 t.baseline_offset = parse_length_prop(*bo);
             }
+            if (const auto* tbx = obj.get("text_box")) {
+                t.text_box = parse_text_box(*tbx);
+            }
             node.payload = std::move(t);
         } else if (type == "image") {
             const auto* src = obj.get("src");
@@ -3973,14 +3994,34 @@ private:
             }
 
             if (const auto* b = root.get("bounds")) {
-                ir::validate_object_keys(*b, ir::bounds_schema(), diags_);
-                const auto* w = b->get("width");
-                const auto* h = b->get("height");
-                if (!w || !h) {
-                    diags_.add_error("E203", "'bounds' requires 'width' and 'height'", b->span);
+                if (b->is_string()) {
+                    if (b->as_string() == "auto") {
+                        if (graphic.kind == ir::GraphicKind::Component) {
+                            graphic.bounds = ir::BoundsIR{true, {}, {}, b->span};
+                        } else {
+                            diags_.add_error(
+                                "E203", "'bounds: auto' is only supported on 'kind: component'",
+                                b->span);
+                        }
+                    } else {
+                        diags_.add_error(
+                            "E203", "'bounds' must be '{ width, height }' or 'auto' (on components)",
+                            b->span);
+                    }
+                } else if (b->is_object()) {
+                    ir::validate_object_keys(*b, ir::bounds_schema(), diags_);
+                    const auto* w = b->get("width");
+                    const auto* h = b->get("height");
+                    if (!w || !h) {
+                        diags_.add_error("E203", "'bounds' requires 'width' and 'height'", b->span);
+                    } else {
+                        graphic.bounds = ir::BoundsIR{false, parse_length_prop(*w),
+                                                      parse_length_prop(*h), b->span};
+                    }
                 } else {
-                    graphic.bounds =
-                        ir::BoundsIR{parse_length_prop(*w), parse_length_prop(*h), b->span};
+                    diags_.add_error(
+                        "E203", "'bounds' must be '{ width, height }' or 'auto' (on components)",
+                        b->span);
                 }
             }
 

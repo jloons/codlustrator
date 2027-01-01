@@ -46,6 +46,7 @@ struct ArtboardIR {
 };
 
 struct BoundsIR {
+    bool is_auto = false;
     LengthProp width;
     LengthProp height;
     SourceSpan span;
