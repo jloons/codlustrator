@@ -42,3 +42,19 @@ TEST_CASE("Result<T> supports ok, ok-with-warnings, and err states") {
     CHECK(r_err.diagnostics().has_errors());
     CHECK(r_err.diagnostics().error_count() == 1);
 }
+
+TEST_CASE("Diagnostics::format_all deduplicates identical diagnostics with repeat count") {
+    Diagnostics diags;
+    const SourceSpan sp{"art/comp.toon", 10, 3, 2};
+    for (int i = 0; i < 4; ++i) {
+        diags.add_warning("W310", "system font 'P052' is not portable", sp);
+    }
+    diags.add_error("E301", "unknown variable '$d'", SourceSpan{"art/comp.toon", 15, 10, 2});
+    diags.add_error("E301", "unknown variable '$d'", SourceSpan{"art/comp.toon", 15, 10, 2});
+
+    CHECK(diags.warning_count() == 4);
+    CHECK(diags.error_count() == 2);
+    CHECK(diags.format_all() ==
+          "art/comp.toon:10:3: warning[W310]: system font 'P052' is not portable (repeated 4x)\n"
+          "art/comp.toon:15:10: error[E301]: unknown variable '$d' (repeated 2x)");
+}

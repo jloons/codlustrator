@@ -217,4 +217,13 @@ nested: { outer: { inner: true, "quoted.key": 42 } }
         CHECK_FALSE(r3.ok());
         CHECK(r3.diagnostics().items()[0].code == "E104");
     }
+
+    SUBCASE("E106 emits comma-quoting hint when table row has extra columns") {
+        const std::string src = "stops[1]{offset,color}:\n  0%,alpha($palette.gold, 0.35)\n";
+        auto r = parse_string(src, "bad_table.toon");
+        CHECK_FALSE(r.ok());
+        REQUIRE_FALSE(r.diagnostics().items().empty());
+        CHECK(r.diagnostics().items()[0].code == "E106");
+        CHECK(r.diagnostics().items()[0].message.find("double quotes") != std::string::npos);
+    }
 }

@@ -1,5 +1,6 @@
 #include "common/diagnostics.h"
 
+#include <unordered_map>
 #include <utility>
 
 namespace codlustrator {
@@ -104,12 +105,44 @@ void Diagnostics::append(const Diagnostics& other) {
 }
 
 std::string Diagnostics::format_all() const {
+    struct UniqueEntry {
+        std::string text;
+        size_t count = 0;
+    };
+    std::vector<UniqueEntry> unique;
+    unique.reserve(items_.size());
+    std::unordered_map<std::string, size_t> seen;
+    seen.reserve(items_.size());
+
+    for (const auto& item : items_) {
+        std::string formatted = format_diagnostic(item);
+        auto [it, inserted] = seen.emplace(formatted, unique.size());
+        if (inserted) {
+            unique.push_back(UniqueEntry{std::move(formatted), 1});
+        } else {
+            ++unique[it->second].count;
+        }
+    }
+
     std::string out;
-    for (size_t i = 0; i < items_.size(); ++i) {
+    for (size_t i = 0; i < unique.size(); ++i) {
         if (i > 0) {
             out += '\n';
         }
-        out += format_diagnostic(items_[i]);
+        const auto& e = unique[i];
+        if (e.count > 1) {
+            const size_t nl = e.text.find('\n');
+            if (nl == std::string::npos) {
+                out += e.text;
+                out += " (repeated " + std::to_string(e.count) + "x)";
+            } else {
+                out.append(e.text, 0, nl);
+                out += " (repeated " + std::to_string(e.count) + "x)";
+                out.append(e.text, nl, std::string::npos);
+            }
+        } else {
+            out += e.text;
+        }
     }
     return out;
 }

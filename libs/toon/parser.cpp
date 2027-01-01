@@ -720,10 +720,14 @@ private:
 
                 auto cells = split_comma_slices(row_line.text, row_col, false);
                 if (cells.size() != hdr.columns.size()) {
+                    std::string msg = "table '" + hdr.key + "' expects " +
+                                      std::to_string(hdr.columns.size()) + " columns, found " +
+                                      std::to_string(cells.size());
+                    if (cells.size() > hdr.columns.size()) {
+                        msg += " (hint: wrap expressions containing commas in double quotes)";
+                    }
                     diags_.add_error(
-                        "E106",
-                        "table '" + hdr.key + "' expects " + std::to_string(hdr.columns.size()) +
-                            " columns, found " + std::to_string(cells.size()),
+                        "E106", std::move(msg),
                         make_span(row_line.line_no, row_col,
                                   static_cast<uint32_t>(row_line.text.size())));
                     continue;
