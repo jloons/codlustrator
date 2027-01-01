@@ -415,3 +415,81 @@ nodes:
     CHECK(invoke_cli({"render", "--debug-grid=abc", "--project", tmp.path.string()}, out, err) ==
           2);
 }
+
+TEST_CASE("CLI: codlustrator bake writes standalone scene/component without mutating source") {
+    TempDir tmp("cli_stage18_bake");
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        const auto full = tmp.path / rel;
+        std::filesystem::create_directories(full.parent_path());
+        std::ofstream f(full, std::ios::out | std::ios::binary);
+        f << content;
+    };
+    write_f("project.toon", "name: bake-cli\nentries:\n  default: @art/main\n");
+    const std::string src_toon = R"TOON(kind: scene
+artboard:
+  width: 240px
+  height: 240px
+  background: #101018
+nodes:
+  - id: stem
+    type: path
+    curve: smooth
+    points[3]{id,x,y}:
+      p0,120px,20px
+      p1,120px,120px
+      p2,120px,220px
+    stroke:
+      color: #44dd88
+      width: 4px
+    deform:
+      - type: sway
+        amplitude: 30px
+        anchor: start
+        axis: x
+timeline:
+  duration: 1.0s
+  tracks:
+    - target: stem.deform[0].amplitude
+      keyframes[2]{time,value}:
+        0s,0px
+        1s,40px
+)TOON";
+    write_f("art/main.toon", src_toon);
+
+    std::string out, err;
+    // Missing -o -> exit 2
+    CHECK(invoke_cli({"bake", "--project", tmp.path.string()}, out, err) == 2);
+
+    // Whole scene bake at --time 1s
+    const std::filesystem::path baked_scene = tmp.path / "art" / "baked_scene.toon";
+    REQUIRE(invoke_cli({"bake", "--time", "1s", "-o", baked_scene.string(), "--project",
+                        tmp.path.string()},
+                       out, err) == 0);
+    CHECK(out.find("baked") != std::string::npos);
+
+    // Node subtree bake as kind: component
+    const std::filesystem::path baked_comp = tmp.path / "art" / "baked_stem.toon";
+    REQUIRE(invoke_cli({"bake", "--node", "stem", "--time", "0.5s", "-o", baked_comp.string(),
+                        "--project", tmp.path.string()},
+                       out, err) == 0);
+    CHECK(out.find("component: stem") != std::string::npos);
+
+    // Verify source file was NOT mutated
+    {
+        std::ifstream f(tmp.path / "art" / "main.toon", std::ios::binary);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        CHECK(ss.str() == src_toon);
+    }
+
+    // Verify baked files contain no `deform:` and pass `codlustrator check --all`
+    {
+        std::ifstream f(baked_comp, std::ios::binary);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        const std::string comp_str = ss.str();
+        CHECK(comp_str.find("kind: component") != std::string::npos);
+        CHECK(comp_str.find("deform:") == std::string::npos);
+    }
+    REQUIRE(invoke_cli({"check", "--all", "--project", tmp.path.string()}, out, err) == 0);
+}

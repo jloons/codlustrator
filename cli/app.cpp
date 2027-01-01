@@ -1,5 +1,6 @@
 #include "cli/app.h"
 
+#include "bake/baker.h"
 #include "cli/cli_registry.h"
 #include "common/version.h"
 #include "embedded_guides.h"
@@ -114,6 +115,31 @@ bool parse_grid_step(std::string_view sv, double& out) {
         sv.remove_suffix(2);
     }
     return parse_positive_double(sv, out);
+}
+
+bool write_text_file_atomic(const fs::path& path, std::string_view content) {
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        fs::create_directories(path.parent_path(), ec);
+        if (ec) return false;
+    }
+    const fs::path tmp_path = path.string() + ".codlustrator_tmp";
+    {
+        std::ofstream f(tmp_path, std::ios::out | std::ios::binary | std::ios::trunc);
+        if (!f.is_open()) return false;
+        f.write(content.data(), static_cast<std::streamsize>(content.size()));
+        if (!f.good()) {
+            f.close();
+            fs::remove(tmp_path, ec);
+            return false;
+        }
+    }
+    fs::rename(tmp_path, path, ec);
+    if (ec) {
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    return true;
 }
 
 bool write_text_file(const fs::path& path, std::string_view content) {
@@ -302,6 +328,7 @@ struct CommonArgs {
     size_t inspect_max_depth = 0;
     std::string inspect_filter;
     bool inspect_summary = false;
+    std::optional<std::string> bake_node_id;
     render::DebugOverlayOptions debug_overlays;
     bool show_help = false;
 };
@@ -381,10 +408,14 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             out_args.check_all = true;
         } else if ((cmd == "check" || cmd == "inspect") && opt == "--check-bounds") {
             out_args.check_bounds = true;
-        } else if (cmd == "render" && (opt == "-o" || opt == "--out")) {
+        } else if ((cmd == "render" || cmd == "bake") && (opt == "-o" || opt == "--out")) {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
             out_args.output_path = fs::path(val);
+        } else if (cmd == "bake" && opt == "--node") {
+            std::string_view val;
+            if (!next_val(i, a, val)) return 2;
+            out_args.bake_node_id = std::string(val);
         } else if (cmd == "render" && opt == "--fps") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -513,6 +544,11 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
     if (cmd == "render" && out_args.has_time &&
         (out_args.fps.has_value() || !out_args.frames_dir.empty())) {
         err << "error: '--time' cannot be combined with '--fps' or '--frames-dir'\n";
+        return 2;
+    }
+
+    if (cmd == "bake" && out_args.output_path.empty()) {
+        err << "error: 'bake' requires '-o <out.toon>' (non-destructive output path)\n";
         return 2;
     }
 
@@ -748,6 +784,25 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         return 0;
     }
 
+    if (cmd == "bake") {
+        bake::BakeOptions bopts;
+        bopts.node_id = parsed.bake_node_id;
+        auto baked = bake::bake_scene_to_toon(scene, bopts);
+        emit_diagnostics(baked.diagnostics(), err);
+        if (!baked.ok()) {
+            return 1;
+        }
+        if (!write_text_file_atomic(parsed.output_path, baked.value())) {
+            err << "error: failed to write baked file '" << parsed.output_path.string() << "'\n";
+            return 1;
+        }
+        out << "baked " << parsed.output_path.string()
+            << (parsed.bake_node_id.has_value() ? (" (component: " + *parsed.bake_node_id + ")")
+                                                : " (scene)")
+            << "\n";
+        return 0;
+    }
+
     return 2;
 }
 
@@ -932,7 +987,7 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
         return 2;
     }
 
-    if (subcmd == "check" || subcmd == "render" || subcmd == "inspect") {
+    if (subcmd == "check" || subcmd == "render" || subcmd == "inspect" || subcmd == "bake") {
         CommonArgs parsed;
         const int parse_rc = parse_eval_args(subcmd, rest, parsed, err);
         if (parse_rc != 0) {

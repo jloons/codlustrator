@@ -59,14 +59,14 @@ scons test -j$(nproc)
 - **Rich fills, imagery, typography & effects:** Multi-stop `linear`/`radial`/`conic` gradients, 2D node `freeform` and `mesh` gradients, aspect-safe `image` nodes and image-filled vector shape frames, dashed strokes, structured `clip:` and 10-mode `mask:`, 17 `blend:` modes, 5 ordered `effects:` (`drop_shadow`, `inner_shadow`, `outer_glow`, `inner_glow`, `blur`), multi-line wrapped typography, and curved text-on-path (`A`/`a` SVG arcs).
 - **Parameterized composition, procedural patterns & compound geometry:** Typed `params:`, sequential local `vars:` (scalars and `[x, y]` points), `use:`/`with:`/`slots:`, CAD-style `pattern` (`linear`/`polar`/`grid`/`path`/`items` with `skip` & `overrides`), and watertight indexed `polymesh` geometry.
 - **Global cross-subtree anchors (`pin` & `attach`) & keyframe animation:** Named anchor sockets across arbitrary subtree depth, keyframe animation over transforms, geometry, gradients, image fills, effects, patterns, and polymesh vertices, plus streaming GIF, PNG-sequence, and `--storyboard` contact-sheet export (`examples/rig/`).
-- **AI-native CLI without MCP overhead:** `init`, `check` (`--all`, `--check-bounds`), `render` (atomic PNG, GIF, PNG sequences, `--storyboard`), `inspect` (qualified hierarchical TOON/JSON bounding boxes, `--anchors`, `--details`, `--check-bounds`, `--time`), `deps sync`/`update`, `guide`, and live `schema [topic]`.
+- **AI-native CLI without MCP overhead:** `init`, `check` (`--all`, `--check-bounds`), `render` (atomic PNG, GIF, PNG sequences, `--storyboard`, `--debug-*`), `inspect` (qualified hierarchical TOON/JSON bounding boxes, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`), `bake` (non-destructive standalone `.toon` export), `deps sync`/`update`, `guide`, and live `schema [topic]`.
 - **UI-agnostic, non-locking core:** `core/` never locks user project files on disk, ready for concurrent use with external editors, Git, AI agents, and future VS Code-style visual editors.
 
 ## Repository Layout
 
 ```text
 codlustrator/
-├── core/          # Non-executable core engine (ir, loader, eval, inspect, isolated ThorVG render)
+├── core/          # Non-executable core engine (ir, loader, eval, bake, inspect, isolated ThorVG render)
 ├── libs/          # First-party C++20 libraries (common, toon, expr, fonts, pkg)
 ├── cli/           # Thin CLI executable (`codlustrator`)
 ├── thirdparty/    # Vendored dependencies (pruned ThorVG 1.2.0, doctest 2.5.3)

@@ -1,3 +1,4 @@
+#include "bake/baker.h"
 #include "eval/evaluator.h"
 #include "fonts/font_resolver.h"
 #include "loader/project_loader.h"
@@ -1290,6 +1291,122 @@ timeline:
     REQUIRE(sb_res.ok());
     CHECK(sb_res.value() == 2);
     CHECK(std::filesystem::exists(sb_png));
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
+
+TEST_CASE("Stage 18: deformed/parametric scene renders identically after codlustrator bake") {
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_stage18_bake_pixel";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", "name: stage18-px\nentries:\n  default: @art/main\n");
+    write_f("art/main.toon", R"TOON(kind: scene
+artboard:
+  width: 240px
+  height: 240px
+  background: #0d1117
+nodes:
+  - id: stem
+    type: path
+    curve: smooth
+    points[3]{id,x,y}:
+      p0,80px,20px
+      p1,90px,120px
+      p2,80px,220px
+    stroke:
+      color: #44dd88
+      width: 6px
+    deform:
+      - type: sway
+        amplitude: 35px
+        anchor: start
+        axis: x
+  - id: dots
+    type: pattern
+    mode: path
+    count: 4
+    path: #stem
+    node:
+      type: circle
+      r: 8px
+      fill: #ff5588
+  - id: banner
+    type: rect
+    x: 130px
+    y: 40px
+    width: 80px
+    height: 140px
+    rx: 12px
+    fill: #3388ff
+    deform:
+      - type: bend
+        angle: 25deg
+        axis: y
+        anchor: center
+      - type: bulge
+        amount: 0.25
+        axis: y
+        center: 0.5
+)TOON");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto ev_live = eval::evaluate_project(loaded.value());
+    INFO(ev_live.diagnostics().format_all());
+    REQUIRE(ev_live.ok());
+    auto img_live = render::render_scene(session, ev_live.value());
+    REQUIRE(img_live.ok());
+
+    // Bake whole scene and render it back
+    auto baked = bake::bake_scene_to_toon(ev_live.value());
+    INFO(baked.diagnostics().format_all());
+    REQUIRE(baked.ok());
+    write_f("art/baked.toon", baked.value());
+
+    auto loaded_baked = loader::load_project(tmp_dir);
+    INFO(loaded_baked.diagnostics().format_all());
+    REQUIRE(loaded_baked.ok());
+    eval::EvalOptions bo;
+    bo.entry = "@art/baked";
+    auto ev_baked = eval::evaluate_project(loaded_baked.value(), bo);
+    INFO(ev_baked.diagnostics().format_all());
+    REQUIRE(ev_baked.ok());
+    auto img_baked = render::render_scene(session, ev_baked.value());
+    REQUIRE(img_baked.ok());
+
+    REQUIRE(img_live.value().width == img_baked.value().width);
+    REQUIRE(img_live.value().height == img_baked.value().height);
+
+    // Compare pixels within anti-aliasing tolerance
+    size_t significant_diff = 0;
+    const size_t total_px = static_cast<size_t>(img_live.value().width) *
+                            static_cast<size_t>(img_live.value().height);
+    for (uint32_t y = 0; y < img_live.value().height; ++y) {
+        for (uint32_t x = 0; x < img_live.value().width; ++x) {
+            const auto a = sample_pixel(img_live.value(), x, y);
+            const auto b = sample_pixel(img_baked.value(), x, y);
+            const int dr = std::abs(static_cast<int>(a.r) - static_cast<int>(b.r));
+            const int dg = std::abs(static_cast<int>(a.g) - static_cast<int>(b.g));
+            const int db = std::abs(static_cast<int>(a.b) - static_cast<int>(b.b));
+            if (dr > 12 || dg > 12 || db > 12) {
+                ++significant_diff;
+            }
+        }
+    }
+    // Less than 0.5% AA edge pixels differ
+    CHECK(static_cast<double>(significant_diff) / static_cast<double>(total_px) < 0.005);
 
     std::filesystem::remove_all(tmp_dir, ec);
 }

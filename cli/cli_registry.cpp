@@ -84,9 +84,23 @@ constexpr std::array<FlagSpec, 1> kDepsFlags = {{
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
 }};
 
+constexpr std::array<FlagSpec, 9> kBakeFlags = {{
+    {"-o", "--out", "<path>", "Output baked .toon file path (required; never mutates source)",
+     false},
+    {"", "--node", "<qualified_id>", "Bake a single node/subtree as a standalone kind: component",
+     false},
+    {"", "--time", "<sec|ms>", "Evaluate scene at an animation timestamp before baking", false},
+    {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
+    {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
+    {"", "--palette", "<ref>", "Override active palette", false},
+    {"", "--dpi", "<number>", "Override DPI", false},
+    {"", "--strict", "", "Treat warnings as errors", false},
+    {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
+}};
+
 constexpr std::array<FlagSpec, 0> kNoFlags = {};
 
-constexpr std::array<CommandSpec, 7> kCommands = {{
+constexpr std::array<CommandSpec, 8> kCommands = {{
     {"init", "codlustrator init [dir] [--force] [--no-agent]",
      "Scaffold a starter project (with .gitignore & agent skill)",
      "Scaffold a starter codlustrator project with project.toon, palettes/, art/,\n"
@@ -109,6 +123,12 @@ constexpr std::array<CommandSpec, 7> kCommands = {{
      "Evaluate a scene and emit artboard metadata, hierarchical world bounding boxes,\n"
      "optional resolved named anchors, and optional transform/paint details cleanly to stdout.",
      kInspectFlags},
+    {"bake", "codlustrator bake [entry] -o <out.toon> [options]",
+     "Bake deformed/parametric scene or subtree to standalone .toon",
+     "Evaluate a scene (or --node <qualified_id> subtree) at --time and write a standalone\n"
+     "non-destructive .toon file with deformed shapes, splines, composed segments, and expanded\n"
+     "patterns baked into compact cubic Bezier paths (never modifies source files in-place).",
+     kBakeFlags},
     {"deps", "codlustrator deps <sync|update> [alias] [-p/--project <dir>]",
      "Sync or update remote Git dependencies and lockfile",
      "Manage remote Git dependencies declared in project.toon and pinned in codlustrator.lock.\n"

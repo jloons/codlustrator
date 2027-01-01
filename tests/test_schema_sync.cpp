@@ -82,6 +82,7 @@ std::string dummy_value_for_flag(std::string_view long_name) {
     if (long_name == "--format") return "toon";
     if (long_name == "--depth") return "1";
     if (long_name == "--filter") return "*";
+    if (long_name == "--node") return "card";
     return "val";
 }
 
@@ -170,6 +171,10 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         CHECK_MESSAGE(skill_md.find(et) != std::string::npos,
                       "missing effect type in SKILL.md: " << et);
     }
+    for (std::string_view dt : ir::all_deform_types()) {
+        CHECK_MESSAGE(skill_md.find(dt) != std::string::npos,
+                      "missing deform type in SKILL.md: " << dt);
+    }
     for (std::string_view mm : ir::all_mask_methods()) {
         CHECK_MESSAGE(skill_md.find(mm) != std::string::npos,
                       "missing mask method in SKILL.md: " << mm);
@@ -217,6 +222,21 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"component", &ir::bounds_schema()},
         {"pin", &ir::anchor_link_schema()},
         {"path", &ir::path_command_row_schema()},
+        {"path", &ir::path_point_row_schema()},
+        {"path", &ir::path_segment_schema()},
+        {"deform", &ir::sway_deform_schema()},
+        {"deform", &ir::wave_deform_schema()},
+        {"deform", &ir::bend_deform_schema()},
+        {"deform", &ir::bulge_deform_schema()},
+        {"deform", &ir::taper_deform_schema()},
+        {"deform", &ir::twist_deform_schema()},
+        {"deform", &ir::skew_deform_schema()},
+        {"deform", &ir::roughen_deform_schema()},
+        {"deform", &ir::lattice_deform_schema()},
+        {"deform", &ir::lattice_point_row_schema()},
+        {"deform", &ir::pins_deform_schema()},
+        {"deform", &ir::pin_row_schema()},
+        {"deform", &ir::spine_deform_schema()},
         {"pattern", &ir::pattern_override_schema()},
         {"polymesh", &ir::polymesh_vertex_row_schema()},
         {"polymesh", &ir::polymesh_face_row_schema()},
