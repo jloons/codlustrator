@@ -1285,3 +1285,104 @@ nodes: []
     CHECK(bad_msg.find("E301") != std::string::npos);
     CHECK(bad_msg.find("E304") != std::string::npos);
 }
+
+TEST_CASE("Stage 15: origin accepts custom component and node anchors and reports E214 with suggestion on typo") {
+    TempProject tmp("eval_stage15_custom_origin");
+    tmp.write_file("project.toon", "name: s15orig\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/components/leaf.toon", R"(kind: component
+bounds:
+  width: 60px
+  height: 40px
+anchors:
+  petiole_base: [0px, 20px]
+nodes:
+  - id: blade
+    type: rect
+    x: 0px
+    y: 0px
+    width: 60px
+    height: 40px
+    fill: #22aa55
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 300px
+nodes:
+  - id: leaf_inst
+    type: use
+    ref: @art/components/leaf
+    x: 100px
+    y: 100px
+    origin: petiole_base
+    rotate: 90deg
+
+  - id: box_custom
+    type: rect
+    x: 50px
+    y: 50px
+    width: 40px
+    height: 20px
+    anchors:
+      hinge: [0px, 10px]
+    origin: hinge
+    rotate: 90deg
+    fill: #ff5500
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto res = eval::evaluate_project(loaded.value());
+    INFO(res.diagnostics().format_all());
+    REQUIRE(res.ok());
+
+    // leaf_inst: 60x40 at (100,100) pivoted around (0,20) by +90deg ->
+    // world pivot stays at (100,120), rotated box spans x=[80,120], y=[120,180]
+    const auto* leaf = res.value().find_by_id("leaf_inst");
+    REQUIRE(leaf != nullptr);
+    CHECK(leaf->world_bounds.x == doctest::Approx(80.0).epsilon(0.05));
+    CHECK(leaf->world_bounds.y == doctest::Approx(120.0).epsilon(0.05));
+    CHECK(leaf->world_bounds.w == doctest::Approx(40.0).epsilon(0.05));
+    CHECK(leaf->world_bounds.h == doctest::Approx(60.0).epsilon(0.05));
+
+    // box_custom: 40x20 at (50,50) pivoted around (0,10) by +90deg -> x=[40,60], y=[60,100]
+    const auto* box = res.value().find_by_id("box_custom");
+    REQUIRE(box != nullptr);
+    CHECK(box->world_bounds.x == doctest::Approx(40.0).epsilon(0.05));
+    CHECK(box->world_bounds.y == doctest::Approx(60.0).epsilon(0.05));
+
+    // Typo in custom origin anchor emits E214 with "did you mean 'petiole_base'?"
+    TempProject bad("eval_stage15_bad_origin");
+    bad.write_file("project.toon", "name: s15bado\nentries:\n  default: @art/main\n");
+    bad.write_file("art/components/leaf.toon", R"(kind: component
+bounds:
+  width: 60px
+  height: 40px
+anchors:
+  petiole_base: [0px, 20px]
+nodes:
+  - id: blade
+    type: rect
+    width: 60px
+    height: 40px
+    fill: #22aa55
+)");
+    bad.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+nodes:
+  - id: leaf_inst
+    type: use
+    ref: @art/components/leaf
+    origin: petiole_bse
+)");
+    auto bad_loaded = loader::load_project(bad.path);
+    REQUIRE(bad_loaded.ok());
+    auto bad_res = eval::evaluate_project(bad_loaded.value());
+    CHECK_FALSE(bad_res.ok());
+    const std::string err_msg = bad_res.diagnostics().format_all();
+    CHECK(err_msg.find("E214") != std::string::npos);
+    CHECK(err_msg.find("did you mean 'petiole_base'?") != std::string::npos);
+}

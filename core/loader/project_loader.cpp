@@ -923,13 +923,23 @@ private:
                 out.point_ref = ir::RawExpr{n.as_string(), n.span};
                 return out;
             }
-            if (is_builtin_anchor_keyword(n.as_string())) {
-                out.keyword = n.as_string();
+            const std::string& s = n.as_string();
+            bool valid_name = !s.empty();
+            for (char ch : s) {
+                const unsigned char c = static_cast<unsigned char>(ch);
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+                    valid_name = false;
+                    break;
+                }
+            }
+            if (valid_name) {
+                out.keyword = s;
                 return out;
             }
             diags_.add_error("E214",
-                             "invalid origin '" + n.as_string() +
-                                 "' (expected built-in anchor keyword, [x, y], or $point_var)",
+                             "invalid origin '" + s +
+                                 "' (expected anchor name, [x, y], or $point_var)",
                              n.span);
             return std::nullopt;
         }
@@ -938,7 +948,7 @@ private:
                                         parse_length_prop(n.as_array()[1]), n.span};
             return out;
         }
-        diags_.add_error("E214", "'origin' must be an anchor keyword, [x, y] array, or $point_var",
+        diags_.add_error("E214", "'origin' must be an anchor name, [x, y] array, or $point_var",
                          n.span);
         return std::nullopt;
     }

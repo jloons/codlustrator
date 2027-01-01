@@ -2074,23 +2074,69 @@ private:
         }
     }
 
-    Vec2 eval_origin_pivot(const ir::OriginIR& orig, const WorldBounds& local_bounds,
+    static size_t anchor_edit_distance(std::string_view a, std::string_view b) {
+        const size_t n = a.size();
+        const size_t m = b.size();
+        std::vector<size_t> prev(m + 1), cur(m + 1);
+        for (size_t j = 0; j <= m; ++j) prev[j] = j;
+        for (size_t i = 1; i <= n; ++i) {
+            cur[0] = i;
+            for (size_t j = 1; j <= m; ++j) {
+                const size_t cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
+                cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost});
+            }
+            std::swap(prev, cur);
+        }
+        return prev[m];
+    }
+
+    static std::string suggest_origin_anchor(const EvaluatedNode& node, std::string_view query) {
+        static constexpr std::string_view kBuiltins[] = {
+            "origin",      "top-left",    "top-center",   "top-right",    "center-left",
+            "center",      "center-right","bottom-left",  "bottom-center","bottom-right",
+        };
+        std::string_view best;
+        size_t best_dist = 4;
+        auto consider = [&](std::string_view cand) {
+            const size_t d = anchor_edit_distance(query, cand);
+            if (d < best_dist) {
+                best_dist = d;
+                best = cand;
+            }
+        };
+        for (const auto& a : node.anchors) consider(a.name);
+        for (std::string_view b : kBuiltins) consider(b);
+        return std::string(best);
+    }
+
+    Vec2 eval_origin_pivot(const ir::OriginIR& orig, const EvaluatedNode& node,
                            const ScopeFrame& scope) {
         if (orig.keyword.has_value()) {
-            return builtin_anchor(local_bounds, *orig.keyword).value_or(Vec2{0.0, 0.0});
+            if (auto pt = find_node_local_anchor(node, *orig.keyword)) {
+                return *pt;
+            }
+            std::string msg = "unknown origin anchor '" + *orig.keyword + "'";
+            if (!node.id.empty()) {
+                msg += " on node '" + node.id + "'";
+            }
+            if (const std::string sug = suggest_origin_anchor(node, *orig.keyword); !sug.empty()) {
+                msg += " (did you mean '" + sug + "'?)";
+            }
+            diags_.add_error("E214", std::move(msg), orig.span);
+            return Vec2{0.0, 0.0};
         }
         if (orig.point_ref.has_value()) {
             return resolve_point_var(scope, *orig.point_ref).value_or(Vec2{0.0, 0.0});
         }
         if (orig.point.has_value()) {
             ScopeFrame orig_scope = scope;
-            orig_scope.ref_w = local_bounds.w;
-            orig_scope.ref_h = local_bounds.h;
+            orig_scope.ref_w = node.local_bounds.w;
+            orig_scope.ref_h = node.local_bounds.h;
             auto hctx = make_expr_ctx(orig_scope, expr::Axis::Horizontal, true);
             auto vctx = make_expr_ctx(orig_scope, expr::Axis::Vertical, true);
             const double ox = eval_length_prop(orig.point->x, hctx).value_or(0.0);
             const double oy = eval_length_prop(orig.point->y, vctx).value_or(0.0);
-            return Vec2{local_bounds.x + ox, local_bounds.y + oy};
+            return Vec2{node.local_bounds.x + ox, node.local_bounds.y + oy};
         }
         return Vec2{0.0, 0.0};
     }
@@ -3330,7 +3376,7 @@ private:
                 Vec2 pivot{0.0, 0.0};
                 if (arena_[idx].origin_ir.has_value()) {
                     resolve_bounds(idx);
-                    pivot = eval_origin_pivot(*arena_[idx].origin_ir, arena_[idx].node.local_bounds,
+                    pivot = eval_origin_pivot(*arena_[idx].origin_ir, arena_[idx].node,
                                               arena_[idx].scope_snapshot);
                 }
                 const Matrix3x3 rs = Matrix3x3::multiply(

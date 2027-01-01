@@ -75,7 +75,7 @@ struct PointExprIR {
 };
 
 struct OriginIR {
-    std::optional<std::string> keyword; // Built-in anchor keyword (e.g., "center").
+    std::optional<std::string> keyword; // Built-in anchor keyword or custom anchor name.
     std::optional<PointExprIR> point;   // Explicit `[ox, oy]` coordinates.
     std::optional<RawExpr> point_ref;   // `$point_var` reference.
     SourceSpan span;
