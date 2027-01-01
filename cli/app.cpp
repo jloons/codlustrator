@@ -12,6 +12,7 @@
 #include "pkg/package_manager.h"
 #include "render/renderer.h"
 #include "render/session.h"
+#include "toon/formatter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -1138,6 +1140,225 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
     return 0;
 }
 
+int cmd_info(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
+    fs::path project_dir = ".";
+    inspect::InfoOptions opts;
+    bool has_entry = false;
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        const size_t eq = a.find('=');
+        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
+
+        if (a.starts_with("-") && !is_flag_allowed("info", opt)) {
+            err << "error: unknown option '" << a << "' for 'info'\n";
+            return 2;
+        }
+        if (opt == "-h" || opt == "--help") {
+            print_subcommand_help("info", out);
+            return 0;
+        }
+        auto read_val = [&](std::string_view& val) -> bool {
+            if (eq != std::string_view::npos) {
+                val = a.substr(eq + 1);
+                return true;
+            }
+            if (i + 1 >= args.size()) {
+                err << "error: missing value for option '" << a << "'\n";
+                return false;
+            }
+            val = args[++i];
+            return true;
+        };
+        if (opt == "-p" || opt == "--project") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            project_dir = fs::path(val);
+        } else if (opt == "--palette") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            opts.palette_override = std::string(val);
+        } else if (opt == "--format") {
+            std::string_view val;
+            if (!read_val(val)) return 2;
+            if (val == "toon") {
+                opts.format = inspect::InspectFormat::Toon;
+            } else if (val == "json") {
+                opts.format = inspect::InspectFormat::Json;
+            } else {
+                err << "error: unknown --format '" << val << "' (expected 'toon' or 'json')\n";
+                return 2;
+            }
+        } else if (!has_entry) {
+            opts.entry = std::string(a);
+            has_entry = true;
+        } else {
+            err << "error: unexpected positional argument '" << a << "' for 'info'\n";
+            return 2;
+        }
+    }
+
+    auto loaded = loader::load_project(project_dir);
+    emit_diagnostics(loaded.diagnostics(), err);
+    if (!loaded.ok()) {
+        return 1;
+    }
+
+    auto info = inspect::inspect_project_info(loaded.value(), opts);
+    emit_diagnostics(info.diagnostics(), err);
+    if (!info.ok()) {
+        return 1;
+    }
+
+    out << info.value();
+    return 0;
+}
+
+void collect_toon_files_recursive(const fs::path& dir, std::vector<fs::path>& out_files) {
+    std::error_code ec;
+    fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
+    fs::recursive_directory_iterator end;
+    for (; !ec && it != end; it.increment(ec)) {
+        const auto& entry = *it;
+        std::error_code st_ec;
+        if (entry.is_directory(st_ec) && !st_ec) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.starts_with('.')) {
+                it.disable_recursion_pending();
+            }
+            continue;
+        }
+        if (entry.is_regular_file(st_ec) && !st_ec && entry.path().extension() == ".toon") {
+            out_files.push_back(entry.path());
+        }
+    }
+}
+
+int cmd_fmt(const std::vector<std::string_view>& args, std::ostream& out, std::ostream& err) {
+    fs::path project_dir = ".";
+    bool check_only = false;
+    bool fix_counts = false;
+    std::vector<fs::path> explicit_paths;
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        const size_t eq = a.find('=');
+        const std::string_view opt = (eq == std::string_view::npos) ? a : a.substr(0, eq);
+
+        if (a.starts_with("-") && !is_flag_allowed("fmt", opt)) {
+            err << "error: unknown option '" << a << "' for 'fmt'\n";
+            return 2;
+        }
+        if (opt == "-h" || opt == "--help") {
+            print_subcommand_help("fmt", out);
+            return 0;
+        }
+        if (opt == "--check") {
+            check_only = true;
+        } else if (opt == "--fix-counts") {
+            fix_counts = true;
+        } else if (opt == "-p" || opt == "--project") {
+            std::string_view val;
+            if (eq != std::string_view::npos) {
+                val = a.substr(eq + 1);
+            } else if (i + 1 < args.size()) {
+                val = args[++i];
+            } else {
+                err << "error: missing value for option '" << a << "'\n";
+                return 2;
+            }
+            project_dir = fs::path(val);
+        } else {
+            explicit_paths.emplace_back(a);
+        }
+    }
+
+    std::vector<fs::path> targets;
+    std::error_code ec;
+    if (!explicit_paths.empty()) {
+        for (const auto& p : explicit_paths) {
+            if (!fs::exists(p, ec) || ec) {
+                err << "error: path not found '" << p.string() << "'\n";
+                return 1;
+            }
+            if (fs::is_directory(p, ec)) {
+                collect_toon_files_recursive(p, targets);
+            } else {
+                targets.push_back(p);
+            }
+        }
+    } else {
+        if (!fs::exists(project_dir, ec) || ec || !fs::is_directory(project_dir, ec)) {
+            err << "error: project directory not found '" << project_dir.string() << "'\n";
+            return 1;
+        }
+        collect_toon_files_recursive(project_dir, targets);
+    }
+
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+
+    toon::FormatOptions fopts;
+    fopts.fix_counts = fix_counts;
+    bool any_changed = false;
+    bool had_error = false;
+
+    for (const auto& path : targets) {
+        std::string content;
+        {
+            std::ifstream f(path, std::ios::in | std::ios::binary);
+            if (!f.is_open()) {
+                err << "error[E100]: failed to open file '" << path.string() << "'\n";
+                had_error = true;
+                continue;
+            }
+            std::ostringstream ss;
+            ss << f.rdbuf();
+            if (f.bad()) {
+                err << "error[E100]: failed to read file '" << path.string() << "'\n";
+                had_error = true;
+                continue;
+            }
+            content = ss.str();
+        } // handle closed immediately (non-locking contract)
+
+        auto res = toon::format_string(content, path.string(), fopts);
+        emit_diagnostics(res.diagnostics(), err);
+        if (!res.ok()) {
+            had_error = true;
+            continue;
+        }
+
+        const auto& fr = res.value();
+        if (!fr.changed) continue;
+        any_changed = true;
+
+        if (check_only) {
+            out << "would reformat " << path.string();
+            if (fr.fixed_count_headers > 0) {
+                out << " (fix " << fr.fixed_count_headers << " count(s))";
+            }
+            out << "\n";
+        } else {
+            if (!write_text_file_atomic(path, fr.formatted)) {
+                err << "error: failed to write formatted file '" << path.string() << "'\n";
+                had_error = true;
+                continue;
+            }
+            out << "formatted " << path.string();
+            if (fr.fixed_count_headers > 0) {
+                out << " (fixed " << fr.fixed_count_headers << " count(s))";
+            }
+            out << "\n";
+        }
+    }
+
+    if (had_error || (check_only && any_changed)) {
+        return 1;
+    }
+    return 0;
+}
+
 } // namespace
 
 int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err) {
@@ -1184,6 +1405,14 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
 
     if (subcmd == "init") {
         return cmd_init(rest, out, err);
+    }
+
+    if (subcmd == "info") {
+        return cmd_info(rest, out, err);
+    }
+
+    if (subcmd == "fmt") {
+        return cmd_fmt(rest, out, err);
     }
 
     if (subcmd == "deps") {

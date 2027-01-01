@@ -751,3 +751,139 @@ nodes:
     CHECK(out.find("line_advance_px") != std::string::npos);
     CHECK(count_occurrences(err, "W311") == 1);
 }
+
+TEST_CASE("Stage 23 CLI: info command outputs valid TOON and JSON summaries") {
+    std::string out, err;
+    const std::filesystem::path flyer = examples_dir() / "flyer";
+
+    REQUIRE(invoke_cli({"info", "-p", flyer.string()}, out, err) == 0);
+    auto reparsed = toon::parse_string(out, "<cli-info>");
+    INFO(reparsed.diagnostics().format_all());
+    REQUIRE(reparsed.ok());
+    CHECK(reparsed.value().get("project")->get("name")->as_string() == "event-flyer-mvp");
+    CHECK(reparsed.value().get("entries")->as_array().size() == 1);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"info", "default", "-p", flyer.string(), "--format", "json"}, out, err) ==
+            0);
+    CHECK(out.find("\"name\": \"event-flyer-mvp\"") != std::string::npos);
+    CHECK(out.find("\"params\": [") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"info", "-p", flyer.string(), "--palette", "@palettes/warm-paper"}, out,
+                       err) == 0);
+    CHECK(out.find("active_palette: warm-paper") != std::string::npos);
+
+    CHECK(invoke_cli({"info", "missing_entry", "-p", flyer.string()}, out, err) == 1);
+    CHECK(err.find("E400") != std::string::npos);
+
+    CHECK(invoke_cli({"info", "--bad-flag"}, out, err) == 2);
+    CHECK(err.find("unknown option") != std::string::npos);
+}
+
+TEST_CASE("Stage 23 CLI: fmt formats atomically, supports --check and --fix-counts") {
+    TempDir tmp("stage23_fmt");
+    std::filesystem::create_directories(tmp.path / "palettes");
+    std::filesystem::create_directories(tmp.path / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream f(tmp.path / rel, std::ios::out | std::ios::binary);
+        f << content;
+    };
+    auto read_f = [&](const std::filesystem::path& rel) {
+        std::ifstream f(tmp.path / rel, std::ios::in | std::ios::binary);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        return ss.str();
+    };
+
+    write_f("project.toon", "name: fmt-demo\nentries:\n  default: @art/main\n");
+    const std::string messy_palette =
+        "// Palette comment\n"
+        "kind: palette\n"
+        "colors[9]{id,value}:\n"
+        "    bg,#101426\n"
+        "    fg,#ffffff\n";
+    write_f("palettes/default.toon", messy_palette);
+    write_f("art/main.toon",
+            "kind: scene\nartboard:\n    width: 100px\n    height: 100px\n");
+
+    std::string out, err;
+    // --check without --fix-counts fails with E105 and leaves file untouched.
+    CHECK(invoke_cli({"fmt", "--check", "-p", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E105") != std::string::npos);
+    CHECK(read_f("palettes/default.toon") == messy_palette);
+
+    // --check --fix-counts reports would reformat (exit 1) and does not write.
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"fmt", "--check", "--fix-counts", "-p", tmp.path.string()}, out, err) == 1);
+    CHECK(out.find("would reformat") != std::string::npos);
+    CHECK(read_f("palettes/default.toon") == messy_palette);
+
+    // Explicit file argument with --fix-counts rewrites palette atomically, leaves art/main alone.
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"fmt", "--fix-counts", (tmp.path / "palettes" / "default.toon").string()},
+                     out, err) == 0);
+    CHECK(out.find("fixed 1 count(s)") != std::string::npos);
+    const std::string fixed_palette = read_f("palettes/default.toon");
+    CHECK(fixed_palette.find("// Palette comment") != std::string::npos);
+    CHECK(fixed_palette.find("colors[2]{id,value}:") != std::string::npos);
+    CHECK(fixed_palette.find("\n  bg,#101426\n") != std::string::npos);
+    CHECK(read_f("art/main.toon").find("    width: 100px") != std::string::npos);
+
+    // Formatting whole project fixes art/main.toon; subsequent --check exits 0.
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"fmt", "-p", tmp.path.string()}, out, err) == 0);
+    CHECK(invoke_cli({"fmt", "--check", "-p", tmp.path.string()}, out, err) == 0);
+    CHECK(invoke_cli({"check", "-p", tmp.path.string()}, out, err) == 0);
+}
+
+TEST_CASE("Stage 23 CLI: check --check-bounds --strict flags mid-timeline exit") {
+    TempDir tmp("stage23_exit_cli");
+    std::filesystem::create_directories(tmp.path / "art");
+    {
+        std::ofstream pf(tmp.path / "project.toon", std::ios::binary);
+        pf << "name: exit-cli\nentries:\n  default: @art/main\n";
+    }
+    {
+        std::ofstream sf(tmp.path / "art" / "main.toon", std::ios::binary);
+        sf << R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: runner
+    type: rect
+    x: 40px
+    y: 20px
+    width: 40px
+    height: 40px
+    fill: #44aaee
+timeline:
+  duration: 1s
+  tracks:
+    - target: runner.x
+      keyframes[3]{time,value,ease}:
+        0s,40px,linear
+        0.5s,220px,linear
+        1s,40px,linear
+)";
+    }
+
+    std::string out, err;
+    CHECK(invoke_cli({"check", "--check-bounds", "-p", tmp.path.string()}, out, err) == 0);
+    CHECK(err.find("W410") != std::string::npos);
+    CHECK(err.find("exits artboard") != std::string::npos);
+    CHECK(err.find("t=0.5s") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--check-bounds", "--strict", "-p", tmp.path.string()}, out, err) ==
+          1);
+    CHECK(err.find("E410") != std::string::npos);
+}

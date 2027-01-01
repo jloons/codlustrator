@@ -113,14 +113,41 @@ constexpr std::array<FlagSpec, 4> kBrushesFlags = {{
     {"", "--format", "<toon|json>", "Output format (default: toon)", false},
 }};
 
+constexpr std::array<FlagSpec, 3> kInfoFlags = {{
+    {"", "--format", "<toon|json>", "Output format (default: toon)", false},
+    {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
+    {"", "--palette", "<ref>", "Override active palette (e.g. @palettes/warm-paper)", false},
+}};
+
+constexpr std::array<FlagSpec, 3> kFmtFlags = {{
+    {"", "--check", "", "Check formatting without writing files (exit 1 if changes needed)",
+     false},
+    {"", "--fix-counts", "", "Recalculate '[N]' table and array counts from actual rows on disk",
+     false},
+    {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
+}};
+
 constexpr std::array<FlagSpec, 0> kNoFlags = {};
 
-constexpr std::array<CommandSpec, 9> kCommands = {{
+constexpr std::array<CommandSpec, 11> kCommands = {{
     {"init", "codlustrator init [dir] [--force] [--no-agent]",
      "Scaffold a starter project (with .gitignore & agent skill)",
      "Scaffold a starter codlustrator project with project.toon, palettes/, art/,\n"
      ".gitignore (ignoring renders/), AGENTS.md, and .agents/skills/codlustrator/SKILL.md.",
      kInitFlags},
+    {"info", "codlustrator info [entry] [--format toon|json] [-p/--project <dir>] [--palette <ref>]",
+     "Inspect project metadata, entries, palettes, and declared params",
+     "Print a compact, machine-readable summary (valid TOON or JSON) of project metadata,\n"
+     "active palette, DPI, declared entries, artboards, timelines, top-level node counts,\n"
+     "and declared params without expanding child trees or initializing ThorVG.",
+     kInfoFlags},
+    {"fmt", "codlustrator fmt [--check] [--fix-counts] [-p/--project <dir>] [files...]",
+     "Format .toon files (2-space indent, optional --fix-counts)",
+     "Format .toon files canonically with 2-space indentation while preserving '//' comments\n"
+     "and single blank-line grouping. Writes files atomically (temp file + rename).\n"
+     "Pass --fix-counts to recalculate '[N]' table/array row counts from actual rows on disk.\n"
+     "Pass --check to exit non-zero when any file would change (CI-safe).",
+     kFmtFlags},
     {"check", "codlustrator check [entry] [options]",
      "Validate project schemas, imports, params, and anchors",
      "Validate schemas, imports, parameters, fonts, and anchor constraints without\n"
