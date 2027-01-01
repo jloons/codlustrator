@@ -1,11 +1,13 @@
 #pragma once
 
 #include "common/diagnostics.h"
+#include "common/result.h"
 #include "eval/evaluated_scene.h"
 #include "eval/evaluator.h"
 #include "ir/project.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 namespace codlustrator::inspect {
@@ -13,6 +15,12 @@ namespace codlustrator::inspect {
 enum class InspectFormat {
     Toon,
     Json,
+};
+
+struct InfoOptions {
+    InspectFormat format = InspectFormat::Toon;
+    std::string entry; // Empty = all declared entries in manifest.entries
+    std::optional<std::string> palette_override;
 };
 
 struct InspectOptions {
@@ -23,6 +31,12 @@ struct InspectOptions {
     std::string filter;   // glob (*, ?) or prefix on qualified node ID
     bool summary = false; // collapse expanded pattern/polymesh/use children
 };
+
+// Produces a compact, read-only project summary (valid TOON or JSON) listing project metadata,
+// palettes, declared entries (or a single selected entry), artboards, timelines, top-level
+// node counts, and declared params without expanding child trees or initializing ThorVG.
+Result<std::string> inspect_project_info(const ir::ProjectIR& project,
+                                         const InfoOptions& options = {});
 
 std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOptions& options = {});
 

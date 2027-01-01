@@ -656,3 +656,162 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Stage 23: inspect_project_info summarizes entries, artboards, timelines, and params") {
+    const std::filesystem::path examples_dir(CODLUSTRATOR_EXAMPLES_DIR);
+
+    SUBCASE("examples/flyer resolves template delegation (TOON & JSON)") {
+        auto loaded = loader::load_project(examples_dir / "flyer");
+        REQUIRE(loaded.ok());
+
+        inspect::InfoOptions topts;
+        topts.format = inspect::InspectFormat::Toon;
+        auto tres = inspect::inspect_project_info(loaded.value(), topts);
+        INFO(tres.diagnostics().format_all());
+        REQUIRE(tres.ok());
+        INFO(tres.value());
+
+        auto reparsed = toon::parse_string(tres.value(), "<info-flyer>");
+        INFO(reparsed.diagnostics().format_all());
+        REQUIRE(reparsed.ok());
+        const auto* proj = reparsed.value().get("project");
+        REQUIRE(proj != nullptr);
+        CHECK(proj->get("name")->as_string() == "event-flyer-mvp");
+        CHECK(proj->get("dpi")->as_int() == 96);
+        CHECK(proj->get("active_palette")->as_string() == "neon-night");
+        REQUIRE(proj->get("palettes")->is_array());
+        CHECK(proj->get("palettes")->as_array().size() >= 2);
+
+        const auto* entries = reparsed.value().get("entries");
+        REQUIRE(entries != nullptr);
+        REQUIRE(entries->as_array().size() == 1);
+        const auto& e0 = entries->as_array()[0];
+        CHECK(e0.get("name")->as_string() == "default");
+        CHECK(e0.get("kind")->as_string() == "scene");
+        CHECK(e0.get("artboard")->get("width")->as_number() == doctest::Approx(559.37).epsilon(0.01));
+        CHECK(e0.get("artboard")->get("height")->as_number() == doctest::Approx(793.7).epsilon(0.01));
+        CHECK(e0.get("node_count")->as_int() == 6);
+        REQUIRE(e0.get("params")->as_array().size() == 4);
+        CHECK(e0.get("params")->as_array()[0].get("name")->as_string() == "title");
+        CHECK(e0.get("params")->as_array()[0].get("required")->as_bool() == false);
+        CHECK(e0.get("params")->as_array()[0].get("default")->as_string() == "CODLUSTRATOR LIVE");
+
+        inspect::InfoOptions jopts;
+        jopts.format = inspect::InspectFormat::Json;
+        auto jres = inspect::inspect_project_info(loaded.value(), jopts);
+        REQUIRE(jres.ok());
+        CHECK(jres.value().find("\"name\": \"event-flyer-mvp\"") != std::string::npos);
+        CHECK(jres.value().find("\"active_palette\": \"neon-night\"") != std::string::npos);
+        CHECK(jres.value().find("\"node_count\": 6") != std::string::npos);
+        CHECK(jres.value().find("\"default\": \"CODLUSTRATOR LIVE\"") != std::string::npos);
+    }
+
+    SUBCASE("examples/rig exposes timeline duration and loop") {
+        auto loaded = loader::load_project(examples_dir / "rig");
+        REQUIRE(loaded.ok());
+
+        auto tres = inspect::inspect_project_info(loaded.value());
+        REQUIRE(tres.ok());
+        auto reparsed = toon::parse_string(tres.value(), "<info-rig>");
+        REQUIRE(reparsed.ok());
+        const auto& e0 = reparsed.value().get("entries")->as_array()[0];
+        CHECK(e0.get("timeline")->get("duration")->as_number() == doctest::Approx(2.0));
+        CHECK(e0.get("timeline")->get("loop")->as_bool() == true);
+        CHECK(e0.get("node_count")->as_int() == 4);
+    }
+
+    SUBCASE("multi-entry project, required params, palette override, and error codes") {
+        const std::filesystem::path tmp_dir =
+            std::filesystem::temp_directory_path() / "codlustrator_stage23_info_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir / "art");
+        std::filesystem::create_directories(tmp_dir / "palettes");
+
+        auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+            std::ofstream out(tmp_dir / rel, std::ios::out | std::ios::binary);
+            out << content;
+        };
+        write_f("project.toon", R"(name: info-multi
+version: 1.2.3
+defaults:
+  dpi: 100
+  palette: @palettes/day
+entries:
+  poster: @art/poster
+  tpl: @art/tpl
+)");
+        write_f("palettes/day.toon", "kind: palette\ncolors[1]{id,value}:\n  bg,#ffffff\n");
+        write_f("palettes/night.toon", "kind: palette\ncolors[1]{id,value}:\n  bg,#000000\n");
+        write_f("art/tpl.toon", R"(kind: template
+params:
+  heading:
+    type: String
+  card_w:
+    type: Length
+    default: 400px
+artboard:
+  width: $card_w
+  height: 300px
+  clip: true
+nodes:
+  - id: bg
+    type: rect
+    width: 100%
+    height: 100%
+    fill: $palette.bg
+)");
+        write_f("art/poster.toon", R"(kind: scene
+use: ./tpl.toon
+with:
+  heading: "HELLO"
+)");
+
+        auto loaded = loader::load_project(tmp_dir);
+        REQUIRE(loaded.ok());
+
+        // Single entry selection on template directly shows required unbound param.
+        inspect::InfoOptions opts;
+        opts.entry = "tpl";
+        opts.palette_override = "@palettes/night";
+        auto res = inspect::inspect_project_info(loaded.value(), opts);
+        INFO(res.diagnostics().format_all());
+        REQUIRE(res.ok());
+        INFO(res.value());
+        auto reparsed = toon::parse_string(res.value(), "<info-tpl>");
+        REQUIRE(reparsed.ok());
+        CHECK(reparsed.value().get("project")->get("active_palette")->as_string() == "night");
+        const auto& entries = reparsed.value().get("entries")->as_array();
+        REQUIRE(entries.size() == 1);
+        const auto& e0 = entries[0];
+        CHECK(e0.get("name")->as_string() == "tpl");
+        CHECK(e0.get("kind")->as_string() == "template");
+        CHECK(e0.get("artboard")->get("width")->as_number() == doctest::Approx(400.0));
+        CHECK(e0.get("artboard")->get("height")->as_number() == doctest::Approx(300.0));
+        CHECK(e0.get("artboard")->get("clip")->as_bool() == true);
+        const auto& params = e0.get("params")->as_array();
+        REQUIRE(params.size() == 2);
+        CHECK(params[0].get("name")->as_string() == "heading");
+        CHECK(params[0].get("required")->as_bool() == true);
+        CHECK(params[0].get("default")->is_null());
+        CHECK(params[1].get("name")->as_string() == "card_w");
+        CHECK(params[1].get("required")->as_bool() == false);
+        CHECK(params[1].get("default")->as_string() == "400px");
+
+        // Invalid palette override -> E210
+        inspect::InfoOptions bad_pal;
+        bad_pal.palette_override = "@palettes/missing";
+        auto r_pal = inspect::inspect_project_info(loaded.value(), bad_pal);
+        CHECK_FALSE(r_pal.ok());
+        CHECK(r_pal.diagnostics().format_all().find("E210") != std::string::npos);
+
+        // Unknown entry -> E400
+        inspect::InfoOptions bad_ent;
+        bad_ent.entry = "nope";
+        auto r_ent = inspect::inspect_project_info(loaded.value(), bad_ent);
+        CHECK_FALSE(r_ent.ok());
+        CHECK(r_ent.diagnostics().format_all().find("E400") != std::string::npos);
+
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
+}

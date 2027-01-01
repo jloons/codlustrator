@@ -1,6 +1,11 @@
 #include "inspect/inspector.h"
 
+#include "expr/evaluator.h"
 #include "fonts/sfnt_reader.h"
+#include "loader/project_loader.h"
+#include "pkg/import_resolver.h"
+#include "pkg/lockfile.h"
+#include "pkg/package_manager.h"
 
 #include <array>
 #include <cmath>
@@ -104,11 +109,17 @@ std::string fmt_num(double v) {
 }
 
 std::string quote_toon_cell(std::string_view sv) {
-    bool needs_quote = sv.empty();
-    for (char c : sv) {
-        if (c == ',' || c == '"' || c == '\n' || c == '\r' || c == ':' || c == '[') {
-            needs_quote = true;
-            break;
+    bool needs_quote = sv.empty() || sv.front() == ' ' || sv.back() == ' ';
+    if (!needs_quote && sv.find("//") != std::string_view::npos) {
+        needs_quote = true;
+    }
+    if (!needs_quote) {
+        for (char c : sv) {
+            if (c == ',' || c == '"' || c == '\n' || c == '\r' || c == ':' || c == '[' ||
+                c == ']' || c == '{' || c == '}' || c == '\\') {
+                needs_quote = true;
+                break;
+            }
         }
     }
     if (!needs_quote) return std::string(sv);
@@ -488,6 +499,431 @@ std::string format_json(const eval::EvaluatedScene& scene, const std::vector<Fla
 }
 
 } // namespace
+
+namespace {
+
+const char* param_type_name(ir::ParamType t) noexcept {
+    switch (t) {
+        case ir::ParamType::Length: return "Length";
+        case ir::ParamType::Number: return "Number";
+        case ir::ParamType::String: return "String";
+        case ir::ParamType::Color: return "Color";
+        case ir::ParamType::Bool: return "Bool";
+        case ir::ParamType::Palette: return "Palette";
+        case ir::ParamType::Font: return "Font";
+        case ir::ParamType::Style: return "Style";
+        case ir::ParamType::Brush: return "Brush";
+    }
+    return "String";
+}
+
+const char* graphic_kind_name(ir::GraphicKind k) noexcept {
+    switch (k) {
+        case ir::GraphicKind::Scene: return "scene";
+        case ir::GraphicKind::Template: return "template";
+        case ir::GraphicKind::Component: return "component";
+    }
+    return "scene";
+}
+
+struct ParamInfo {
+    std::string name;
+    std::string type;
+    bool required = false;
+    std::optional<std::string> default_value;
+};
+
+struct EntryInfo {
+    std::string name;
+    std::string ref;
+    std::string kind;
+    std::optional<double> artboard_w;
+    std::optional<double> artboard_h;
+    bool artboard_clip = false;
+    double duration_sec = 0.0;
+    bool loop = false;
+    size_t node_count = 0;
+    std::vector<ParamInfo> params;
+};
+
+std::vector<std::string> collect_dep_aliases(const ir::ProjectIR& proj) {
+    std::vector<std::string> aliases;
+    aliases.reserve(proj.manifest.deps.size());
+    for (const auto& d : proj.manifest.deps) {
+        aliases.push_back(d.key);
+    }
+    return aliases;
+}
+
+const ir::ProjectIR* find_dep_project(
+    const ir::ProjectIR& owner, const std::string& alias,
+    std::unordered_map<std::string, ir::ProjectIR>& dep_cache, const pkg::Lockfile& lockfile) {
+    auto it = dep_cache.find(alias);
+    if (it != dep_cache.end()) return &it->second;
+    for (const auto& d : owner.manifest.deps) {
+        if (d.key != alias) continue;
+        pkg::PackageOptions popts;
+        popts.offline = true;
+        auto ddir =
+            pkg::resolve_dependency_dir(owner.root_dir, d.key, d.value, lockfile, popts, d.span);
+        if (!ddir.ok()) return nullptr;
+        auto dproj = loader::load_project(ddir.value());
+        if (!dproj.ok()) return nullptr;
+        auto [ins, _] = dep_cache.emplace(alias, dproj.take_value());
+        return &ins->second;
+    }
+    return nullptr;
+}
+
+std::optional<std::pair<const ir::ProjectIR*, const ir::GraphicIR*>> resolve_graphic_for_info(
+    const ir::ProjectIR& owner, const std::string& current_canonical_id,
+    std::string_view ref_text, const SourceSpan& span,
+    std::unordered_map<std::string, ir::ProjectIR>& dep_cache, const pkg::Lockfile& lockfile) {
+    if (ref_text.starts_with("@")) {
+        auto parsed = pkg::parse_at_ref(ref_text, collect_dep_aliases(owner), span);
+        if (!parsed.ok() || parsed.value().kind != pkg::RefKind::Graphic) {
+            return std::nullopt;
+        }
+        const auto& pr = parsed.value();
+        const ir::ProjectIR* target_proj =
+            pr.package_alias.empty() ? &owner
+                                     : find_dep_project(owner, pr.package_alias, dep_cache, lockfile);
+        if (!target_proj) return std::nullopt;
+        const ir::GraphicIR* g = target_proj->find_graphic(pr.resource_id);
+        if (!g) return std::nullopt;
+        return std::make_pair(target_proj, g);
+    }
+
+    if (ref_text.starts_with("./") || ref_text.starts_with("../")) {
+        auto rel = pkg::resolve_relative_graphic(current_canonical_id, ref_text, span);
+        if (!rel.ok()) return std::nullopt;
+        const ir::GraphicIR* g = owner.find_graphic(rel.value());
+        if (!g) return std::nullopt;
+        return std::make_pair(&owner, g);
+    }
+
+    const ir::GraphicIR* g = owner.find_graphic(ref_text);
+    if (!g) return std::nullopt;
+    return std::make_pair(&owner, g);
+}
+
+std::optional<std::string> resolve_palette_id_for_info(
+    const ir::ProjectIR& project, std::string_view ref_text,
+    std::unordered_map<std::string, ir::ProjectIR>& dep_cache, const pkg::Lockfile& lockfile) {
+    if (ref_text.empty()) return std::nullopt;
+    if (ref_text.starts_with("@")) {
+        auto parsed =
+            pkg::parse_at_ref(ref_text, collect_dep_aliases(project), project.manifest.span);
+        if (!parsed.ok() || parsed.value().kind != pkg::RefKind::Palette) {
+            return std::nullopt;
+        }
+        const auto& pr = parsed.value();
+        const ir::ProjectIR* target_proj =
+            pr.package_alias.empty()
+                ? &project
+                : find_dep_project(project, pr.package_alias, dep_cache, lockfile);
+        if (!target_proj) return std::nullopt;
+        const ir::PaletteIR* pal = target_proj->find_palette(pr.resource_id);
+        if (!pal) return std::nullopt;
+        return pal->id;
+    }
+    const ir::PaletteIR* pal = project.find_palette(ref_text);
+    if (!pal) return std::nullopt;
+    return pal->id;
+}
+
+std::optional<double> eval_info_length(const ir::LengthProp& prop, const expr::ExprContext& ctx) {
+    if (const double* lit = prop.as_literal()) {
+        return *lit;
+    }
+    if (const auto* ex = prop.as_expr()) {
+        auto res = expr::eval_length_px(ex->text, ex->span, ctx);
+        if (res.ok()) {
+            return res.value();
+        }
+    }
+    return std::nullopt;
+}
+
+std::string format_info_toon(const ir::ProjectIR& project,
+                             const std::optional<std::string>& active_palette,
+                             const std::vector<EntryInfo>& entries) {
+    std::string out;
+    out += "project:\n";
+    out += "  name: " + quote_toon_cell(project.manifest.name) + "\n";
+    out += "  version: " +
+           (project.manifest.version.empty() ? "null" : quote_toon_cell(project.manifest.version)) +
+           "\n";
+    out += "  dpi: " + fmt_num(project.manifest.defaults.dpi) + "\n";
+    out += "  active_palette: " +
+           (active_palette.has_value() ? quote_toon_cell(*active_palette) : "null") + "\n";
+    out += "  palettes: [";
+    for (size_t i = 0; i < project.palettes.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += quote_toon_cell(project.palettes[i].id);
+    }
+    out += "]\n";
+
+    if (entries.empty()) {
+        out += "entries: []\n";
+        return out;
+    }
+
+    out += "entries:\n";
+    for (const auto& e : entries) {
+        out += "  - name: " + quote_toon_cell(e.name) + "\n";
+        out += "    ref: " + quote_toon_cell(e.ref) + "\n";
+        out += "    kind: " + e.kind + "\n";
+        out += "    artboard:\n";
+        out += "      width: " + (e.artboard_w.has_value() ? fmt_num(*e.artboard_w) : "null") + "\n";
+        out += "      height: " + (e.artboard_h.has_value() ? fmt_num(*e.artboard_h) : "null") +
+               "\n";
+        out += "      clip: " + std::string(e.artboard_clip ? "true" : "false") + "\n";
+        out += "    timeline:\n";
+        out += "      duration: " + fmt_num(e.duration_sec) + "\n";
+        out += "      loop: " + std::string(e.loop ? "true" : "false") + "\n";
+        out += "    node_count: " + std::to_string(e.node_count) + "\n";
+        out += "    params[" + std::to_string(e.params.size()) + "]{name,type,required,default}:\n";
+        for (const auto& p : e.params) {
+            out += "      " + quote_toon_cell(p.name) + "," + p.type + "," +
+                   (p.required ? "true" : "false") + "," +
+                   (p.default_value.has_value() ? quote_toon_cell(*p.default_value) : "null") +
+                   "\n";
+        }
+    }
+    return out;
+}
+
+std::string format_info_json(const ir::ProjectIR& project,
+                             const std::optional<std::string>& active_palette,
+                             const std::vector<EntryInfo>& entries) {
+    std::string out;
+    out += "{\n";
+    out += "  \"project\": {\n";
+    out += "    \"name\": " + escape_json(project.manifest.name) + ",\n";
+    out += "    \"version\": " +
+           (project.manifest.version.empty() ? "null" : escape_json(project.manifest.version)) +
+           ",\n";
+    out += "    \"dpi\": " + fmt_num(project.manifest.defaults.dpi) + ",\n";
+    out += "    \"active_palette\": " +
+           (active_palette.has_value() ? escape_json(*active_palette) : "null") + ",\n";
+    out += "    \"palettes\": [";
+    for (size_t i = 0; i < project.palettes.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += escape_json(project.palettes[i].id);
+    }
+    out += "]\n";
+    out += "  },\n";
+
+    out += "  \"entries\": [";
+    if (!entries.empty()) out += "\n";
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        out += "    {\n";
+        out += "      \"name\": " + escape_json(e.name) + ",\n";
+        out += "      \"ref\": " + escape_json(e.ref) + ",\n";
+        out += "      \"kind\": " + escape_json(e.kind) + ",\n";
+        out += "      \"artboard\": {\"width\": " +
+               (e.artboard_w.has_value() ? fmt_num(*e.artboard_w) : "null") + ", \"height\": " +
+               (e.artboard_h.has_value() ? fmt_num(*e.artboard_h) : "null") +
+               ", \"clip\": " + std::string(e.artboard_clip ? "true" : "false") + "},\n";
+        out += "      \"timeline\": {\"duration\": " + fmt_num(e.duration_sec) +
+               ", \"loop\": " + std::string(e.loop ? "true" : "false") + "},\n";
+        out += "      \"node_count\": " + std::to_string(e.node_count) + ",\n";
+        out += "      \"params\": [";
+        if (!e.params.empty()) out += "\n";
+        for (size_t pi = 0; pi < e.params.size(); ++pi) {
+            const auto& p = e.params[pi];
+            out += "        {\"name\": " + escape_json(p.name) +
+                   ", \"type\": " + escape_json(p.type) +
+                   ", \"required\": " + std::string(p.required ? "true" : "false") +
+                   ", \"default\": " +
+                   (p.default_value.has_value() ? escape_json(*p.default_value) : "null") + "}";
+            if (pi + 1 < e.params.size()) out += ",";
+            out += "\n";
+        }
+        out += e.params.empty() ? "]\n" : "      ]\n";
+        out += "    }";
+        if (i + 1 < entries.size()) out += ",";
+        out += "\n";
+    }
+    out += entries.empty() ? "]\n" : "  ]\n";
+    out += "}\n";
+    return out;
+}
+
+} // namespace
+
+Result<std::string> inspect_project_info(const ir::ProjectIR& project, const InfoOptions& options) {
+    pkg::Lockfile lockfile;
+    auto lock_res = pkg::load_lockfile(project.root_dir / "codlustrator.lock");
+    if (lock_res.ok()) {
+        lockfile = lock_res.take_value();
+    }
+    std::unordered_map<std::string, ir::ProjectIR> dep_cache;
+
+    std::optional<std::string> active_palette;
+    if (options.palette_override.has_value() && !options.palette_override->empty()) {
+        active_palette =
+            resolve_palette_id_for_info(project, *options.palette_override, dep_cache, lockfile);
+        if (!active_palette.has_value()) {
+            return Result<std::string>::err("E210",
+                                            "unknown palette '" + *options.palette_override + "'",
+                                            project.manifest.span);
+        }
+    } else if (!project.manifest.defaults.palette.empty()) {
+        active_palette = resolve_palette_id_for_info(project, project.manifest.defaults.palette,
+                                                     dep_cache, lockfile);
+    }
+
+    struct TargetEntry {
+        std::string name;
+        std::string ref;
+    };
+    std::vector<TargetEntry> targets;
+    if (options.entry.empty()) {
+        for (const auto& e : project.manifest.entries) {
+            targets.push_back(TargetEntry{e.key, e.value});
+        }
+    } else {
+        bool found = false;
+        for (const auto& e : project.manifest.entries) {
+            if (e.key == options.entry) {
+                targets.push_back(TargetEntry{e.key, e.value});
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            auto g = resolve_graphic_for_info(project, "", options.entry, project.manifest.span,
+                                              dep_cache, lockfile);
+            if (!g.has_value()) {
+                return Result<std::string>::err("E400", "unknown entry '" + options.entry + "'",
+                                                project.manifest.span);
+            }
+            targets.push_back(TargetEntry{options.entry, options.entry});
+        }
+    }
+
+    std::vector<EntryInfo> entries;
+    entries.reserve(targets.size());
+    for (const auto& t : targets) {
+        auto resolved =
+            resolve_graphic_for_info(project, "", t.ref, project.manifest.span, dep_cache, lockfile);
+        if (!resolved.has_value()) {
+            return Result<std::string>::err(
+                "E400", "entry '" + t.name + "' references unknown graphic '" + t.ref + "'",
+                project.manifest.span);
+        }
+
+        const ir::ProjectIR* target_proj = resolved->first;
+        const ir::GraphicIR* target_g = resolved->second;
+        const ir::GraphicIR* render_g = target_g;
+
+        if (target_g->use_ref.has_value()) {
+            if (auto tpl = resolve_graphic_for_info(*target_proj, target_g->canonical_id,
+                                                    *target_g->use_ref, target_g->use_span,
+                                                    dep_cache, lockfile)) {
+                render_g = tpl->second;
+            }
+        }
+
+        EntryInfo ei;
+        ei.name = t.name;
+        ei.ref = t.ref;
+        ei.kind = graphic_kind_name(target_g->kind);
+        ei.node_count = render_g->nodes.size();
+
+        // Gather params (scene params first, then template params resolved with `with:`).
+        std::unordered_map<std::string, std::string> with_bindings;
+        for (const auto& b : target_g->with) {
+            with_bindings[b.name] = b.value.text;
+        }
+        std::unordered_set<std::string> seen_params;
+        for (const auto& p : target_g->params) {
+            if (!seen_params.insert(p.name).second) continue;
+            ParamInfo pi;
+            pi.name = p.name;
+            pi.type = param_type_name(p.type);
+            if (p.default_value.has_value()) {
+                pi.required = false;
+                pi.default_value = p.default_value->text;
+            } else {
+                pi.required = true;
+            }
+            ei.params.push_back(std::move(pi));
+        }
+        if (render_g != target_g) {
+            for (const auto& p : render_g->params) {
+                if (!seen_params.insert(p.name).second) continue;
+                ParamInfo pi;
+                pi.name = p.name;
+                pi.type = param_type_name(p.type);
+                auto wit = with_bindings.find(p.name);
+                if (wit != with_bindings.end()) {
+                    pi.required = false;
+                    pi.default_value = wit->second;
+                } else if (p.default_value.has_value()) {
+                    pi.required = false;
+                    pi.default_value = p.default_value->text;
+                } else {
+                    pi.required = true;
+                }
+                ei.params.push_back(std::move(pi));
+            }
+        }
+
+        // Evaluate artboard/bounds dimensions best-effort using known default/with values.
+        std::unordered_map<std::string, expr::ExprValue> param_values;
+        expr::ExprContext base_ctx;
+        base_ctx.dpi = project.manifest.defaults.dpi;
+        base_ctx.allow_percent = false;
+        for (const auto& p : ei.params) {
+            if (!p.default_value.has_value()) continue;
+            if (p.type == "Length" || p.type == "Number") {
+                auto ev = expr::eval_expression(*p.default_value, {}, base_ctx);
+                if (ev.ok()) {
+                    param_values[p.name] = ev.value();
+                }
+            }
+        }
+        expr::ExprContext ab_ctx = base_ctx;
+        ab_ctx.lookup_var = [&](std::string_view name) -> std::optional<expr::ExprValue> {
+            auto it = param_values.find(std::string(name));
+            if (it != param_values.end()) return it->second;
+            return std::nullopt;
+        };
+
+        if (render_g->artboard.has_value()) {
+            const auto& ab = *render_g->artboard;
+            ei.artboard_clip = ab.clip;
+            ei.artboard_w = eval_info_length(ab.width, ab_ctx);
+            ei.artboard_h = eval_info_length(ab.height, ab_ctx);
+        } else if (render_g->bounds.has_value() && !render_g->bounds->is_auto) {
+            const auto& b = *render_g->bounds;
+            ei.artboard_w = eval_info_length(b.width, ab_ctx);
+            ei.artboard_h = eval_info_length(b.height, ab_ctx);
+        }
+
+        // Timeline metadata (mirrors SceneEvaluator::apply_timeline).
+        auto apply_tl = [&](const std::optional<ir::TimelineIR>& tl) {
+            if (!tl.has_value()) return;
+            ei.duration_sec = std::max(ei.duration_sec, tl->duration_sec);
+            ei.loop = tl->loop;
+        };
+        apply_tl(render_g->timeline);
+        if (target_g != render_g) {
+            apply_tl(target_g->timeline);
+        }
+
+        entries.push_back(std::move(ei));
+    }
+
+    if (options.format == InspectFormat::Json) {
+        return Result<std::string>::ok(format_info_json(project, active_palette, entries));
+    }
+    return Result<std::string>::ok(format_info_toon(project, active_palette, entries));
+}
 
 std::string inspect_scene(const eval::EvaluatedScene& scene, const InspectOptions& options) {
     std::vector<FlatNode> flat_nodes;
