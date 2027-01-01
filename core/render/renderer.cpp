@@ -868,7 +868,8 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
             if (!font_key.empty()) {
                 t->font(font_key.c_str());
             }
-            t->size(static_cast<float>(txt->size_px));
+            constexpr double kPxToTvgPt = 72.0 / 96.0;
+            t->size(static_cast<float>(txt->size_px * kPxToTvgPt));
             if (txt->italic > 0.0) {
                 t->italic(static_cast<float>(std::clamp(txt->italic, 0.0, 0.5)));
             }

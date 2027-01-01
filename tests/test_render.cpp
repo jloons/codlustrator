@@ -53,6 +53,12 @@ TEST_CASE("RenderSession::text_measurer returns proportional real glyph bounds v
     CHECK(small.h > 8.0);
     CHECK(large.w > small.w * 2.0);
     CHECK(large.h > small.h * 2.0);
+
+    // Regression check: ThorVG Text::size() expects points (72/96 px), not raw px.
+    // DejaVu Sans 'H' cap height is ~0.729 * em-size, so 100px must stay well below ~97px (96/72 inflation).
+    const eval::TextBounds cap_h = measurer.measure(font.value().file_path, 100.0, "H");
+    CHECK(cap_h.h > 65.0);
+    CHECK(cap_h.h < 82.0);
 }
 
 TEST_CASE("render_scene rasterizes primitives, paths, transforms, and opacity accurately") {

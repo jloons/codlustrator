@@ -13,6 +13,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
+constexpr double kPxToTvgPt = 72.0 / 96.0;
+
 tvg::TextWrap to_tvg_text_wrap(ir::TextWrapMode mode) noexcept {
     switch (mode) {
         case ir::TextWrapMode::None: return tvg::TextWrap::None;
@@ -60,7 +62,7 @@ public:
         std::string utf8(text);
         eval::TextBounds out = fallback_.measure(font_path, font_size_px, text, opts);
         if (t->font(key.c_str()) == tvg::Result::Success &&
-            t->size(static_cast<float>(font_size_px)) == tvg::Result::Success) {
+            t->size(static_cast<float>(font_size_px * kPxToTvgPt)) == tvg::Result::Success) {
             t->spacing(static_cast<float>(std::max(0.0, opts.letter_spacing)),
                        static_cast<float>(std::max(0.0, opts.line_height)));
             if (opts.italic > 0.0) {
@@ -106,7 +108,7 @@ public:
         }
 
         if (t->font(key.c_str()) != tvg::Result::Success ||
-            t->size(static_cast<float>(font_size_px)) != tvg::Result::Success) {
+            t->size(static_cast<float>(font_size_px * kPxToTvgPt)) != tvg::Result::Success) {
             tvg::Paint::rel(t);
             return fallback_.measure_glyphs(font_path, font_size_px, text, letter_spacing, out_font,
                                             out_glyphs);
