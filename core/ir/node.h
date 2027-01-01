@@ -6,6 +6,7 @@
 #include "ir/effects.h"
 #include "ir/prop.h"
 #include "ir/resources.h"
+#include "ir/timeline.h"
 
 #include <memory>
 #include <optional>
@@ -151,6 +152,8 @@ struct TextIR {
     std::optional<LengthProp> start_offset;
     TextPathSide side = TextPathSide::Left;
     TextPathOverflow path_overflow = TextPathOverflow::Auto;
+    std::optional<TextBaseline> text_baseline;
+    std::optional<LengthProp> baseline_offset;
 };
 
 struct ImageIR {
@@ -214,11 +217,16 @@ struct PatternOverrideIR {
     size_t index = 0;
     std::optional<LengthProp> x;
     std::optional<LengthProp> y;
+    std::optional<OriginIR> origin;
     std::optional<AngleProp> rotate;
     std::optional<NumberProp> scale;
+    std::optional<NumberProp> scale_x;
+    std::optional<NumberProp> scale_y;
     std::optional<NumberProp> opacity;
     std::optional<BoolProp> visible;
     std::optional<PaintIR> fill;
+    std::optional<std::string> ref;
+    SourceSpan ref_span;
     std::vector<ParamBindingIR> with;
     SourceSpan span;
 };
@@ -239,9 +247,15 @@ struct PatternIR {
     std::optional<NumberProp> rows;
     std::optional<NumberProp> cols;
     std::optional<StringProp> path;
+    std::optional<LengthProp> path_step;
+    std::vector<LengthProp> offsets;
+    std::optional<EasingIR> spacing_ease;
     std::optional<LengthProp> start_offset;
     std::optional<LengthProp> end_offset;
     bool align_rotation = false;
+    bool align_origin = false;
+    std::optional<std::string> anchor;
+    SourceSpan anchor_span;
     std::vector<PatternItemRowIR> items;
     std::vector<size_t> skip;
     std::vector<PatternOverrideIR> overrides;

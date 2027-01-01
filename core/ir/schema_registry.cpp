@@ -44,7 +44,7 @@ constexpr std::array<FieldSpec, 2> kPaletteRowFields = {{
     {"value", "Color", true, false},
 }};
 
-constexpr std::array<FieldSpec, 18> kStyleFields = {{
+constexpr std::array<FieldSpec, 20> kStyleFields = {{
     {"kind", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -61,6 +61,8 @@ constexpr std::array<FieldSpec, 18> kStyleFields = {{
     {"line_height", "Number", false, false},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
+    {"text_baseline", "TextBaseline", false, false},
+    {"baseline_offset", "Length", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -70,7 +72,7 @@ constexpr std::array<FieldSpec, 2> kStyleCollectionFields = {{
     {"styles", "Table|Object", true, false},
 }};
 
-constexpr std::array<FieldSpec, 17> kStyleEntryFields = {{
+constexpr std::array<FieldSpec, 19> kStyleEntryFields = {{
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
     {"stroke.color", "Paint", false, false},
@@ -86,11 +88,13 @@ constexpr std::array<FieldSpec, 17> kStyleEntryFields = {{
     {"line_height", "Number", false, false},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
+    {"text_baseline", "TextBaseline", false, false},
+    {"baseline_offset", "Length", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
 
-constexpr std::array<FieldSpec, 18> kStyleRowFields = {{
+constexpr std::array<FieldSpec, 20> kStyleRowFields = {{
     {"id", "String", true, false},
     {"fill", "Paint", false, false},
     {"stroke", "Stroke", false, false},
@@ -107,6 +111,8 @@ constexpr std::array<FieldSpec, 18> kStyleRowFields = {{
     {"line_height", "Number", false, false},
     {"letter_spacing", "Number", false, false},
     {"italic", "Bool|Number", false, false},
+    {"text_baseline", "TextBaseline", false, false},
+    {"baseline_offset", "Length", false, false},
     {"effects", "EffectList", false, false},
     {"blend", "BlendMode", false, false},
 }};
@@ -468,14 +474,18 @@ constexpr std::array<FieldSpec, 4> kBlurEffectFields = {{
     {"quality", "Int", false, false},
 }};
 
-constexpr std::array<FieldSpec, 8> kPatternOverrideFields = {{
+constexpr std::array<FieldSpec, 12> kPatternOverrideFields = {{
     {"x", "Length", false, false},
     {"y", "Length", false, false},
+    {"origin", "Anchor|Vec2", false, false, "Built-in or custom anchor name, [x, y], or $point_var"},
     {"rotate", "Angle", false, false},
     {"scale", "Number", false, false},
+    {"scale_x", "Number", false, false},
+    {"scale_y", "Number", false, false},
     {"opacity", "Number", false, false},
     {"visible", "Bool", false, false},
     {"fill", "Paint", false, false},
+    {"ref", "GraphicRef", false, false, "Swaps component ref (only valid when prototype is type: use)"},
     {"with", "Object", false, false},
 }};
 
@@ -586,7 +596,7 @@ constexpr std::array<FieldSpec, 28> kPathNodeFields = {{
     {"deform", "DeformList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
+constexpr std::array<FieldSpec, 37> kTextNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"content", "String", true, false, "Supports $var and \"${expr}\" interpolation"},
     {"font", "FontRef", false, false},
@@ -604,6 +614,8 @@ constexpr std::array<FieldSpec, 35> kTextNodeFields = {{
     {"start_offset", "Length", false, true, "Distance along path (% resolves to path arc length)"},
     {"side", "TextPathSide", false, false, "left | right"},
     {"path_overflow", "TextPathOverflow", false, false, "clip | wrap | extend"},
+    {"text_baseline", "TextBaseline", false, false, "alphabetic | middle | top | bottom (curved text_path, default alphabetic)"},
+    {"baseline_offset", "Length", false, true, "Perpendicular offset on curved text_path (+ shifts upward/above path; % resolves to font size)"},
 }};
 
 constexpr std::array<FieldSpec, 25> kImageNodeFields = {{
@@ -640,21 +652,25 @@ constexpr std::array<FieldSpec, 21> kSlotNodeFields = {{
     {"nodes", "NodeList", false, false},
 }};
 
-constexpr std::array<FieldSpec, 35> kPatternNodeFields = {{
+constexpr std::array<FieldSpec, 39> kPatternNodeFields = {{
     CODLUSTRATOR_COMMON_NODE_FIELDS,
     {"mode", "PatternMode", true, false, "linear | polar | grid | path | items"},
-    {"count", "Int", false, false, "Required for linear, polar, path (max 4096)"},
-    {"step", "Vec2", false, false, "Static [dx, dy] for linear/grid (animate via step_x / step_y)"},
+    {"count", "Int", false, false, "Linear (required), polar (XOR items), path (XOR step/offsets), max 4096"},
+    {"step", "Vec2|Length", false, false, "Linear/grid static [dx, dy] (animate via step_x/step_y); path scalar Length (supports %)"},
+    {"offsets", "LengthList", false, false, "Explicit path distances/percentages (mutually exclusive with count/step/start_offset/end_offset/spacing_ease)"},
+    {"spacing_ease", "Easing", false, false, "Path spacing easing: linear | ease-in | ease-out | ease-in-out | step | cubic(x1,y1,x2,y2)"},
     {"radius", "Length", false, true, "Required for polar"},
     {"start_angle", "Angle", false, true, "Polar start angle (default 0deg = +X)"},
     {"sweep", "Angle", false, true, "Polar sweep angle (default 360deg)"},
     {"rows", "Int", false, false, "Required for grid"},
     {"cols", "Int", false, false, "Required for grid"},
-    {"path", "String", false, false, "Required for path (live '#path_id', SVG string, $var, or \"${expr}\")"},
+    {"path", "String", false, false, "Required for path; optional for items with t/offset column (live '#path_id', SVG string, $var, or \"${expr}\")"},
     {"start_offset", "Length", false, true, "Path start distance from 0 (supports %)"},
     {"end_offset", "Length", false, true, "Absolute distance from path start, NOT end margin (supports %, e.g. 90% or \"100% - 24px\")"},
     {"align_rotation", "Bool", false, false, "0deg = +X; path aligns to tangent, polar adds angle + 90deg"},
-    {"items", "Table", false, false, "Required for items (binds $item.<col>)"},
+    {"align_origin", "Bool", false, false, "Place child origin directly on pattern point (mutually exclusive with anchor)"},
+    {"anchor", "String", false, false, "Place child built-in or custom anchor directly on pattern point (mutually exclusive with align_origin)"},
+    {"items", "Table", false, false, "Required for items; optional for polar XOR count (binds $item.<col>)"},
     {"skip", "IntList", false, false, "0-based indices to omit"},
     {"overrides", "Object", false, false, "Per-index overrides keyed by 0-based index"},
     {"node", "Node", true, false, "Prototype node instantiated per item"},
@@ -1061,9 +1077,9 @@ bool is_known_animatable_property(std::string_view prop) noexcept {
         prop == "scale_y" || prop == "opacity" || prop == "width" || prop == "height" ||
         prop == "r" || prop == "rx" || prop == "ry" || prop == "fill" || prop == "stroke.color" ||
         prop == "stroke.width" || prop == "stroke.dash_offset" || prop == "start_offset" ||
-        prop == "end_offset" || prop == "line_height" || prop == "letter_spacing" ||
-        prop == "radius" || prop == "start_angle" || prop == "sweep" || prop == "step_x" ||
-        prop == "step_y") {
+        prop == "end_offset" || prop == "baseline_offset" || prop == "line_height" ||
+        prop == "letter_spacing" || prop == "radius" || prop == "start_angle" || prop == "sweep" ||
+        prop == "step_x" || prop == "step_y") {
         return true;
     }
     return parse_gradient_track_prop(prop).has_value() ||
@@ -1402,29 +1418,33 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
         std::string out;
         out += "## `pattern` Node Schema (Grouped by Mode)\n\n";
         append_subset_table(out, "Core & Common Fields (all modes)",
-                            {"id", "type", "mode", "node", "skip", "overrides", "x", "y", "origin",
-                             "rotate", "scale", "scale_x", "scale_y", "opacity", "visible", "style",
-                             "clip", "mask", "effects", "blend", "anchors", "pin", "attach"});
+                            {"id", "type", "mode", "node", "skip", "overrides", "align_origin",
+                             "anchor", "x", "y", "origin", "rotate", "scale", "scale_x", "scale_y",
+                             "opacity", "visible", "style", "clip", "mask", "effects", "blend",
+                             "anchors", "pin", "attach"});
         append_subset_table(out, "Mode: `linear`", {"count", "step"});
         append_subset_table(out, "Mode: `polar`",
-                            {"count", "radius", "start_angle", "sweep", "align_rotation"});
+                            {"count", "items", "radius", "start_angle", "sweep", "align_rotation"});
         append_subset_table(out, "Mode: `grid`", {"rows", "cols", "step"});
         append_subset_table(out, "Mode: `path`",
-                            {"count", "path", "start_offset", "end_offset", "align_rotation"});
-        append_subset_table(out, "Mode: `items`", {"items"});
+                            {"count", "step", "offsets", "spacing_ease", "path", "start_offset",
+                             "end_offset", "align_rotation"});
+        append_subset_table(out, "Mode: `items`",
+                            {"items", "path", "start_offset", "end_offset", "align_rotation"});
 
         out += "### Loop Variables (available inside `node:` & `overrides:` expressions)\n\n";
         out += "| Variable | Type | Modes | Description |\n";
         out += "| --- | --- | --- | --- |\n";
         out += "| `$i` | `Number` | all | 0-based instance index (`0 .. count - 1`) |\n";
+        out += "| `$kept_i` | `Number` | all | 0-based index incrementing only for non-skipped instances |\n";
         out += "| `$count` | `Number` | all | Total instance count before `skip` |\n";
-        out += "| `$t` | `Number` | all | Normalized progress `0.0 .. 1.0` (`i / (count - 1)`) |\n";
+        out += "| `$t` | `Number` | all | Normalized progress `0.0 .. 1.0` (`i / (count - 1)`; normalized path position `s / total_length` for `offsets` and `items`+`path`) |\n";
         out += "| `$step_x` | `Length` | all | Computed X layout offset for this instance (`px`) |\n";
         out += "| `$step_y` | `Length` | all | Computed Y layout offset for this instance (`px`) |\n";
-        out += "| `$angle` | `Angle` | `polar`, `path` | Polar angle or sampled path tangent angle (`deg`) |\n";
+        out += "| `$angle` | `Angle` | `polar`, `path`, `items`+`path` | Polar angle or sampled path tangent angle (`deg`) |\n";
         out += "| `$row` | `Number` | `grid` | 0-based grid row index |\n";
         out += "| `$col` | `Number` | `grid` | 0-based grid column index |\n";
-        out += "| `$item.<col>` | `Expr` | `items` | Column `<col>` value from the current `items` row |\n\n";
+        out += "| `$item.<col>` | `Expr` | `items`, `polar` | Column `<col>` value from the current `items` row |\n\n";
 
         out += format_object_schema_table(pattern_override_schema());
         return out;
@@ -1534,7 +1554,7 @@ std::string format_animatable_markdown_reference() {
     out += "| Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |\n";
     out += "| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |\n";
     out += "| Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset` | RGBA color / resolved `px` after easing |\n";
-    out += "| Text | `start_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
+    out += "| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |\n";
     out += "| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |\n";
     out += "| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |\n";
     out += "| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle` | Resolved `px` / scalar / RGBA / degrees |\n";

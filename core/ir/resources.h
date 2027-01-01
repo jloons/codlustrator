@@ -81,6 +81,13 @@ enum class TextPathOverflow {
     Extend,
 };
 
+enum class TextBaseline {
+    Alphabetic,
+    Middle,
+    Top,
+    Bottom,
+};
+
 struct StrokeIR {
     std::optional<PaintIR> color;
     bool color_from_fill = false;
@@ -104,6 +111,8 @@ struct StyleIR {
     std::optional<NumberProp> line_height;
     std::optional<NumberProp> letter_spacing;
     std::optional<NumberProp> italic;
+    std::optional<TextBaseline> text_baseline;
+    std::optional<LengthProp> baseline_offset;
     std::vector<EffectIR> effects;
     std::optional<BlendMode> blend;
     SourceSpan span;
