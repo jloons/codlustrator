@@ -34,7 +34,7 @@ constexpr std::array<FlagSpec, 9> kCheckFlags = {{
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
     {"", "--strict", "",
-     "Treat warnings (W310/W311/W410/W412/W415/W416) as errors", false},
+     "Treat warnings (W310/W311/W410/W412/W414/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
@@ -57,7 +57,7 @@ constexpr std::array<FlagSpec, 16> kRenderFlags = {{
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
-    {"", "--strict", "", "Treat portability warnings (W310) as errors", false},
+    {"", "--strict", "", "Treat warnings (W310/W414/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
@@ -81,7 +81,7 @@ constexpr std::array<FlagSpec, 14> kInspectFlags = {{
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
     {"", "--strict", "",
-     "Treat warnings (W310/W311/W410/W412/W415/W416) as errors", false},
+     "Treat warnings (W310/W311/W410/W412/W414/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 
@@ -101,7 +101,7 @@ constexpr std::array<FlagSpec, 10> kBakeFlags = {{
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
     {"", "--palette", "<ref>", "Override active palette", false},
     {"", "--dpi", "<number>", "Override DPI", false},
-    {"", "--strict", "", "Treat warnings as errors", false},
+    {"", "--strict", "", "Treat warnings (W310/W414/W415/W416) as errors", false},
     {"", "--offline", "", "Forbid network fetches; require cached remote dependencies", false},
 }};
 

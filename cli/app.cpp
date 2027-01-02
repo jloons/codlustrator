@@ -221,6 +221,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
 
     fs::create_directories(target_dir / "fonts", ec);
     fs::create_directories(target_dir / "styles", ec);
+    fs::create_directories(target_dir / "brushes", ec);
     fs::create_directories(target_dir / "assets", ec);
 
     const std::string project_name =
@@ -237,6 +238,7 @@ int cmd_init(const std::vector<std::string_view>& args, std::ostream& out, std::
         "  art: art\n"
         "  palettes: palettes\n"
         "  styles: styles\n"
+        "  brushes: brushes\n"
         "  fonts: fonts\n"
         "  assets: assets\n"
         "  renders: renders\n\n"
