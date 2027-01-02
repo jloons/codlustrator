@@ -102,10 +102,14 @@ Vec2 eval_lattice(const EvaluatedLatticeDeform& lat, const WorldBounds& b, Vec2 
     const double tx = gx - static_cast<double>(c0);
     const double ty = gy - static_cast<double>(r0);
 
+    auto raw_pt = [&](int r, int c) -> Vec2 {
+        return lat.points[static_cast<size_t>(r) * lat.cols + static_cast<size_t>(c)];
+    };
+
     auto grid_pt = [&](int r, int c) -> Vec2 {
         const int rc = std::clamp(r, 0, static_cast<int>(lat.rows) - 1);
         const int cc = std::clamp(c, 0, static_cast<int>(lat.cols) - 1);
-        return lat.points[static_cast<size_t>(rc) * lat.cols + static_cast<size_t>(cc)];
+        return raw_pt(rc, cc);
     };
 
     if (lat.interpolation == ir::DeformInterpolation::Linear) {
@@ -119,11 +123,41 @@ Vec2 eval_lattice(const EvaluatedLatticeDeform& lat, const WorldBounds& b, Vec2 
     }
 
     // Smooth bicubic Catmull-Rom tensor product (passes through every control point).
+    // Use natural linear phantom-point reflection at boundaries so uniform rest grids
+    // evaluate strictly as the identity transform (unit Jacobian at edges).
+    const int max_r = static_cast<int>(lat.rows) - 1;
+    const int max_c = static_cast<int>(lat.cols) - 1;
+    auto extrap_row_pt = [&](int r, int c) -> Vec2 {
+        if (c < 0) {
+            const Vec2 a = raw_pt(r, 0);
+            const Vec2 b_pt = raw_pt(r, 1);
+            return Vec2{2.0 * a.x - b_pt.x, 2.0 * a.y - b_pt.y};
+        }
+        if (c > max_c) {
+            const Vec2 a = raw_pt(r, max_c);
+            const Vec2 b_pt = raw_pt(r, max_c - 1);
+            return Vec2{2.0 * a.x - b_pt.x, 2.0 * a.y - b_pt.y};
+        }
+        return raw_pt(r, c);
+    };
+    auto smooth_pt = [&](int r, int c) -> Vec2 {
+        if (r < 0) {
+            const Vec2 a = extrap_row_pt(0, c);
+            const Vec2 b_pt = extrap_row_pt(1, c);
+            return Vec2{2.0 * a.x - b_pt.x, 2.0 * a.y - b_pt.y};
+        }
+        if (r > max_r) {
+            const Vec2 a = extrap_row_pt(max_r, c);
+            const Vec2 b_pt = extrap_row_pt(max_r - 1, c);
+            return Vec2{2.0 * a.x - b_pt.x, 2.0 * a.y - b_pt.y};
+        }
+        return extrap_row_pt(r, c);
+    };
     auto row_eval = [&](int r) -> Vec2 {
-        const Vec2 q0 = grid_pt(r, c0 - 1);
-        const Vec2 q1 = grid_pt(r, c0);
-        const Vec2 q2 = grid_pt(r, c0 + 1);
-        const Vec2 q3 = grid_pt(r, c0 + 2);
+        const Vec2 q0 = smooth_pt(r, c0 - 1);
+        const Vec2 q1 = smooth_pt(r, c0);
+        const Vec2 q2 = smooth_pt(r, c0 + 1);
+        const Vec2 q3 = smooth_pt(r, c0 + 2);
         return Vec2{catmull_rom_1d(q0.x, q1.x, q2.x, q3.x, tx),
                     catmull_rom_1d(q0.y, q1.y, q2.y, q3.y, tx)};
     };

@@ -3176,3 +3176,108 @@ nodes:
     CHECK(nested_leaf->provenance.deformed_by_ancestor);
     CHECK(std::holds_alternative<eval::EvaluatedPath>(nested_leaf->payload));
 }
+
+TEST_CASE("lattice smooth interpolation preserves exact rest identity on 2x2 and 3x3 grids") {
+    TempProject tmp("lattice_rest");
+    tmp.write_file("project.toon", R"(name: lattice_rest
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+  background: #ffffff
+nodes:
+  - id: diamond
+    type: path
+    d: "M 100 0 L 200 100 L 100 200 L 0 100 Z"
+    fill: #ff5555
+    deform:
+      - type: lattice
+        rows: 2
+        cols: 2
+        interpolation: smooth
+        points[4]{id,x,y}:
+          p00,0px,0px
+          p01,200px,0px
+          p10,0px,200px
+          p11,200px,200px
+
+  - id: flag_group
+    type: group
+    deform:
+      - type: lattice
+        rows: 3
+        cols: 3
+        interpolation: smooth
+        points[9]{id,x,y}:
+          p00,0px,0px
+          p01,80px,0px
+          p02,160px,0px
+          p10,0px,50px
+          p11,80px,50px
+          p12,160px,50px
+          p20,0px,100px
+          p21,80px,100px
+          p22,160px,100px
+    nodes:
+      - id: frame
+        type: rect
+        x: 0px
+        y: 0px
+        width: 160px
+        height: 100px
+        fill: #eeeeee
+      - id: hoist_tape
+        type: rect
+        x: 0px
+        y: 0px
+        width: 15px
+        height: 100px
+        fill: #223344
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    // 2x2 rest grid: every point on the deformed diamond stays strictly on its straight edge.
+    const auto* diamond = ev.value().find_by_id("diamond");
+    REQUIRE(diamond != nullptr);
+    const auto* dpath = std::get_if<eval::EvaluatedPath>(&diamond->payload);
+    REQUIRE(dpath != nullptr);
+    REQUIRE(dpath->commands.size() >= 4);
+    auto point_on_diamond = [](double x, double y) -> bool {
+        const double l1 = std::fabs((x - 100.0) / 100.0) + std::fabs((y - 100.0) / 100.0);
+        return std::fabs(l1 - 1.0) < 1e-3;
+    };
+    eval::Vec2 cur{};
+    for (const auto& c : dpath->commands) {
+        if (c.op == 'M' || c.op == 'L') {
+            CHECK(point_on_diamond(c.x, c.y));
+            cur = {c.x, c.y};
+        } else if (c.op == 'C') {
+            for (double t : {0.25, 0.5, 0.75, 1.0}) {
+                const double u = 1.0 - t;
+                const double bx = u * u * u * cur.x + 3 * u * u * t * c.x1 +
+                                  3 * u * t * t * c.x2 + t * t * t * c.x;
+                const double by = u * u * u * cur.y + 3 * u * u * t * c.y1 +
+                                  3 * u * t * t * c.y2 + t * t * t * c.y;
+                CHECK(point_on_diamond(bx, by));
+            }
+            cur = {c.x, c.y};
+        }
+    }
+
+    // 3x3 rest grid: 15px left hoist tape keeps exact 15.0px width (no boundary compression).
+    const auto* tape = ev.value().find_by_id("flag_group.hoist_tape");
+    REQUIRE(tape != nullptr);
+    CHECK(tape->local_bounds.w == doctest::Approx(15.0).epsilon(1e-3));
+    CHECK(tape->local_bounds.h == doctest::Approx(100.0).epsilon(1e-3));
+}
