@@ -827,11 +827,14 @@ stitch_path_segments(const std::vector<std::vector<EvaluatedPathCommand>>& segme
     Vec2 cur{0.0, 0.0};
     Vec2 first_start{0.0, 0.0};
 
-    for (const auto& seg_cmds : segments) {
+    for (size_t si = 0; si < segments.size(); ++si) {
+        const auto& seg_cmds = segments[si];
         if (seg_cmds.empty()) continue;
+        const bool is_last_seg = (si + 1 == segments.size());
         bool seg_started = false;
         Vec2 seg_sub_start{0.0, 0.0};
-        for (const auto& c : seg_cmds) {
+        for (size_t ci = 0; ci < seg_cmds.size(); ++ci) {
+            const auto& c = seg_cmds[ci];
             if (c.op == 'M') {
                 const Vec2 pt{c.x, c.y};
                 if (!has_cur) {
@@ -855,9 +858,11 @@ stitch_path_segments(const std::vector<std::vector<EvaluatedPathCommand>>& segme
                 out.push_back(c);
                 cur = Vec2{c.x, c.y};
             } else if (c.op == 'Z') {
+                const bool is_final_cmd = is_last_seg && (ci + 1 == seg_cmds.size());
                 // Inside a composed path, close only at the end if `closed: true` unless this
                 // segment explicitly closes an internal loop before another segment.
-                if (std::hypot(seg_sub_start.x - cur.x, seg_sub_start.y - cur.y) > 1e-6) {
+                if (!(closed && is_final_cmd) &&
+                    std::hypot(seg_sub_start.x - cur.x, seg_sub_start.y - cur.y) > 1e-6) {
                     out.push_back(
                         EvaluatedPathCommand{'L', 0, 0, 0, 0, seg_sub_start.x, seg_sub_start.y});
                     cur = seg_sub_start;

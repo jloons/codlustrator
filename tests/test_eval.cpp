@@ -3367,3 +3367,118 @@ nodes:
     const double tassel_cy = tassel->world_bounds.y + tassel->world_bounds.h * 0.5;
     CHECK(tassel_cy == doctest::Approx(fly_top->world_pos.y).epsilon(0.5));
 }
+
+TEST_CASE("stroke dash combined with brush emits W414 warning and E414 in strict mode") {
+    TempProject tmp("dash_brush_warn");
+    tmp.write_file("project.toon", R"(name: dash_brush_warn
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+  background: #ffffff
+nodes:
+  - id: dashed_brushed
+    type: path
+    d: "M 10 50 L 190 50"
+    stroke:
+      color: #112233
+      width: 6px
+      dash: [12px, 8px]
+      brush: @std/brushes/gpen
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev = eval::evaluate_project(loaded.value());
+    REQUIRE(ev.ok());
+    bool found_w414 = false;
+    for (const auto& d : ev.diagnostics().items()) {
+        if (d.code == "W414" && d.message.find("dash") != std::string::npos) {
+            found_w414 = true;
+        }
+    }
+    CHECK(found_w414);
+
+    eval::EvalOptions strict_opts;
+    strict_opts.strict = true;
+    auto ev_strict = eval::evaluate_project(loaded.value(), strict_opts);
+    CHECK_FALSE(ev_strict.ok());
+    bool found_e414 = false;
+    for (const auto& d : ev_strict.diagnostics().items()) {
+        if (d.code == "E414" && d.message.find("dash") != std::string::npos) {
+            found_e414 = true;
+        }
+    }
+    CHECK(found_e414);
+}
+
+TEST_CASE("path.segments inherits closing Z from single closed ref unless closed: false") {
+    TempProject tmp("segments_closed_inherit");
+    tmp.write_file("project.toon", R"(name: segments_closed_inherit
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 200px
+  background: #ffffff
+nodes:
+  - id: src_closed
+    type: path
+    d: "M 10 10 L 100 10 L 100 100 L 10 100 Z"
+    fill: #eeeeee
+  - id: border_inherit
+    type: path
+    segments:
+      - ref: "#src_closed"
+    stroke:
+      color: #111111
+      width: 2px
+  - id: border_explicit_open
+    type: path
+    closed: false
+    segments:
+      - ref: "#src_closed"
+    stroke:
+      color: #ff0000
+      width: 2px
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto* inh = ev.value().find_by_id("border_inherit");
+    REQUIRE(inh != nullptr);
+    const auto* inh_p = std::get_if<eval::EvaluatedPath>(&inh->payload);
+    REQUIRE(inh_p != nullptr);
+    REQUIRE_FALSE(inh_p->commands.empty());
+    CHECK(inh_p->commands.back().op == 'Z');
+    // No redundant closing L right before Z.
+    if (inh_p->commands.size() >= 2) {
+        const auto& prev = inh_p->commands[inh_p->commands.size() - 2];
+        const bool redundant_close_line =
+            (prev.op == 'L') && (std::fabs(prev.x - 10.0) < 1e-4) &&
+            (std::fabs(prev.y - 10.0) < 1e-4);
+        CHECK_FALSE(redundant_close_line);
+    }
+
+    const auto* opn = ev.value().find_by_id("border_explicit_open");
+    REQUIRE(opn != nullptr);
+    const auto* opn_p = std::get_if<eval::EvaluatedPath>(&opn->payload);
+    REQUIRE(opn_p != nullptr);
+    REQUIRE_FALSE(opn_p->commands.empty());
+    CHECK(opn_p->commands.back().op != 'Z');
+}

@@ -63,7 +63,7 @@ struct PathSegmentIR {
 
 struct PathSegmentsIR {
     std::vector<PathSegmentIR> segments;
-    bool closed = false;
+    std::optional<bool> closed;
     SourceSpan span;
 };
 

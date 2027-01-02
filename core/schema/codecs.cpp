@@ -3937,9 +3937,14 @@ std::optional<ir::PathDataIR> parse_path_data(const toon::DocNode& node, Diagnos
                         closed_field->span);
     }
     bool closed = false;
+    std::optional<bool> closed_opt;
     if (closed_field) {
-        if (closed_field->is_bool()) closed = closed_field->as_bool();
-        else diags.add_error("E212", "path 'closed' must be a boolean", closed_field->span);
+        if (closed_field->is_bool()) {
+            closed = closed_field->as_bool();
+            closed_opt = closed;
+        } else {
+            diags.add_error("E212", "path 'closed' must be a boolean", closed_field->span);
+        }
     }
 
     if (d_field) {
@@ -4060,7 +4065,7 @@ std::optional<ir::PathDataIR> parse_path_data(const toon::DocNode& node, Diagnos
         return std::nullopt;
     }
     ir::PathSegmentsIR psegs;
-    psegs.closed = closed;
+    psegs.closed = closed_opt;
     psegs.span = segs_field->span;
     for (const auto& item : segs_field->as_array()) {
         if (!item.is_object()) {

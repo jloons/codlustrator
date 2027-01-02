@@ -3800,6 +3800,20 @@ private:
             return;
         }
 
+        if (!stroke_ptr->dash.empty()) {
+            const SourceSpan sp =
+                node_stroke ? node_stroke->span
+                            : (style_stroke ? style_stroke->span : SourceSpan{});
+            std::string msg =
+                "stroke 'dash' is not supported with 'brush' (dash ignored on node '" +
+                an.qualified_id + "')";
+            if (options_.strict) {
+                diags_.add_error("E414", std::move(msg), sp);
+            } else {
+                diags_.add_warning("W414", std::move(msg), sp);
+            }
+        }
+
         // Resolve brush / brush_group and deterministic or expression-driven variant.
         const ir::NumberProp* seed_prop =
             (node_stroke && node_stroke->brush_seed)
@@ -6106,7 +6120,17 @@ private:
                 }
 
                 EvaluatedPath ep;
-                ep.commands = stitch_path_segments(resolved_segs, psegs.closed);
+                bool effective_closed = false;
+                if (psegs.closed.has_value()) {
+                    effective_closed = *psegs.closed;
+                } else if (psegs.segments.size() == 1 &&
+                           !psegs.segments[0].range_start.has_value() &&
+                           !psegs.segments[0].range_end.has_value() &&
+                           !resolved_segs.empty() && !resolved_segs[0].empty() &&
+                           resolved_segs[0].back().op == 'Z') {
+                    effective_closed = true;
+                }
+                ep.commands = stitch_path_segments(resolved_segs, effective_closed);
                 ep.fill_rule = path_ir.fill_rule.value_or(
                     (base_style && base_style->fill_rule) ? *base_style->fill_rule
                                                           : ir::FillRule::NonZero);
