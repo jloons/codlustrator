@@ -917,7 +917,7 @@ std::optional<std::string> format_schema_topic(std::string_view topic) {
                             {"id", "type", "mode", "node", "skip", "overrides", "align_origin",
                              "anchor", "x", "y", "origin", "rotate", "scale", "scale_x", "scale_y",
                              "opacity", "visible", "style", "clip", "mask", "effects", "blend",
-                             "anchors", "pin", "attach"});
+                             "anchors", "pin", "attach", "deform"});
         append_subset_table(out, "Mode: `linear`", {"count", "step"});
         append_subset_table(out, "Mode: `polar`",
                             {"count", "items", "radius", "start_angle", "sweep", "align_rotation"});

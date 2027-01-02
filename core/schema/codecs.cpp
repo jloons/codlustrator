@@ -2939,7 +2939,8 @@ const toon::ObjectCodec<ir::NodeIR, DecodeContext>& pattern_node_codec() {
                           "jitter_scale], clamped >= 0 (default 0)")
             .schema_field("seed", "Int", false, false,
                           "Deterministic PRNG seed keyed by (seed, $i) (default 0)")
-            .schema_field("node", "Node", true, false, "Prototype node instantiated per item");
+            .schema_field("node", "Node", true, false, "Prototype node instantiated per item")
+            .schema_field("deform", "DeformList");
         return c;
     }();
     return codec;
