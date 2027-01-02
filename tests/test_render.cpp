@@ -2537,3 +2537,120 @@ nodes:
     CHECK(static_cast<double>(significant_diff) / static_cast<double>(total_px) < 0.005);
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer preserves blend add when combined with outer_glow effects and opacity") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_test_blend_effects";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", R"(name: blend_effects
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 120px
+  background: #ff334b
+nodes:
+  // 1. Control: blend add WITHOUT effects (blue #0044ff over red #ff334b -> magenta #ff77ff)
+  - id: ring_ctrl
+    type: circle
+    x: 20px
+    y: 20px
+    r: 35px
+    blend: add
+    fill: none
+    stroke:
+      color: #0044ff
+      width: 12px
+
+  // 2. blend add + outer_glow (solid color) at opacity 1.0
+  - id: ring_glow_100
+    type: circle
+    x: 115px
+    y: 20px
+    r: 35px
+    blend: add
+    opacity: 1.0
+    fill: none
+    stroke:
+      color: #0044ff
+      width: 12px
+    effects:
+      - type: outer_glow
+        color: #002244
+        opacity: 0.8
+        blur: 8px
+
+  // 3. blend add + outer_glow (color: self) at opacity 0.5
+  - id: ring_glow_50
+    type: circle
+    x: 210px
+    y: 20px
+    r: 35px
+    blend: add
+    opacity: 0.5
+    fill: none
+    stroke:
+      color: #0044ff
+      width: 12px
+    effects:
+      - type: outer_glow
+        color: self
+        opacity: 0.8
+        blur: 8px
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+    auto img = render::render_scene(session, ev.value());
+    REQUIRE(img.ok());
+
+    // Sample right side of each ring stroke (x = cx + r, y = cy = 55)
+    const auto ctrl = sample_pixel(img.value(), 90, 55);
+    const auto g100 = sample_pixel(img.value(), 185, 55);
+    const auto g50 = sample_pixel(img.value(), 280, 55);
+
+    CAPTURE(static_cast<int>(ctrl.r));
+    CAPTURE(static_cast<int>(ctrl.g));
+    CAPTURE(static_cast<int>(ctrl.b));
+    CAPTURE(static_cast<int>(g100.r));
+    CAPTURE(static_cast<int>(g100.g));
+    CAPTURE(static_cast<int>(g100.b));
+    CAPTURE(static_cast<int>(g50.r));
+    CAPTURE(static_cast<int>(g50.g));
+    CAPTURE(static_cast<int>(g50.b));
+
+    // Additive #0044ff over #ff334b = (255, 119, 255). Normal would drop R toward 0!
+    CHECK(ctrl.r >= 245);
+    CHECK(ctrl.g >= 110);
+    CHECK(ctrl.b >= 245);
+
+    CHECK(g100.r >= 245);
+    CHECK(g100.g >= 110);
+    CHECK(g100.b >= 245);
+
+    // At opacity 0.5, additive interpolates dst (255, 51, 75) toward clamped sum (255, 119, 255)
+    // -> (255, 85, 165). Normal would darken R toward ~128!
+    CHECK(g50.r >= 245);
+    CHECK(g50.g >= 80);
+    CHECK(g50.b >= 160);
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}

@@ -1125,10 +1125,12 @@ tvg::Paint* build_node_paint(RenderContext& ctx, const eval::EvaluatedNode& node
     // the paint's own transform), and Paint::transform() replaces any prior transform on a Picture.
     // Additionally, ThorVG's SW shape rasterizer (_rasterBlendingRect/_rasterBlendingRle) ignores
     // fill alpha & node opacity during non-Normal blend modes, whereas Scene composition properly
-    // interpolates blended pixels by `opacity * A(src)`. Wrapping non-Scene blended paints in a
-    // Scene routes them through the alpha-correct Scene compositor without modifying thirdparty/.
+    // interpolates blended pixels by `opacity * A(src)`. Wrapping non-Scene blended paints — and
+    // effect scenes — in an outer Scene routes them through the alpha-correct Scene compositor
+    // and isolates PostProcessing from Blending without modifying thirdparty/.
     const bool needs_blend_scene =
-        (node.blend != ir::BlendMode::Normal) && (paint->type() != tvg::Type::Scene);
+        (node.blend != ir::BlendMode::Normal) &&
+        (paint->type() != tvg::Type::Scene || !node.effects.empty());
     if (needs_transform_wrapper || needs_blend_scene) {
         if (auto* xform_scene = tvg::Scene::gen()) {
             xform_scene->add(paint);
