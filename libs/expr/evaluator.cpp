@@ -1,6 +1,7 @@
 #include "expr/evaluator.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1365,6 +1366,15 @@ Result<std::string> eval_interpolated_string(std::string_view text, const Source
         return Result<std::string>::err(std::move(diags));
     }
     return Result<std::string>::ok(std::move(out), std::move(diags));
+}
+
+std::span<const std::string_view> all_expression_functions() noexcept {
+    static constexpr std::array<std::string_view, 23> kFunctions = {{
+        "abs",  "round", "floor", "ceil",  "min",     "max",     "clamp", "lerp",
+        "sin",  "cos",   "tan",   "sqrt",  "pow",     "atan2",   "if",    "choose",
+        "rgb",  "rgba",  "hsl",   "alpha", "darken",  "lighten", "mix",
+    }};
+    return kFunctions;
 }
 
 } // namespace codlustrator::expr

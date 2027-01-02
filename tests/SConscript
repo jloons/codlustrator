@@ -31,6 +31,7 @@ test_bin = env.Program(
         "test_smoke.cpp",
         "test_diagnostics.cpp",
         "test_toon.cpp",
+        "test_codec.cpp",
         "test_loader.cpp",
         "test_expr.cpp",
         "test_fonts.cpp",
