@@ -73,6 +73,7 @@ This document establishes the engineering standards for **codlustrator**. All co
   - Diagnostics must carry structured `SourceSpan { file, line, col }`, severity (`error`, `warning`, `note`), and clear actionable messages formatted like compiler diagnostics (`file:line:col: error: ...`).
   - Validators should collect and report multiple diagnostics in a single pass whenever safe.
 - **Zero-warning policy:** First-party code compiles with `-Wall -Wextra` (and `-Wpedantic` where practical) and must emit zero warnings.
+- **Clang 14+ portability (Debian 12 release target):** Portable Linux release binaries are built on Debian 12 (`bookworm`, Clang 14). Never capture structured bindings (`auto [a, b] = ...`) inside lambdas or `doctest` message macros (`CHECK_MESSAGE`, `REQUIRE_MESSAGE`, `WARN_MESSAGE`, `INFO`, `CAPTURE`), which expand to lambdas internally — Clang < 16 rejects capturing structured bindings (`reference to local binding '...' declared in enclosing function`). Unpack `.first`/`.second` (or struct fields) into regular local variables instead.
 
 ---
 
@@ -94,6 +95,7 @@ This document establishes the engineering standards for **codlustrator**. All co
 - **Framework:** `doctest` (single-header MIT, vendored in `thirdparty/doctest/`).
 - **Mandatory coverage:** Every new module, parser feature, expression operator, anchor rule, or renderer capability in `libs/` or `core/` must add corresponding tests in `tests/`.
 - **Verification gate:** `scons test` must build cleanly and pass all tests under **ASan + UBSan** with zero memory leaks or undefined behavior before a stage or feature is considered done.
+- **Clang 14 compatibility in `doctest` macros:** Never reference structured bindings (`auto [a, b]`) inside `CHECK_MESSAGE`, `REQUIRE_MESSAGE`, `WARN_MESSAGE`, `INFO`, or `CAPTURE` — they expand to lambdas, which fail to compile on the Debian 12 / Clang 14 portable Linux CI target. Bind regular local variables instead.
 
 ---
 
@@ -119,7 +121,6 @@ This document establishes the engineering standards for **codlustrator**. All co
   1. Bind all new `.toon` enums, fields, and animatable properties in `core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}` and register CLI commands/flags in `cli/cli_registry.cpp`.
   2. Run `scons && python3 scripts/sync_docs.py && scons && scons test` (the second `scons` re-embeds updated `skills/codlustrator/SKILL.md` into `embedded_guides.h`) and confirm zero anti-drift or test failures.
   3. Review and update affected narrative prose (workflow, recipes, behavioral gotchas not covered by generated blocks) in `skills/codlustrator/SKILL.md`, `AGENTS.template.md`, `docs/language.md`, `cli/docs/cli.md`, `README.md`, `docs/architecture.md`, and module `docs/`.
-  3. Review and update affected prose in `skills/codlustrator/SKILL.md`, `AGENTS.template.md`, `docs/language.md`, `cli/docs/cli.md`, `README.md`, `docs/architecture.md`, and module `docs/`.
 
 ---
 

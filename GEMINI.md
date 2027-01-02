@@ -14,6 +14,7 @@ This document defines the mandatory operating instructions for AI agents collabo
    - Target **C++20** compiled with **Clang**.
    - Use strict RAII (no raw owning `new`/`delete`).
    - Do **not** use C++ exceptions in `core/` or `libs/` (`-fno-exceptions`). Return `Result<T, Diagnostics>` with exact `SourceSpan` (`file:line:col`) and accumulate multiple diagnostics when possible.
+   - **Clang 14+ portability:** Portable Linux CI/release builds use Debian 12 (Clang 14). Never capture structured bindings (`auto [a, b]`) in lambdas or `doctest` message macros (`CHECK_MESSAGE`, `REQUIRE_MESSAGE`, `WARN_MESSAGE`, `INFO`, `CAPTURE`); unpack into regular local variables instead.
    - Format all C/C++ changes with `.clang-format`.
 5. **Build & Sanitizers:**
    - Use **SCons** with out-of-tree outputs under `build/` only. Never leave object files, archives, or binaries in the source tree.
