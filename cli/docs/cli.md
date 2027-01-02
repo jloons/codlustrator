@@ -78,10 +78,12 @@ Evaluates the scene and writes artboard metadata, dot-qualified hierarchical wor
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
 ### `codlustrator bake [entry] -o <out.toon>`
-Evaluates the target scene (or subtree `--node <qualified_id>`) at `--time <t>`, flattens deformed shapes, splines, composed segments, and expanded patterns into compact normalized cubic Bézier `type: path` nodes (`d: "M ... C ... Z"`), strips `deform:`, and writes a standalone round-trip parseable `kind: scene` or `kind: component` `.toon` file atomically. Always requires `-o`/`--out` and never mutates source `.toon` files in-place.
+Evaluates the target scene (or subtree `--node <qualified_id>`) at `--time <t>`, flattens deformed shapes, splines, composed segments, and expanded patterns into compact normalized cubic Bézier `type: path` nodes (`d: "M ... C ... Z"`), strips `deform:`, and writes standalone round-trip parseable `.toon` output atomically. Always requires `-o`/`--out`, never mutates source `.toon` files in-place, and prints only a concise summary line to `stdout`. By default, preserves modular component boundaries (`use:` and multi-instance `pattern:` items) as deduplicated, self-contained `kind: component` files under `<out_stem>/` referenced via relative `./` imports.
 - `-o, --out <path>`: Output baked `.toon` file path (required)
 - `--node <qualified_id>`: Bake a single node or subtree as a standalone `kind: component`
 - `--bake-strokes`: Materialize expanded brush strokes into concrete filled `type: path` nodes
+- `--flat`: Emit a single monolithic `.toon` file instead of modular component files (mutually exclusive with `--keep-refs`)
+- `--keep-refs`: Opt-in: preserve original `type: use` references (`@art/...`) for subcomponents proven unmodified by deformers, overrides, or dynamic subtrees (mutually exclusive with `--flat`)
 - `--time <t>`: Evaluate scene at animation timestamp `t` before baking
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
@@ -114,7 +116,7 @@ Prints the live `.toon` schema and CLI reference compiled into the binary direct
 | `check` | `codlustrator check [entry] [options]` | `--all`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Validate project schemas, imports, params, and anchors |
 | `render` | `codlustrator render [entry] [options]` | `--out`, `--all`, `--time`, `--fps`, `--frames-dir`, `--storyboard`, `--scale`, `--debug-anchors`, `--debug-mesh`, `--debug-grid`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Compile entry scene(s) to PNG, GIF, frames, or storyboard |
 | `inspect` | `codlustrator inspect [entry] [options]` | `--format`, `--anchors`, `--details`, `--depth`, `--filter`, `--summary`, `--check-bounds`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Print evaluated bounding boxes, details, and anchors (TOON/JSON) |
-| `bake` | `codlustrator bake [entry] -o <out.toon> [options]` | `--out`, `--node`, `--bake-strokes`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Bake deformed/parametric scene or subtree to standalone .toon |
+| `bake` | `codlustrator bake [entry] -o <out.toon> [options]` | `--out`, `--node`, `--bake-strokes`, `--flat`, `--keep-refs`, `--time`, `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline` | Bake deformed/parametric scene or subtree to modular .toon |
 | `brushes` | `codlustrator brushes [options]` | `--tag`, `--medium`, `--project`, `--format` | Discover @std/brushes/*, local brushes/, and deps brushes |
 | `deps` | `codlustrator deps <sync|update> [alias] [-p/--project <dir>]` | `--project` | Sync or update remote Git dependencies and lockfile |
 | `guide` | `codlustrator guide` | — | Print compact .toon language & AI workflow guide |
