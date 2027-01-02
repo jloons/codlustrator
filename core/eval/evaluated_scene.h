@@ -406,6 +406,17 @@ struct EvaluatedMeshVertex {
     Vec2 world_pos{};
 };
 
+struct BakeProvenance {
+    std::string canonical_use_ref;     // Canonical "@art/..." or "@dep/..." ref for `use` nodes
+    std::string source_stem;           // Clean stem for naming extracted components (e.g. "leaf")
+    bool has_explicit_bounds = false;  // Component declared explicit `bounds: { width, height }`
+    bool has_own_deform = false;       // Node itself declared `deform:`
+    bool deformed_by_ancestor = false; // An ancestor `deform:` mutated this subtree
+    bool has_use_overrides = false;    // `use:` passed `with:` or `slots:`
+    bool has_dynamic_subtree = false;  // Subtree contains deform, pattern, overrides, or dynamics
+    bool has_expanded_brush = false;   // Subtree contains an expanded brush stroke
+};
+
 struct EvaluatedNode {
     using Payload =
         std::variant<EvaluatedRect, EvaluatedCircle, EvaluatedEllipse, EvaluatedLine,
@@ -426,6 +437,7 @@ struct EvaluatedNode {
     std::vector<EvaluatedAnchor> anchors;
     std::optional<EvaluatedPathSample> path_sample;
     std::vector<EvaluatedMeshVertex> mesh_vertices;
+    BakeProvenance provenance;
     Payload payload;
 
     const EvaluatedNode* find_by_id(std::string_view target_id) const noexcept {

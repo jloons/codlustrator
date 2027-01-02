@@ -5309,6 +5309,29 @@ private:
                         arena_[my_idx].comp_scope_snapshot = comp_scope;
                         arena_[my_idx].node.payload = std::move(eg);
 
+                        {
+                            auto& prov = arena_[my_idx].node.provenance;
+                            prov.has_explicit_bounds = has_explicit;
+                            prov.has_use_overrides = !use->with.empty() || !use->slots.empty();
+                            prov.source_stem = fs::path(comp->second->canonical_id).stem().string();
+                            if (comp->first == &root_project_) {
+                                prov.canonical_use_ref = "@art/" + comp->second->canonical_id;
+                            } else {
+                                for (const auto& [alias, proj_ptr] : projects_) {
+                                    if (proj_ptr == comp->first) {
+                                        prov.canonical_use_ref =
+                                            "@" + alias + "/" + comp->second->canonical_id;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!comp->second->params.empty() ||
+                                comp->second->timeline.has_value() ||
+                                options_.palette_override.has_value() || !scope.tracks.empty()) {
+                                prov.has_dynamic_subtree = true;
+                            }
+                        }
+
                         std::vector<size_t> ch =
                             build_arena_list(comp->second->nodes, comp_scope, my_idx, depth + 1);
                         for (size_t cidx : ch) {
@@ -6173,6 +6196,7 @@ private:
                     ep.stroke = std::move(base_stroke);
                     const WorldBounds lb = compute_path_commands_bounds(ep.commands);
                     arena_[idx].node.local_bounds = lb;
+                    arena_[idx].node.provenance.has_own_deform = true;
                     arena_[idx].node.payload = std::move(ep);
                     if (!arena_[idx].custom_anchor_irs.empty()) {
                         arena_[idx].node.anchors.clear();
@@ -6180,6 +6204,7 @@ private:
                                             arena_[idx].node.anchors);
                     }
                 } else if (std::holds_alternative<EvaluatedGroup>(arena_[idx].node.payload)) {
+                    arena_[idx].node.provenance.has_own_deform = true;
                     // Ensure all descendant geometry is resolved first.
                     std::function<void(size_t)> resolve_sub = [&](size_t cidx) {
                         resolve_geometry(cidx);
@@ -6188,6 +6213,12 @@ private:
                     };
                     const auto root_ch = arena_[idx].child_indices;
                     for (size_t cidx : root_ch) resolve_sub(cidx);
+
+                    std::function<void(size_t)> mark_deformed = [&](size_t cidx) {
+                        arena_[cidx].node.provenance.deformed_by_ancestor = true;
+                        for (size_t gc : arena_[cidx].child_indices) mark_deformed(gc);
+                    };
+                    for (size_t cidx : arena_[idx].child_indices) mark_deformed(cidx);
 
                     // Compute group undeformed bounds in group-local space.
                     WorldBounds group_b{};
@@ -6664,10 +6695,54 @@ private:
 
     EvaluatedNode materialize_arena_node(size_t idx) {
         EvaluatedNode out = std::move(arena_[idx].node);
+        auto node_has_expanded_brush = [](const EvaluatedNode::Payload& payload) -> bool {
+            auto chk = [](const std::optional<EvaluatedStroke>& s) {
+                return s.has_value() && s->has_expanded_path && !s->expanded_commands.empty();
+            };
+            if (const auto* r = std::get_if<EvaluatedRect>(&payload)) return chk(r->stroke);
+            if (const auto* c = std::get_if<EvaluatedCircle>(&payload)) return chk(c->stroke);
+            if (const auto* e = std::get_if<EvaluatedEllipse>(&payload)) return chk(e->stroke);
+            if (const auto* l = std::get_if<EvaluatedLine>(&payload)) return chk(l->stroke);
+            if (const auto* p = std::get_if<EvaluatedPolygon>(&payload)) return chk(p->stroke);
+            if (const auto* pa = std::get_if<EvaluatedPath>(&payload)) return chk(pa->stroke);
+            if (const auto* t = std::get_if<EvaluatedText>(&payload)) return chk(t->stroke);
+            return false;
+        };
+
+        if (out.provenance.has_own_deform || out.provenance.deformed_by_ancestor ||
+            out.provenance.has_use_overrides || out.type_name == "pattern") {
+            out.provenance.has_dynamic_subtree = true;
+        }
+        if (node_has_expanded_brush(out.payload)) {
+            out.provenance.has_expanded_brush = true;
+        }
+        if (out.clip_node) {
+            if (out.clip_node->provenance.has_dynamic_subtree) {
+                out.provenance.has_dynamic_subtree = true;
+            }
+            if (out.clip_node->provenance.has_expanded_brush) {
+                out.provenance.has_expanded_brush = true;
+            }
+        }
+        if (out.mask && out.mask->node) {
+            if (out.mask->node->provenance.has_dynamic_subtree) {
+                out.provenance.has_dynamic_subtree = true;
+            }
+            if (out.mask->node->provenance.has_expanded_brush) {
+                out.provenance.has_expanded_brush = true;
+            }
+        }
         if (auto* g = std::get_if<EvaluatedGroup>(&out.payload)) {
             g->children.reserve(arena_[idx].child_indices.size());
             for (size_t cidx : arena_[idx].child_indices) {
-                g->children.push_back(materialize_arena_node(cidx));
+                EvaluatedNode child = materialize_arena_node(cidx);
+                if (child.provenance.has_dynamic_subtree) {
+                    out.provenance.has_dynamic_subtree = true;
+                }
+                if (child.provenance.has_expanded_brush) {
+                    out.provenance.has_expanded_brush = true;
+                }
+                g->children.push_back(std::move(child));
             }
         }
         return out;

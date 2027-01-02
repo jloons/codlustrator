@@ -3046,3 +3046,133 @@ timeline:
         CHECK(emsg.find("E416") != std::string::npos);
     }
 }
+
+TEST_CASE("Direct deform on pattern, nested pattern/deform, and bake provenance") {
+    TempProject tmp("pattern_deform_provenance");
+    tmp.write_file("project.toon", "name: pat-def-prov\nentries:\n  default: @art/main\n");
+    tmp.write_file("art/parts/petal.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: blade
+    type: rect
+    width: 24px
+    height: 12px
+    rx: 4px
+    fill: #ff5588
+)");
+    tmp.write_file("art/parts/center.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: core
+    type: circle
+    x: 6px
+    y: 0px
+    r: 6px
+    fill: #ffcc00
+)");
+    tmp.write_file("art/parts/flower.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: petal
+    type: use
+    ref: ./petal
+  - id: center
+    type: use
+    ref: ./center
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 400px, height: 300px }
+nodes:
+  - id: clean_flower
+    type: use
+    ref: @art/parts/flower
+    x: 20px
+    y: 20px
+  - id: bent_row
+    type: pattern
+    mode: linear
+    x: 20px
+    y: 80px
+    count: 3
+    step: [50px, 0px]
+    deform:
+      - type: bend
+        angle: 35deg
+    node:
+      type: use
+      ref: @art/parts/flower
+  - id: nested_grid
+    type: pattern
+    mode: linear
+    x: 20px
+    y: 160px
+    count: 2
+    step: [0px, 40px]
+    deform:
+      - type: wave
+        amplitude: 8px
+        frequency: 1
+    node:
+      type: pattern
+      mode: linear
+      count: 2
+      step: [40px, 0px]
+      node:
+        type: rect
+        width: 24px
+        height: 16px
+        fill: #33aaff
+        deform:
+          - type: taper
+            amount: 0.25
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto& scene = ev.value();
+    const auto* clean = scene.find_by_id("clean_flower");
+    REQUIRE(clean != nullptr);
+    CHECK(clean->provenance.canonical_use_ref == "@art/parts/flower");
+    CHECK(clean->provenance.source_stem == "flower");
+    CHECK_FALSE(clean->provenance.has_own_deform);
+    CHECK_FALSE(clean->provenance.deformed_by_ancestor);
+    CHECK_FALSE(clean->provenance.has_dynamic_subtree);
+
+    const auto* clean_petal = scene.find_by_id("clean_flower.petal");
+    REQUIRE(clean_petal != nullptr);
+    CHECK(clean_petal->provenance.canonical_use_ref == "@art/parts/petal");
+    CHECK_FALSE(clean_petal->provenance.deformed_by_ancestor);
+    CHECK_FALSE(clean_petal->provenance.has_dynamic_subtree);
+
+    const auto* bent = scene.find_by_id("bent_row");
+    REQUIRE(bent != nullptr);
+    CHECK(bent->provenance.has_own_deform);
+    CHECK(bent->provenance.has_dynamic_subtree);
+
+    const auto* bent_inst0 = scene.find_by_id("bent_row.0");
+    REQUIRE(bent_inst0 != nullptr);
+    CHECK(bent_inst0->provenance.canonical_use_ref == "@art/parts/flower");
+    CHECK(bent_inst0->provenance.deformed_by_ancestor);
+    CHECK(bent_inst0->provenance.has_dynamic_subtree);
+
+    const auto* bent_petal0 = scene.find_by_id("bent_row.0.petal");
+    REQUIRE(bent_petal0 != nullptr);
+    CHECK(bent_petal0->provenance.canonical_use_ref == "@art/parts/petal");
+    CHECK(bent_petal0->provenance.deformed_by_ancestor);
+    CHECK(bent_petal0->provenance.has_dynamic_subtree);
+
+    const auto* nested = scene.find_by_id("nested_grid");
+    REQUIRE(nested != nullptr);
+    CHECK(nested->provenance.has_own_deform);
+    const auto* nested_leaf = scene.find_by_id("nested_grid.1.1");
+    REQUIRE(nested_leaf != nullptr);
+    CHECK(nested_leaf->provenance.has_own_deform);
+    CHECK(nested_leaf->provenance.deformed_by_ancestor);
+    CHECK(std::holds_alternative<eval::EvaluatedPath>(nested_leaf->payload));
+}
