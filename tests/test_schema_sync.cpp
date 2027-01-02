@@ -480,7 +480,9 @@ TEST_CASE("Anti-drift: Structural parity across codecs, animatables, enums, expr
     // 3. Bidirectional animatable parity across codecs, validators, and ANIMATABLE_REFERENCE
     const std::string anim_md = schema::format_animatable_markdown_reference();
     bool saw_use = false;
-    for (const auto& [ntype, prop] : schema::all_animatable_pairs()) {
+    for (const auto& entry : schema::all_animatable_pairs()) {
+        const std::string_view ntype = entry.first;
+        const std::string_view prop = entry.second;
         if (ntype == "use") saw_use = true;
         CHECK_MESSAGE(schema::is_animatable_on_node(ntype, prop),
                       "pair not animatable: " << ntype << "." << prop);
