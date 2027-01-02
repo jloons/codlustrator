@@ -379,10 +379,15 @@ std::vector<toon::FieldBinding<ir::BrushIR, DecodeContext>> make_brush_entry_bin
                       "Canonical tags (or declared in custom_tags)")
         .schema_field("custom_tags", "StringList", false, false,
                       "Optional local custom tag declarations")
-        .schema_field("recommended_width", "Range2", false, false, "[min, max] width hint in px")
+        .schema_field("recommended_width", "Range2", false, false,
+                      "[min, max] width hint in px (e.g. [4, 16] or [4px, 16px])")
         .schema_field("description", "String")
-        .schema_field("variants", "VariantList", false, false, "Optional organic variant pool")
-        .schema_field("profile", "Table", false, false, "profile[N]{t,width} or {t,left,right}")
+        .schema_field("variants", "VariantList", false, false,
+                      "Optional organic variant pool (mutually exclusive with top-level "
+                      "profile/silhouette)")
+        .schema_field("profile", "Table", false, false,
+                      "profile[N]{t,width} or {t,left,right} (total=(left+right)*width; left = "
+                      "screen-space left normal)")
         .schema_field("interpolation", "String", false, false, "smooth | linear (default smooth)")
         .schema_field("nib_angle", "Angle", false, false, "Calligraphic nib angle (default 45deg)")
         .schema_field("roundness", "Number", false, false, "Calligraphic nib roundness 0.05..1.0")
@@ -807,14 +812,40 @@ std::vector<std::string> parse_string_list(const toon::DocNode& node, std::strin
 
 std::optional<std::pair<double, double>> parse_recommended_width(const toon::DocNode& node,
                                                                  Diagnostics& diags) {
-    if (!node.is_array() || node.as_array().size() != 2 || !node.as_array()[0].is_number() ||
-        !node.as_array()[1].is_number()) {
-        diags.add_error("E221", "'recommended_width' must be a 2-number array [min, max]",
+    auto parse_px_num = [](const toon::DocNode& item) -> std::optional<double> {
+        if (item.is_number()) return item.as_number();
+        if (item.is_string()) {
+            std::string_view sv = item.as_string();
+            while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+            while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) sv.remove_suffix(1);
+            if (!sv.ends_with("px")) return std::nullopt;
+            sv.remove_suffix(2);
+            if (sv.empty()) return std::nullopt;
+            std::string buf(sv);
+            char* endp = nullptr;
+            const double val = std::strtod(buf.c_str(), &endp);
+            if (endp != buf.c_str() + buf.size() || !std::isfinite(val)) return std::nullopt;
+            return val;
+        }
+        return std::nullopt;
+    };
+
+    if (!node.is_array() || node.as_array().size() != 2) {
+        diags.add_error("E221",
+                        "'recommended_width' must be a 2-value array [min, max] (numbers or px)",
                         node.span);
         return std::nullopt;
     }
-    const double mn = node.as_array()[0].as_number();
-    const double mx = node.as_array()[1].as_number();
+    const auto mn_opt = parse_px_num(node.as_array()[0]);
+    const auto mx_opt = parse_px_num(node.as_array()[1]);
+    if (!mn_opt.has_value() || !mx_opt.has_value()) {
+        diags.add_error("E221",
+                        "'recommended_width' must be a 2-value array [min, max] (numbers or px)",
+                        node.span);
+        return std::nullopt;
+    }
+    const double mn = *mn_opt;
+    const double mx = *mx_opt;
     if (mn <= 0.0 || mx < mn) {
         diags.add_error("E221", "'recommended_width' requires 0 < min <= max", node.span);
         return std::nullopt;
@@ -1233,7 +1264,8 @@ const toon::ObjectCodec<ir::FontDeclIR, DecodeContext>& font_file_codec() {
             .hint_fn(suggest_schema_key_hint)
             .tag("kind", "font", "'font'")
             .enum_field("source", &ir::FontDeclIR::source, kFontSourceSpec, "E203", true)
-            .schema_field("path", "String")
+            .schema_field("path", "String", false, false,
+                          "Static .ttf/.otf font path (variable fonts are not instanced)")
             .schema_field("family", "String")
             .schema_field("weight", "Int")
             .schema_field("italic", "Bool");
@@ -1261,7 +1293,8 @@ const toon::ObjectCodec<ir::FontDeclIR, DecodeContext>& font_row_codec() {
             .hint_fn(suggest_schema_key_hint)
             .schema_field("id", "String", true, false)
             .enum_field("source", &ir::FontDeclIR::source, kFontSourceSpec, "E203", true)
-            .schema_field("path", "String")
+            .schema_field("path", "String", false, false,
+                          "Static .ttf/.otf font path (variable fonts are not instanced)")
             .schema_field("family", "String")
             .schema_field("weight", "Int")
             .schema_field("italic", "Bool");
@@ -1313,8 +1346,8 @@ const toon::ObjectCodec<ir::GraphicIR, DecodeContext>& graphic_codec(ir::Graphic
                           "Explicit { width, height } or 'auto' to derive tightly from evaluated "
                           "child geometry")
             .schema_field("anchors", "Object", false, false,
-                          "Custom [x, y] coordinates are relative to local_bounds top-left (use "
-                          "[50%, 50%] for center)")
+                          "Custom [x, y] coordinates relative to local_bounds top-left ([50%, 50%] "
+                          "for center); supports expressions [$px, $py] and $point_var")
             .schema_field("nodes", "NodeList");
         return c;
     }();
@@ -1910,7 +1943,8 @@ const toon::ObjectCodec<ir::LinearGradientIR, DecodeContext>& linear_gradient_co
                    [](const toon::DocNode& n, DecodeContext&, Diagnostics&) {
                        return std::optional<ir::AngleProp>(parse_angle_prop(n));
                    },
-                   "Angle", false, true, "0deg = +X (right), 90deg = +Y (down), clockwise")
+                   "Angle", false, true,
+                   "0deg = +X (right), 90deg = +Y (down, differs from CSS 180deg), clockwise")
             .vec2_field("from", &ir::LinearGradientIR::from_x, &ir::LinearGradientIR::from_y,
                         [](const toon::DocNode& n, std::string_view label,
                            std::optional<ir::LengthProp>& ox, std::optional<ir::LengthProp>& oy,
@@ -2037,7 +2071,8 @@ const toon::ObjectCodec<ir::ConicGradientIR, DecodeContext>& conic_gradient_code
                    [](const toon::DocNode& n, DecodeContext&, Diagnostics&) {
                        return std::optional<ir::AngleProp>(parse_angle_prop(n));
                    },
-                   "Angle", false, true, "0deg = +X (right), 90deg = +Y (down), clockwise")
+                   "Angle", false, true,
+                   "0deg = +X (right), 90deg = +Y (down, differs from CSS 180deg), clockwise")
             .schema_field("stops", "Table", true, false, "stops[N]{offset,color}:")
             .validate([](const toon::DocNode& obj, ir::ConicGradientIR& out, DecodeContext&,
                          Diagnostics& d) { out.stops = parse_gradient_stops(obj, d); });
@@ -2756,7 +2791,8 @@ const toon::ObjectCodec<ir::NodeIR, DecodeContext>& path_node_codec() {
         c.hint_fn(suggest_schema_key_hint)
             .include_fields(make_common_node_fields())
             .schema_field("d", "String", false, false,
-                          "SVG path string (mutually exclusive with commands/points/segments)")
+                          "SVG path string (use 'Z' to close; 'closed:' is only for "
+                          "'points'/'segments')")
             .schema_field("commands", "Table", false, false,
                           "Explicit M/L/C/Z table (mutually exclusive with d/points/segments)")
             .schema_field("points", "Table|PointList", false, false,

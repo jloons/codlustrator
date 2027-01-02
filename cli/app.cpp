@@ -1054,10 +1054,41 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
         });
     }
 
+    std::vector<std::string> all_tags;
+    {
+        const auto canon_tags = ir::all_brush_tags();
+        all_tags.reserve(canon_tags.size());
+        for (const auto& t : canon_tags) all_tags.emplace_back(t);
+    }
+    auto add_header_tag = [&](const std::string& t) {
+        if (!t.empty() && std::find(all_tags.begin(), all_tags.end(), t) == all_tags.end()) {
+            all_tags.push_back(t);
+        }
+    };
+    auto merge_tags = [&](const std::vector<std::string>& base,
+                          const std::vector<std::string>& custom) {
+        std::vector<std::string> out_tags;
+        out_tags.reserve(base.size() + custom.size());
+        for (const auto& t : base) {
+            if (!t.empty() && std::find(out_tags.begin(), out_tags.end(), t) == out_tags.end()) {
+                out_tags.push_back(t);
+            }
+            add_header_tag(t);
+        }
+        for (const auto& t : custom) {
+            if (!t.empty() && std::find(out_tags.begin(), out_tags.end(), t) == out_tags.end()) {
+                out_tags.push_back(t);
+            }
+            add_header_tag(t);
+        }
+        return out_tags;
+    };
+
     auto append_project_brushes = [&](const ir::ProjectIR& proj, const std::string& alias) {
         const std::string prefix = alias.empty() ? "@brushes/" : ("@" + alias + "/brushes/");
         for (const auto& b : proj.brushes) {
-            if (!matches(b.medium, b.tags)) continue;
+            auto combined = merge_tags(b.tags, b.custom_tags);
+            if (!matches(b.medium, combined)) continue;
             rows.push_back(BrushRow{
                 prefix + b.id,
                 "brush",
@@ -1065,11 +1096,12 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
                 std::string(ir::brush_medium_name(b.medium)),
                 std::max<size_t>(1, b.variants.size()),
                 fmt_rw(b.recommended_width),
-                b.tags,
+                std::move(combined),
             });
         }
         for (const auto& g : proj.brush_groups) {
-            if (!matches(g.medium, g.tags)) continue;
+            auto combined = merge_tags(g.tags, g.custom_tags);
+            if (!matches(g.medium, combined)) continue;
             rows.push_back(BrushRow{
                 prefix + g.id,
                 "brush_group",
@@ -1077,7 +1109,7 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
                 g.medium ? std::string(ir::brush_medium_name(*g.medium)) : "mixed",
                 g.brushes.size(),
                 fmt_rw(g.recommended_width),
-                g.tags,
+                std::move(combined),
             });
         }
     };
@@ -1125,10 +1157,9 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
             out << json_escape_str(meds[i]);
         }
         out << "],\n  \"tags\": [";
-        const auto tags = ir::all_brush_tags();
-        for (size_t i = 0; i < tags.size(); ++i) {
+        for (size_t i = 0; i < all_tags.size(); ++i) {
             if (i > 0) out << ", ";
-            out << json_escape_str(tags[i]);
+            out << json_escape_str(all_tags[i]);
         }
         out << "],\n  \"brushes\": [\n";
         for (size_t i = 0; i < rows.size(); ++i) {
@@ -1157,10 +1188,9 @@ int cmd_brushes(const std::vector<std::string_view>& args, std::ostream& out, st
         out << meds[i];
     }
     out << "]\ntags: [";
-    const auto tags = ir::all_brush_tags();
-    for (size_t i = 0; i < tags.size(); ++i) {
+    for (size_t i = 0; i < all_tags.size(); ++i) {
         if (i > 0) out << ", ";
-        out << tags[i];
+        out << all_tags[i];
     }
     out << "]\nbrushes[" << rows.size() << "]{ref,kind,type,medium,variants,recommended_width,tags}:\n";
     for (const auto& r : rows) {

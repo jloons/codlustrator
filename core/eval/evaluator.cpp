@@ -763,10 +763,13 @@ public:
 
         // 2. Resolve entry graphic (supports short names from manifest.entries, @art/..., or canonical IDs).
         std::string entry_ref = options_.entry;
+        const bool entry_from_cli = !options_.entry.empty();
+        bool entry_matched_manifest = false;
         if (entry_ref.empty()) {
             for (const auto& e : root_project_.manifest.entries) {
                 if (e.key == "default") {
                     entry_ref = e.value;
+                    entry_matched_manifest = true;
                     break;
                 }
             }
@@ -774,6 +777,7 @@ public:
             for (const auto& e : root_project_.manifest.entries) {
                 if (e.key == entry_ref) {
                     entry_ref = e.value;
+                    entry_matched_manifest = true;
                     break;
                 }
             }
@@ -784,7 +788,9 @@ public:
             return Result<EvaluatedScene>::err(std::move(diags_));
         }
 
-        auto entry_graphic = resolve_graphic_ref(root_project_, "", entry_ref, root_project_.manifest.span);
+        const SourceSpan entry_span =
+            (entry_from_cli && !entry_matched_manifest) ? SourceSpan{} : root_project_.manifest.span;
+        auto entry_graphic = resolve_graphic_ref(root_project_, "", entry_ref, entry_span);
         if (!entry_graphic.has_value()) {
             return Result<EvaluatedScene>::err(std::move(diags_));
         }
@@ -985,6 +991,7 @@ public:
         polymesh_vertices_.clear();
         path_point_ids_.clear();
         node_deform_meta_.clear();
+        warned_system_fonts_.clear();
         std::vector<size_t> root_indices =
             build_arena_list(render_graphic->nodes, root_scope, kInvalidArenaIdx, 0);
         for (size_t idx : root_indices) {
@@ -1215,7 +1222,16 @@ private:
         if (const auto* g = current_proj.find_graphic(ref_text)) {
             return std::make_pair(&current_proj, g);
         }
-        diags_.add_error("E400", "unknown graphic '" + std::string(ref_text) + "'", span);
+        std::string msg = "unknown graphic '" + std::string(ref_text) + "'";
+        if (!ref_text.starts_with("@") &&
+            (ref_text.ends_with(".toon") || ref_text.find('/') != std::string_view::npos)) {
+            std::string sug(ref_text);
+            if (sug.starts_with("./")) sug.erase(0, 2);
+            if (sug.ends_with(".toon")) sug.resize(sug.size() - 5);
+            msg += " (hint: pass an entry name from project.toon or a resource ref like '@" + sug +
+                   "', not a file path)";
+        }
+        diags_.add_error("E400", std::move(msg), span);
         return std::nullopt;
     }
 
@@ -3904,7 +3920,15 @@ private:
             if (!p) return {};
             const auto* fdecl = p->find_font(parsed.value().resource_id);
             if (!fdecl) {
-                diags_.add_error("E310", "unknown font '" + std::string(font_ref) + "'", span);
+                std::string msg = "unknown font '" + std::string(font_ref) + "'";
+                const std::string prefix = parsed.value().resource_id + ".";
+                for (const auto& fc : p->fonts) {
+                    if (fc.id.starts_with(prefix)) {
+                        msg += " (did you mean '@fonts/" + fc.id + "'?)";
+                        break;
+                    }
+                }
+                diags_.add_error("E310", std::move(msg), span);
                 return {};
             }
             if (fdecl->source == ir::FontSource::File) {
@@ -3914,7 +3938,22 @@ private:
             }
             auto r = font_resolver_.resolve_system_font(fdecl->family, fdecl->weight, fdecl->italic,
                                                         span, options_.strict);
-            diags_.append(r.take_diagnostics());
+            if (r.diagnostics().has_errors()) {
+                diags_.append(r.take_diagnostics());
+            } else {
+                const std::string fam_key = fdecl->family;
+                Diagnostics filtered;
+                for (const auto& d : r.diagnostics().items()) {
+                    if (d.code == "W310") {
+                        if (warned_system_fonts_.insert(fam_key).second) {
+                            filtered.add(d);
+                        }
+                    } else {
+                        filtered.add(d);
+                    }
+                }
+                diags_.append(std::move(filtered));
+            }
             return r.has_value() ? r.value().file_path : fs::path{};
         }
         auto r = font_resolver_.resolve_file_font(scope.project->root_dir, font_ref, span);
@@ -5866,6 +5905,36 @@ private:
         return indices;
     }
 
+    std::optional<std::string> suggest_arena_qualified_id(std::string_view bare_id) const {
+        if (bare_id.empty() || bare_id.find('.') != std::string_view::npos) {
+            return std::nullopt;
+        }
+        std::optional<std::string> found;
+        for (size_t i = 0; i < arena_.size(); ++i) {
+            if (arena_[i].node.id != bare_id) continue;
+            if (found.has_value()) {
+                return std::nullopt; // Ambiguous across multiple groups.
+            }
+            std::vector<std::string> parts;
+            size_t cur = i;
+            while (cur != kInvalidArenaIdx) {
+                if (!arena_[cur].node.id.empty()) {
+                    parts.push_back(arena_[cur].node.id);
+                }
+                cur = arena_[cur].parent_idx;
+            }
+            std::string qid;
+            for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+                if (!qid.empty()) qid += '.';
+                qid += *it;
+            }
+            if (qid != bare_id) {
+                found = std::move(qid);
+            }
+        }
+        return found;
+    }
+
     std::optional<size_t> find_anchor_target(size_t from_idx,
                                              std::string_view target_path) const {
         // Split dot-separated path segments (e.g. "backdrop" or "cat.body").
@@ -6019,9 +6088,11 @@ private:
             const std::string_view target_path = raw_ref.substr(1);
             const auto dep_opt = find_anchor_target(from_idx, target_path);
             if (!dep_opt.has_value()) {
-                diags_.add_error("E405",
-                                 "unknown path reference '#" + std::string(target_path) + "'",
-                                 span);
+                std::string msg = "unknown path reference '#" + std::string(target_path) + "'";
+                if (auto qid = suggest_arena_qualified_id(target_path)) {
+                    msg += " (did you mean '#" + *qid + "'?)";
+                }
+                diags_.add_error("E405", std::move(msg), span);
                 return false;
             }
             const size_t dep = *dep_opt;
@@ -6557,9 +6628,11 @@ private:
             } else {
                 const auto dep_opt = find_anchor_target(idx, link.target_node_id);
                 if (!dep_opt.has_value()) {
-                    diags_.add_error("E405",
-                                     "unknown anchor target node '" + link.target_node_id + "'",
-                                     link.span);
+                    std::string msg = "unknown anchor target node '" + link.target_node_id + "'";
+                    if (auto qid = suggest_arena_qualified_id(link.target_node_id)) {
+                        msg += " (did you mean '" + *qid + "'?)";
+                    }
+                    diags_.add_error("E405", std::move(msg), link.span);
                     arena_[idx].node.local_transform =
                         Matrix3x3::translate(arena_[idx].local_x, arena_[idx].local_y);
                 } else {
@@ -6700,9 +6773,12 @@ private:
                     const std::string_view target_path = sv.substr(1);
                     const auto dep_opt = find_anchor_target(idx, target_path);
                     if (!dep_opt.has_value()) {
-                        diags_.add_error("E405",
-                                         "unknown clip target '#" + std::string(target_path) + "'",
-                                         clip_prop.span);
+                        std::string msg =
+                            "unknown clip target '#" + std::string(target_path) + "'";
+                        if (auto qid = suggest_arena_qualified_id(target_path)) {
+                            msg += " (did you mean '#" + *qid + "'?)";
+                        }
+                        diags_.add_error("E405", std::move(msg), clip_prop.span);
                     } else {
                         const size_t dep = *dep_opt;
                         if (dep == idx || arena_[dep].clip_state == 1) {
@@ -6837,6 +6913,7 @@ private:
     DefaultImageProber default_prober_;
     const IImageProber* prober_ = nullptr;
     fonts::FontResolver font_resolver_;
+    std::unordered_set<std::string> warned_system_fonts_;
     pkg::Lockfile lockfile_;
 
     std::unordered_map<std::string, std::unique_ptr<ir::ProjectIR>> owned_deps_;

@@ -314,6 +314,14 @@ private:
                 }
                 tokens_.push_back(Token{TokKind::String, std::move(s), 0.0, LengthUnit::Px, {}});
             } else if (c == '$') {
+                if (i + 1 < input_.size() && input_[i + 1] == '{') {
+                    diags_.add_error(
+                        "E300",
+                        "unexpected '${...}' in expression (hint: remove '${' and '}'; '${...}' "
+                        "is only for interpolated string literals)",
+                        span_);
+                    return;
+                }
                 size_t start = ++i;
                 while (i < input_.size() && is_var_char(input_[i])) {
                     ++i;
@@ -589,6 +597,12 @@ private:
                 } else if ((lv.is_angle() && is_zero_number(rv)) ||
                            (is_zero_number(lv) && rv.is_angle())) {
                     msg += " (hint: use '0deg' instead of '0')";
+                } else if ((lv.is_length() && rv.is_number()) ||
+                           (lv.is_number() && rv.is_length())) {
+                    msg += " (hint: add a length unit like 'px')";
+                } else if ((lv.is_angle() && rv.is_number()) ||
+                           (lv.is_number() && rv.is_angle())) {
+                    msg += " (hint: add an angle unit like 'deg')";
                 }
                 diags_.add_error("E302", std::move(msg), span_);
                 return std::nullopt;

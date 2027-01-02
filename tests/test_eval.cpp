@@ -3482,3 +3482,86 @@ nodes:
     REQUIRE_FALSE(opn_p->commands.empty());
     CHECK(opn_p->commands.back().op != 'Z');
 }
+
+TEST_CASE("v0.3.1: E310 suggests font_collection member and E405 suggests qualified node path") {
+    TempProject tmp("diag_hints_v031");
+    tmp.write_file("project.toon", R"(name: diag_hints_v031
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("fonts/default.toon", R"(kind: font_collection
+fonts[1]{id,source,family,weight}:
+  body,system,DejaVu Sans,400
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: bg_bands
+    type: group
+    nodes:
+      - id: wave_guide
+        type: path
+        d: "M 0 50 L 200 50"
+        visible: false
+  - id: label
+    type: text
+    content: "Hi"
+    font: @fonts/default
+    path: "#wave_guide"
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    CHECK_FALSE(ev.ok());
+    const std::string text = ev.diagnostics().format_all();
+    CHECK(text.find("E310") != std::string::npos);
+    CHECK(text.find("@fonts/default.body") != std::string::npos);
+    CHECK(text.find("E405") != std::string::npos);
+    CHECK(text.find("#bg_bands.wave_guide") != std::string::npos);
+}
+
+TEST_CASE("v0.3.1: W310 system font warning is deduplicated per family within one evaluation") {
+    TempProject tmp("w310_dedup");
+    tmp.write_file("project.toon", R"(name: w310_dedup
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("fonts/sys.toon", R"(kind: font
+source: system
+family: DejaVu Sans
+weight: 400
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 200px
+  height: 100px
+nodes:
+  - id: t1
+    type: text
+    content: "One"
+    font: @fonts/sys
+  - id: t2
+    type: text
+    content: "Two"
+    font: @fonts/sys
+  - id: t3
+    type: text
+    content: "Three"
+    font: @fonts/sys
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    size_t w310_count = 0;
+    for (const auto& d : ev.diagnostics().items()) {
+        if (d.code == "W310") ++w310_count;
+    }
+    // Either 0 (if system font not installed) or exactly 1 (deduplicated across 3 text nodes).
+    CHECK(w310_count <= 1);
+}

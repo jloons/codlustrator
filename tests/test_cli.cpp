@@ -1068,3 +1068,55 @@ nodes:
     err.clear();
     CHECK(invoke_cli({"check", "--all", "-p", tmp.path.string()}, out, err) == 0);
 }
+
+TEST_CASE("CLI v0.3.1: brushes --tag supports custom_tags and render suggests @art ref for .toon path") {
+    TempDir tmp("v031_cli");
+    std::filesystem::create_directories(tmp.path / "art");
+    std::filesystem::create_directories(tmp.path / "brushes");
+    {
+        std::ofstream pf(tmp.path / "project.toon", std::ios::binary);
+        pf << "name: v031_cli\nentries:\n  default: @art/main\n";
+    }
+    {
+        std::ofstream bf(tmp.path / "brushes" / "custom.toon", std::ios::binary);
+        bf << R"(kind: brush_collection
+custom_tags: [eyelash]
+brushes:
+  upper_lash:
+    type: width_profile
+    medium: ink
+    tags: [anime, eyelash]
+    recommended_width: [4px, 16px]
+    profile[2]{t,width}:
+      0.0,0.2
+      1.0,1.0
+)";
+    }
+    {
+        std::ofstream sf(tmp.path / "art" / "main.toon", std::ios::binary);
+        sf << R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes: []
+)";
+    }
+
+    std::string out, err;
+    REQUIRE(invoke_cli({"brushes", "-p", tmp.path.string(), "--tag", "eyelash"}, out, err) == 0);
+    CHECK(out.find("eyelash") != std::string::npos);
+    CHECK(out.find("@brushes/custom.upper_lash") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli(
+                {"brushes", "-p", tmp.path.string(), "--tag", "eyelash", "--format", "json"}, out,
+                err) == 0);
+    CHECK(out.find("\"eyelash\"") != std::string::npos);
+    CHECK(out.find("@brushes/custom.upper_lash") != std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"render", "art/main.toon", "-p", tmp.path.string()}, out, err) == 1);
+    CHECK(err.find("E400") != std::string::npos);
+    CHECK(err.find("@art/main") != std::string::npos);
+    CHECK(err.find("project.toon:2:1") == std::string::npos);
+}

@@ -314,3 +314,23 @@ TEST_CASE("Stage 22: font-relative em length unit and E305 outside font context"
     CHECK(eval_length_px("1.25em + 4px", sp, with_em).value() == doctest::Approx(29.0));
     CHECK(eval_expression("1.5em", sp, with_em).value().is_length());
 }
+
+TEST_CASE("v0.3.1: expr hints for ${...} wrapper and non-zero unit mismatches") {
+    SourceSpan sp{"v031.toon", 1, 1, 1};
+    ExprContext ctx;
+
+    auto bad_interp = eval_expression("${100px * 2}", sp, ctx);
+    CHECK_FALSE(bad_interp.ok());
+    CHECK(bad_interp.diagnostics().items()[0].code == "E300");
+    CHECK(bad_interp.diagnostics().items()[0].message.find("${") != std::string::npos);
+
+    auto bad_len = eval_expression("100px - 6", sp, ctx);
+    CHECK_FALSE(bad_len.ok());
+    CHECK(bad_len.diagnostics().items()[0].code == "E302");
+    CHECK(bad_len.diagnostics().items()[0].message.find("px") != std::string::npos);
+
+    auto bad_ang = eval_expression("30deg + 15", sp, ctx);
+    CHECK_FALSE(bad_ang.ok());
+    CHECK(bad_ang.diagnostics().items()[0].code == "E302");
+    CHECK(bad_ang.diagnostics().items()[0].message.find("deg") != std::string::npos);
+}

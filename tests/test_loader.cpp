@@ -1691,3 +1691,27 @@ nodes:
     CHECK_FALSE(r_tpl.ok());
     CHECK(r_tpl.diagnostics().format_all().find("E203") != std::string::npos);
 }
+
+TEST_CASE("v0.3.1: brush recommended_width accepts px-suffixed array") {
+    TempDir tmp("v031_brush_rw_px");
+    tmp.write_file("project.toon", "name: rw-px\nentries:\n  default: @art/main\n");
+    tmp.write_file("brushes/ink.toon", R"(kind: brush
+type: width_profile
+medium: ink
+recommended_width: [6px, 24px]
+profile[2]{t,width}:
+  0.0,1.0
+  1.0,1.0
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard: { width: 100px, height: 100px }
+nodes: []
+)");
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded.value().brushes.size() == 1);
+    REQUIRE(loaded.value().brushes[0].recommended_width.has_value());
+    CHECK(loaded.value().brushes[0].recommended_width->first == doctest::Approx(6.0));
+    CHECK(loaded.value().brushes[0].recommended_width->second == doctest::Approx(24.0));
+}
