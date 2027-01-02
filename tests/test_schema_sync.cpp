@@ -1,7 +1,7 @@
 #include "cli/app.h"
 #include "cli/cli_registry.h"
 #include "common/diagnostics.h"
-#include "ir/schema_registry.h"
+#include "schema/registry.h"
 #include "toon/parser.h"
 
 #include <doctest.h>
@@ -118,7 +118,7 @@ std::vector<std::pair<size_t, std::string>> extract_toon_fences(const std::strin
     return blocks;
 }
 
-void validate_schema_fields_in_output(std::string_view topic, const ir::ObjectSchema& schema,
+void validate_schema_fields_in_output(std::string_view topic, const schema::ObjectSchema& schema,
                                       const std::string& output) {
     for (const auto& f : schema.fields) {
         CHECK_MESSAGE(output.find(f.name) != std::string::npos,
@@ -130,8 +130,8 @@ void validate_schema_fields_in_output(std::string_view topic, const ir::ObjectSc
 } // namespace
 
 TEST_CASE("Anti-drift: Generated Markdown blocks match live SchemaRegistry and CliRegistry byte-for-byte") {
-    const std::string schema_md = ir::format_schema_markdown_reference();
-    const std::string anim_md = ir::format_animatable_markdown_reference();
+    const std::string schema_md = schema::format_schema_markdown_reference();
+    const std::string anim_md = schema::format_animatable_markdown_reference();
     const std::string cli_md = cli::format_cli_markdown_reference();
 
     check_generated_block(repo_root() / "skills" / "codlustrator" / "SKILL.md", "CLI_REFERENCE",
@@ -151,41 +151,41 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
     const std::string skill_md =
         read_file_text(repo_root() / "skills" / "codlustrator" / "SKILL.md");
 
-    for (std::string_view k : ir::all_entity_kinds()) {
+    for (std::string_view k : schema::all_entity_kinds()) {
         CHECK_MESSAGE(skill_md.find(k) != std::string::npos,
                       "missing entity kind in SKILL.md: " << k);
     }
-    for (std::string_view nt : ir::all_node_types()) {
+    for (std::string_view nt : schema::all_node_types()) {
         CHECK_MESSAGE(skill_md.find(nt) != std::string::npos,
                       "missing node type in SKILL.md: " << nt);
-        const ir::ObjectSchema* schema = ir::node_schema(nt);
-        REQUIRE(schema != nullptr);
+        const auto schema = schema::node_schema(nt);
+        REQUIRE(schema.has_value());
         for (const auto& f : schema->fields) {
             CHECK_MESSAGE(skill_md.find(f.name) != std::string::npos,
                           "missing field '" << f.name << "' of node '" << nt << "' in SKILL.md");
         }
     }
-    for (std::string_view gt : ir::all_gradient_types()) {
+    for (std::string_view gt : schema::all_gradient_types()) {
         CHECK_MESSAGE(skill_md.find(gt) != std::string::npos,
                       "missing gradient type in SKILL.md: " << gt);
     }
-    for (std::string_view et : ir::all_effect_types()) {
+    for (std::string_view et : schema::all_effect_types()) {
         CHECK_MESSAGE(skill_md.find(et) != std::string::npos,
                       "missing effect type in SKILL.md: " << et);
     }
-    for (std::string_view dt : ir::all_deform_types()) {
+    for (std::string_view dt : schema::all_deform_types()) {
         CHECK_MESSAGE(skill_md.find(dt) != std::string::npos,
                       "missing deform type in SKILL.md: " << dt);
     }
-    for (std::string_view mm : ir::all_mask_methods()) {
+    for (std::string_view mm : schema::all_mask_methods()) {
         CHECK_MESSAGE(skill_md.find(mm) != std::string::npos,
                       "missing mask method in SKILL.md: " << mm);
     }
-    for (std::string_view bm : ir::all_blend_modes()) {
+    for (std::string_view bm : schema::all_blend_modes()) {
         CHECK_MESSAGE(skill_md.find(bm) != std::string::npos,
                       "missing blend mode in SKILL.md: " << bm);
     }
-    for (std::string_view fn : ir::all_expression_functions()) {
+    for (std::string_view fn : schema::all_expression_functions()) {
         CHECK_MESSAGE(skill_md.find(fn) != std::string::npos,
                       "missing expression function in SKILL.md: " << fn);
     }
@@ -194,88 +194,88 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
     std::string out, err;
     REQUIRE(invoke_cli({"schema"}, out, err) == 0);
     CHECK(!out.empty());
-    for (std::string_view topic : ir::all_schema_topics()) {
+    for (std::string_view topic : schema::all_schema_topics()) {
         REQUIRE_MESSAGE(invoke_cli({"schema", std::string(topic)}, out, err) == 0,
                         "schema topic failed: " << topic << " err=" << err);
         CHECK(!out.empty());
     }
 
     // Composite schema topics expose all parent and child table/object schemas
-    const std::vector<std::pair<std::string_view, const ir::ObjectSchema*>> topic_schemas = {
-        {"project", &ir::manifest_schema()},
-        {"project", &ir::manifest_paths_schema()},
-        {"project", &ir::manifest_defaults_schema()},
-        {"palette", &ir::palette_schema()},
-        {"palette", &ir::palette_row_schema()},
-        {"style", &ir::style_schema()},
-        {"style", &ir::style_collection_schema()},
-        {"style", &ir::style_entry_schema()},
-        {"style", &ir::style_row_schema()},
-        {"style", &ir::stroke_schema()},
-        {"stroke", &ir::stroke_schema()},
-        {"brush", &ir::brush_schema()},
-        {"brush", &ir::brush_collection_schema()},
-        {"brush", &ir::brush_entry_schema()},
-        {"brush", &ir::brush_variant_schema()},
-        {"brush", &ir::brush_profile_row_schema()},
-        {"brush", &ir::brush_group_schema()},
-        {"font", &ir::font_file_schema()},
-        {"font", &ir::font_collection_schema()},
-        {"font", &ir::font_row_schema()},
-        {"scene", &ir::graphic_schema(ir::GraphicKind::Scene)},
-        {"scene", &ir::param_decl_schema()},
-        {"scene", &ir::artboard_schema()},
-        {"template", &ir::graphic_schema(ir::GraphicKind::Template)},
-        {"component", &ir::graphic_schema(ir::GraphicKind::Component)},
-        {"component", &ir::bounds_schema()},
-        {"pin", &ir::anchor_link_schema()},
-        {"path", &ir::path_command_row_schema()},
-        {"path", &ir::path_point_row_schema()},
-        {"path", &ir::path_segment_schema()},
-        {"deform", &ir::sway_deform_schema()},
-        {"deform", &ir::wave_deform_schema()},
-        {"deform", &ir::bend_deform_schema()},
-        {"deform", &ir::bulge_deform_schema()},
-        {"deform", &ir::taper_deform_schema()},
-        {"deform", &ir::twist_deform_schema()},
-        {"deform", &ir::skew_deform_schema()},
-        {"deform", &ir::roughen_deform_schema()},
-        {"deform", &ir::lattice_deform_schema()},
-        {"deform", &ir::lattice_point_row_schema()},
-        {"deform", &ir::pins_deform_schema()},
-        {"deform", &ir::pin_row_schema()},
-        {"deform", &ir::spine_deform_schema()},
-        {"pattern", &ir::pattern_override_schema()},
-        {"polymesh", &ir::polymesh_vertex_row_schema()},
-        {"polymesh", &ir::polymesh_face_row_schema()},
-        {"timeline", &ir::timeline_schema()},
-        {"timeline", &ir::track_schema()},
-        {"timeline", &ir::keyframe_schema()},
-        {"gradients", &ir::linear_gradient_schema()},
-        {"gradients", &ir::radial_gradient_schema()},
-        {"gradients", &ir::conic_gradient_schema()},
-        {"gradients", &ir::gradient_stop_row_schema()},
-        {"gradients", &ir::freeform_gradient_schema()},
-        {"gradients", &ir::freeform_point_row_schema()},
-        {"gradients", &ir::mesh_gradient_schema()},
-        {"gradients", &ir::mesh_point_row_schema()},
-        {"image_fill", &ir::image_fill_schema()},
-        {"halftone", &ir::halftone_fill_schema()},
-        {"hatch", &ir::hatch_fill_schema()},
-        {"mask", &ir::mask_schema()},
-        {"effects", &ir::drop_shadow_effect_schema()},
-        {"effects", &ir::inner_shadow_effect_schema()},
-        {"effects", &ir::outer_glow_effect_schema()},
-        {"effects", &ir::inner_glow_effect_schema()},
-        {"effects", &ir::blur_effect_schema()},
-        {"effects", &ir::grain_effect_schema()},
-        {"grain", &ir::grain_effect_schema()},
+    const std::vector<std::pair<std::string_view, schema::ObjectSchema>> topic_schemas = {
+        {"project", schema::manifest_schema()},
+        {"project", schema::manifest_paths_schema()},
+        {"project", schema::manifest_defaults_schema()},
+        {"palette", schema::palette_schema()},
+        {"palette", schema::palette_row_schema()},
+        {"style", schema::style_schema()},
+        {"style", schema::style_collection_schema()},
+        {"style", schema::style_entry_schema()},
+        {"style", schema::style_row_schema()},
+        {"style", schema::stroke_schema()},
+        {"stroke", schema::stroke_schema()},
+        {"brush", schema::brush_schema()},
+        {"brush", schema::brush_collection_schema()},
+        {"brush", schema::brush_entry_schema()},
+        {"brush", schema::brush_variant_schema()},
+        {"brush", schema::brush_profile_row_schema()},
+        {"brush", schema::brush_group_schema()},
+        {"font", schema::font_file_schema()},
+        {"font", schema::font_collection_schema()},
+        {"font", schema::font_row_schema()},
+        {"scene", schema::graphic_schema(ir::GraphicKind::Scene)},
+        {"scene", schema::param_decl_schema()},
+        {"scene", schema::artboard_schema()},
+        {"template", schema::graphic_schema(ir::GraphicKind::Template)},
+        {"component", schema::graphic_schema(ir::GraphicKind::Component)},
+        {"component", schema::bounds_schema()},
+        {"pin", schema::anchor_link_schema()},
+        {"path", schema::path_command_row_schema()},
+        {"path", schema::path_point_row_schema()},
+        {"path", schema::path_segment_schema()},
+        {"deform", schema::sway_deform_schema()},
+        {"deform", schema::wave_deform_schema()},
+        {"deform", schema::bend_deform_schema()},
+        {"deform", schema::bulge_deform_schema()},
+        {"deform", schema::taper_deform_schema()},
+        {"deform", schema::twist_deform_schema()},
+        {"deform", schema::skew_deform_schema()},
+        {"deform", schema::roughen_deform_schema()},
+        {"deform", schema::lattice_deform_schema()},
+        {"deform", schema::lattice_point_row_schema()},
+        {"deform", schema::pins_deform_schema()},
+        {"deform", schema::pin_row_schema()},
+        {"deform", schema::spine_deform_schema()},
+        {"pattern", schema::pattern_override_schema()},
+        {"polymesh", schema::polymesh_vertex_row_schema()},
+        {"polymesh", schema::polymesh_face_row_schema()},
+        {"timeline", schema::timeline_schema()},
+        {"timeline", schema::track_schema()},
+        {"timeline", schema::keyframe_schema()},
+        {"gradients", schema::linear_gradient_schema()},
+        {"gradients", schema::radial_gradient_schema()},
+        {"gradients", schema::conic_gradient_schema()},
+        {"gradients", schema::gradient_stop_row_schema()},
+        {"gradients", schema::freeform_gradient_schema()},
+        {"gradients", schema::freeform_point_row_schema()},
+        {"gradients", schema::mesh_gradient_schema()},
+        {"gradients", schema::mesh_point_row_schema()},
+        {"image_fill", schema::image_fill_schema()},
+        {"halftone", schema::halftone_fill_schema()},
+        {"hatch", schema::hatch_fill_schema()},
+        {"mask", schema::mask_schema()},
+        {"effects", schema::drop_shadow_effect_schema()},
+        {"effects", schema::inner_shadow_effect_schema()},
+        {"effects", schema::outer_glow_effect_schema()},
+        {"effects", schema::inner_glow_effect_schema()},
+        {"effects", schema::blur_effect_schema()},
+        {"effects", schema::grain_effect_schema()},
+        {"grain", schema::grain_effect_schema()},
     };
     for (const auto& entry : topic_schemas) {
         const std::string_view topic = entry.first;
-        const ir::ObjectSchema* schema = entry.second;
+        const schema::ObjectSchema& s = entry.second;
         REQUIRE(invoke_cli({"schema", std::string(topic)}, out, err) == 0);
-        validate_schema_fields_in_output(topic, *schema, out);
+        validate_schema_fields_in_output(topic, s, out);
     }
 }
 
@@ -373,44 +373,44 @@ TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and val
             Diagnostics schema_diags;
             if (const auto* kind = root.get("kind"); kind && kind->is_string()) {
                 const std::string& k = kind->as_string();
-                if (k == "palette") ir::validate_object_keys(root, ir::palette_schema(), schema_diags);
-                else if (k == "style") ir::validate_object_keys(root, ir::style_schema(), schema_diags);
+                if (k == "palette") schema::validate_object_keys(root, schema::palette_schema(), schema_diags);
+                else if (k == "style") schema::validate_object_keys(root, schema::style_schema(), schema_diags);
                 else if (k == "style_collection")
-                    ir::validate_object_keys(root, ir::style_collection_schema(), schema_diags);
+                    schema::validate_object_keys(root, schema::style_collection_schema(), schema_diags);
                 else if (k == "brush")
-                    ir::validate_object_keys(root, ir::brush_schema(), schema_diags);
+                    schema::validate_object_keys(root, schema::brush_schema(), schema_diags);
                 else if (k == "brush_collection")
-                    ir::validate_object_keys(root, ir::brush_collection_schema(), schema_diags);
+                    schema::validate_object_keys(root, schema::brush_collection_schema(), schema_diags);
                 else if (k == "brush_group")
-                    ir::validate_object_keys(root, ir::brush_group_schema(), schema_diags);
-                else if (k == "font") ir::validate_object_keys(root, ir::font_file_schema(), schema_diags);
+                    schema::validate_object_keys(root, schema::brush_group_schema(), schema_diags);
+                else if (k == "font") schema::validate_object_keys(root, schema::font_file_schema(), schema_diags);
                 else if (k == "font_collection")
-                    ir::validate_object_keys(root, ir::font_collection_schema(), schema_diags);
+                    schema::validate_object_keys(root, schema::font_collection_schema(), schema_diags);
                 else if (k == "scene")
-                    ir::validate_object_keys(root, ir::graphic_schema(ir::GraphicKind::Scene),
-                                             schema_diags);
+                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Scene),
+                                                 schema_diags);
                 else if (k == "template")
-                    ir::validate_object_keys(root, ir::graphic_schema(ir::GraphicKind::Template),
-                                             schema_diags);
+                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Template),
+                                                 schema_diags);
                 else if (k == "component")
-                    ir::validate_object_keys(root, ir::graphic_schema(ir::GraphicKind::Component),
-                                             schema_diags);
+                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Component),
+                                                 schema_diags);
             } else if (root.get("name") && (root.get("entries") || root.get("paths"))) {
-                ir::validate_object_keys(root, ir::manifest_schema(), schema_diags);
+                schema::validate_object_keys(root, schema::manifest_schema(), schema_diags);
                 if (const auto* paths = root.get("paths")) {
-                    ir::validate_object_keys(*paths, ir::manifest_paths_schema(), schema_diags);
+                    schema::validate_object_keys(*paths, schema::manifest_paths_schema(), schema_diags);
                 }
                 if (const auto* defs = root.get("defaults")) {
-                    ir::validate_object_keys(*defs, ir::manifest_defaults_schema(), schema_diags);
+                    schema::validate_object_keys(*defs, schema::manifest_defaults_schema(), schema_diags);
                 }
             } else if (const auto* tl = root.get("timeline"); tl && tl->is_object()) {
-                ir::validate_object_keys(*tl, ir::timeline_schema(), schema_diags);
+                schema::validate_object_keys(*tl, schema::timeline_schema(), schema_diags);
                 if (const auto* tracks = tl->get("tracks"); tracks && tracks->is_array()) {
                     for (const auto& tr : tracks->as_array()) {
-                        ir::validate_object_keys(tr, ir::track_schema(), schema_diags);
+                        schema::validate_object_keys(tr, schema::track_schema(), schema_diags);
                         if (const auto* kfs = tr.get("keyframes"); kfs && kfs->is_array()) {
                             for (const auto& kf : kfs->as_array()) {
-                                ir::validate_object_keys(kf, ir::keyframe_schema(), schema_diags);
+                                schema::validate_object_keys(kf, schema::keyframe_schema(), schema_diags);
                             }
                         }
                     }

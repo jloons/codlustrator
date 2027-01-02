@@ -1,7 +1,7 @@
 #include "cli/app.h"
 #include "eval/animation.h"
 #include "eval/evaluator.h"
-#include "ir/schema_registry.h"
+#include "schema/registry.h"
 #include "loader/project_loader.h"
 #include "toon/parser.h"
 
@@ -443,7 +443,7 @@ timeline:
             return {"10px", "50px"};
         };
 
-        const auto pairs = ir::all_animatable_pairs();
+        const auto pairs = schema::all_animatable_pairs();
         REQUIRE(!pairs.empty());
         for (const auto& entry : pairs) {
             const std::string_view ntype = entry.first;

@@ -7,7 +7,7 @@
 #include "eval/evaluator.h"
 #include "inspect/inspector.h"
 #include "ir/brush_catalog.h"
-#include "ir/schema_registry.h"
+#include "schema/registry.h"
 #include "loader/project_loader.h"
 #include "pkg/package_manager.h"
 #include "render/renderer.h"
@@ -1455,7 +1455,7 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             }
         }
         if (topic.empty()) {
-            out << ir::format_schema_overview();
+            out << schema::format_schema_overview();
             return 0;
         }
         if (topic == "cli") {
@@ -1463,22 +1463,22 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             return 0;
         }
         if (topic == "markdown-schema") {
-            out << ir::format_schema_markdown_reference();
+            out << schema::format_schema_markdown_reference();
             return 0;
         }
         if (topic == "markdown-animatable") {
-            out << ir::format_animatable_markdown_reference();
+            out << schema::format_animatable_markdown_reference();
             return 0;
         }
         if (topic == "markdown-cli") {
             out << format_cli_markdown_reference();
             return 0;
         }
-        if (auto formatted = ir::format_schema_topic(topic)) {
+        if (auto formatted = schema::format_schema_topic(topic)) {
             out << *formatted;
             return 0;
         }
-        std::string suggestion = ir::suggest_schema_topic(topic);
+        std::string suggestion = schema::suggest_schema_topic(topic);
         err << "error: unknown schema topic '" << topic << "'";
         if (!suggestion.empty()) {
             err << " (did you mean '" << suggestion << "'?)";

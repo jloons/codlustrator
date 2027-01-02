@@ -1,21 +1,11 @@
 #include "ir/brush_catalog.h"
+#include "schema/enums.h"
 
 #include <array>
 
 namespace codlustrator::ir {
 
 namespace {
-
-constexpr std::array<std::string_view, 8> kBrushMediums = {{
-    "ink",
-    "pen",
-    "marker",
-    "pencil",
-    "charcoal",
-    "paint",
-    "pastel",
-    "geometric",
-}};
 
 constexpr std::array<std::string_view, 15> kBrushTags = {{
     // Style tags
@@ -365,33 +355,23 @@ std::vector<BrushIR> build_std_brushes() {
 } // namespace
 
 std::span<const std::string_view> all_brush_mediums() noexcept {
-    return kBrushMediums;
+    static const std::array<std::string_view, 8> kNames = [] {
+        std::array<std::string_view, 8> arr{};
+        for (size_t i = 0; i < schema::kBrushMediumSpec.entries.size(); ++i) {
+            arr[i] = schema::kBrushMediumSpec.entries[i].name;
+        }
+        return arr;
+    }();
+    return kNames;
 }
 
 std::optional<BrushMedium> parse_brush_medium(std::string_view name) noexcept {
-    if (name == "ink") return BrushMedium::Ink;
-    if (name == "pen") return BrushMedium::Pen;
-    if (name == "marker") return BrushMedium::Marker;
-    if (name == "pencil") return BrushMedium::Pencil;
-    if (name == "charcoal") return BrushMedium::Charcoal;
-    if (name == "paint") return BrushMedium::Paint;
-    if (name == "pastel") return BrushMedium::Pastel;
-    if (name == "geometric") return BrushMedium::Geometric;
-    return std::nullopt;
+    return schema::kBrushMediumSpec.parse(name);
 }
 
 std::string_view brush_medium_name(BrushMedium medium) noexcept {
-    switch (medium) {
-        case BrushMedium::Ink: return "ink";
-        case BrushMedium::Pen: return "pen";
-        case BrushMedium::Marker: return "marker";
-        case BrushMedium::Pencil: return "pencil";
-        case BrushMedium::Charcoal: return "charcoal";
-        case BrushMedium::Paint: return "paint";
-        case BrushMedium::Pastel: return "pastel";
-        case BrushMedium::Geometric: return "geometric";
-    }
-    return "ink";
+    const auto s = schema::kBrushMediumSpec.name_of(medium);
+    return s.empty() ? std::string_view("ink") : s;
 }
 
 std::span<const std::string_view> all_brush_tags() noexcept {
@@ -406,12 +386,8 @@ bool is_canonical_brush_tag(std::string_view tag) noexcept {
 }
 
 std::string_view brush_type_name(BrushType type) noexcept {
-    switch (type) {
-        case BrushType::WidthProfile: return "width_profile";
-        case BrushType::Calligraphic: return "calligraphic";
-        case BrushType::ArtBrush: return "art_brush";
-    }
-    return "width_profile";
+    const auto s = schema::kBrushTypeSpec.name_of(type);
+    return s.empty() ? std::string_view("width_profile") : s;
 }
 
 const std::vector<BrushIR>& std_brushes() noexcept {

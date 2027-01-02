@@ -4,7 +4,8 @@ Import("firstparty_env", "thorvg_inc")
 core_objs = firstparty_env.StaticObject(
     source=[
         "ir/brush_catalog.cpp",
-        "ir/schema_registry.cpp",
+        "schema/codecs.cpp",
+        "schema/registry.cpp",
         "loader/project_loader.cpp",
         "eval/animation.cpp",
         "eval/image_prober.cpp",

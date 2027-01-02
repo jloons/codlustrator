@@ -8,7 +8,7 @@
 #include "fonts/font_resolver.h"
 #include "fonts/sfnt_reader.h"
 #include "ir/brush_catalog.h"
-#include "ir/schema_registry.h"
+#include "schema/registry.h"
 #include "loader/project_loader.h"
 #include "pkg/import_resolver.h"
 #include "pkg/lockfile.h"
@@ -1034,7 +1034,7 @@ public:
                 diags_.add_error("E218", std::move(msg), tr->span);
                 continue;
             }
-            if (!ir::is_animatable_on_node(target_node->type_name, tr->property_name)) {
+            if (!schema::is_animatable_on_node(target_node->type_name, tr->property_name)) {
                 diags_.add_error("E218",
                                  "property '" + tr->property_name + "' is not animatable on '" +
                                      target_node->type_name + "' node '" + tr->target_node_id + "'",
@@ -1045,11 +1045,11 @@ public:
                 spatial_nodes_seen.insert(tr->target_node_id).second) {
                 scene.animated_spatial_nodes.push_back(tr->target_node_id);
             }
-            if (auto gprop = ir::parse_gradient_track_prop(tr->property_name)) {
+            if (auto gprop = schema::parse_gradient_track_prop(tr->property_name)) {
                 validate_gradient_track(*target_node, *tr, *gprop);
-            } else if (auto eprop = ir::parse_effect_track_prop(tr->property_name)) {
+            } else if (auto eprop = schema::parse_effect_track_prop(tr->property_name)) {
                 validate_effect_track(*target_node, *tr, *eprop);
-            } else if (auto pprop = ir::parse_polymesh_track_prop(tr->property_name)) {
+            } else if (auto pprop = schema::parse_polymesh_track_prop(tr->property_name)) {
                 auto vit = polymesh_vertices_.find(tr->target_node_id);
                 if (vit == polymesh_vertices_.end() || vit->second.count(pprop->vertex_id) == 0) {
                     diags_.add_error("E218",
@@ -1057,7 +1057,7 @@ public:
                                          "' on node '" + tr->target_node_id + "'",
                                      tr->span);
                 }
-            } else if (auto ptprop = ir::parse_path_point_track_prop(tr->property_name)) {
+            } else if (auto ptprop = schema::parse_path_point_track_prop(tr->property_name)) {
                 auto pit = path_point_ids_.find(tr->target_node_id);
                 if (pit == path_point_ids_.end() || pit->second.count(ptprop->point_id) == 0) {
                     diags_.add_error("E218",
@@ -1065,7 +1065,7 @@ public:
                                          tr->target_node_id + "'",
                                      tr->span);
                 }
-            } else if (auto dprop = ir::parse_deform_track_prop(tr->property_name)) {
+            } else if (auto dprop = schema::parse_deform_track_prop(tr->property_name)) {
                 validate_deform_track(tr->target_node_id, *tr, *dprop);
             }
         }
@@ -2882,7 +2882,7 @@ private:
     }
 
     void validate_effect_track(const EvaluatedNode& node, const ir::TrackIR& track,
-                               const ir::ParsedEffectTrackProp& eprop) {
+                               const schema::ParsedEffectTrackProp& eprop) {
         if (eprop.index >= node.effects.size()) {
             diags_.add_error("E218",
                              "effect index " + std::to_string(eprop.index) +
@@ -2895,19 +2895,19 @@ private:
         bool valid = false;
         if (std::holds_alternative<EvaluatedDropShadow>(eff) ||
             std::holds_alternative<EvaluatedInnerShadow>(eff)) {
-            valid = (f == ir::EffectTrackField::Blur || f == ir::EffectTrackField::Opacity ||
-                     f == ir::EffectTrackField::Color || f == ir::EffectTrackField::OffsetX ||
-                     f == ir::EffectTrackField::OffsetY || f == ir::EffectTrackField::Distance ||
-                     f == ir::EffectTrackField::Angle);
+            valid = (f == schema::EffectTrackField::Blur || f == schema::EffectTrackField::Opacity ||
+                     f == schema::EffectTrackField::Color || f == schema::EffectTrackField::OffsetX ||
+                     f == schema::EffectTrackField::OffsetY || f == schema::EffectTrackField::Distance ||
+                     f == schema::EffectTrackField::Angle);
         } else if (std::holds_alternative<EvaluatedOuterGlow>(eff) ||
                    std::holds_alternative<EvaluatedInnerGlow>(eff)) {
-            valid = (f == ir::EffectTrackField::Blur || f == ir::EffectTrackField::Opacity ||
-                     f == ir::EffectTrackField::Color);
+            valid = (f == schema::EffectTrackField::Blur || f == schema::EffectTrackField::Opacity ||
+                     f == schema::EffectTrackField::Color);
         } else if (std::holds_alternative<EvaluatedBlur>(eff)) {
-            valid = (f == ir::EffectTrackField::Sigma || f == ir::EffectTrackField::Blur);
+            valid = (f == schema::EffectTrackField::Sigma || f == schema::EffectTrackField::Blur);
         } else if (std::holds_alternative<EvaluatedGrain>(eff)) {
-            valid = (f == ir::EffectTrackField::Amount || f == ir::EffectTrackField::Scale ||
-                     f == ir::EffectTrackField::Seed);
+            valid = (f == schema::EffectTrackField::Amount || f == schema::EffectTrackField::Scale ||
+                     f == schema::EffectTrackField::Seed);
         }
         if (!valid) {
             diags_.add_error("E218",
@@ -2951,7 +2951,7 @@ private:
     }
 
     void validate_deform_track(const std::string& target_node_id, const ir::TrackIR& track,
-                               const ir::ParsedDeformTrackProp& dprop) {
+                               const schema::ParsedDeformTrackProp& dprop) {
         auto it = node_deform_meta_.find(target_node_id);
         if (it == node_deform_meta_.end() || dprop.index >= it->second.size()) {
             diags_.add_error("E218",
@@ -2964,18 +2964,18 @@ private:
         const auto f = dprop.field;
         bool valid = false;
         if (meta.type == "sway") {
-            valid = (f == ir::DeformTrackField::Amplitude || f == ir::DeformTrackField::Power);
+            valid = (f == schema::DeformTrackField::Amplitude || f == schema::DeformTrackField::Power);
         } else if (meta.type == "wave") {
-            valid = (f == ir::DeformTrackField::Amplitude || f == ir::DeformTrackField::Frequency ||
-                     f == ir::DeformTrackField::Phase);
+            valid = (f == schema::DeformTrackField::Amplitude || f == schema::DeformTrackField::Frequency ||
+                     f == schema::DeformTrackField::Phase);
         } else if (meta.type == "bend" || meta.type == "twist" || meta.type == "skew") {
-            valid = (f == ir::DeformTrackField::Angle);
+            valid = (f == schema::DeformTrackField::Angle);
         } else if (meta.type == "bulge" || meta.type == "taper") {
-            valid = (f == ir::DeformTrackField::Amount || f == ir::DeformTrackField::Center);
+            valid = (f == schema::DeformTrackField::Amount || f == schema::DeformTrackField::Center);
         } else if (meta.type == "roughen") {
-            valid = (f == ir::DeformTrackField::Amount || f == ir::DeformTrackField::Detail);
+            valid = (f == schema::DeformTrackField::Amount || f == schema::DeformTrackField::Detail);
         } else if (meta.type == "lattice") {
-            if (f == ir::DeformTrackField::PointX || f == ir::DeformTrackField::PointY) {
+            if (f == schema::DeformTrackField::PointX || f == schema::DeformTrackField::PointY) {
                 if (meta.item_ids.count(dprop.item_id) == 0) {
                     diags_.add_error("E218",
                                      "unknown lattice point '" + dprop.item_id + "' in deform[" +
@@ -2987,8 +2987,8 @@ private:
                 valid = true;
             }
         } else if (meta.type == "pins") {
-            if (f == ir::DeformTrackField::PinX || f == ir::DeformTrackField::PinY ||
-                f == ir::DeformTrackField::PinRotate) {
+            if (f == schema::DeformTrackField::PinX || f == schema::DeformTrackField::PinY ||
+                f == schema::DeformTrackField::PinRotate) {
                 if (meta.item_ids.count(dprop.item_id) == 0) {
                     diags_.add_error("E218",
                                      "unknown pin '" + dprop.item_id + "' in deform[" +
@@ -3234,11 +3234,11 @@ private:
     }
 
     void validate_gradient_track(const EvaluatedNode& node, const ir::TrackIR& track,
-                                 const ir::ParsedGradientTrackProp& gprop) {
+                                 const schema::ParsedGradientTrackProp& gprop) {
         const EvaluatedPaint* paint = nullptr;
         auto pick_paint = [&](const std::optional<EvaluatedPaint>& f,
                               const std::optional<EvaluatedStroke>& s) {
-            if (gprop.target == ir::GradientTrackTarget::Fill) {
+            if (gprop.target == schema::GradientTrackTarget::Fill) {
                 paint = f ? &(*f) : nullptr;
             } else {
                 paint = s ? &s->color : nullptr;
@@ -3262,70 +3262,70 @@ private:
 
         const auto f = gprop.field;
         if (const auto* lg = std::get_if<EvaluatedLinearGradient>(&paint->value)) {
-            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+            if (f == schema::GradientTrackField::StopColor || f == schema::GradientTrackField::StopOffset) {
                 if (gprop.index >= lg->stops.size()) {
                     diags_.add_error("E218",
                                      "gradient stop index " + std::to_string(gprop.index) +
                                          " out of range on node '" + node.id + "'",
                                      track.span);
                 }
-            } else if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::FromX &&
-                       f != ir::GradientTrackField::FromY && f != ir::GradientTrackField::ToX &&
-                       f != ir::GradientTrackField::ToY) {
+            } else if (f != schema::GradientTrackField::Angle && f != schema::GradientTrackField::FromX &&
+                       f != schema::GradientTrackField::FromY && f != schema::GradientTrackField::ToX &&
+                       f != schema::GradientTrackField::ToY) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for linear gradient on node '" + node.id + "'",
                                  track.span);
             }
         } else if (const auto* rg = std::get_if<EvaluatedRadialGradient>(&paint->value)) {
-            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+            if (f == schema::GradientTrackField::StopColor || f == schema::GradientTrackField::StopOffset) {
                 if (gprop.index >= rg->stops.size()) {
                     diags_.add_error("E218",
                                      "gradient stop index " + std::to_string(gprop.index) +
                                          " out of range on node '" + node.id + "'",
                                      track.span);
                 }
-            } else if (rg->elliptical && f == ir::GradientTrackField::R) {
+            } else if (rg->elliptical && f == schema::GradientTrackField::R) {
                 diags_.add_error(
                     "E218",
                     "cannot animate 'r' on elliptical radial gradient on node '" + node.id +
                         "'; animate 'rx' and 'ry' instead",
                     track.span);
-            } else if (!rg->elliptical && (f == ir::GradientTrackField::Rx ||
-                                           f == ir::GradientTrackField::Ry)) {
+            } else if (!rg->elliptical && (f == schema::GradientTrackField::Rx ||
+                                           f == schema::GradientTrackField::Ry)) {
                 diags_.add_error(
                     "E218",
                     "cannot animate 'rx'/'ry' on circular radial gradient on node '" + node.id +
                         "'; declare 'rx' and 'ry' on the radial gradient",
                     track.span);
-            } else if (f != ir::GradientTrackField::CenterX && f != ir::GradientTrackField::CenterY &&
-                       f != ir::GradientTrackField::R && f != ir::GradientTrackField::Rx &&
-                       f != ir::GradientTrackField::Ry && f != ir::GradientTrackField::Angle &&
-                       f != ir::GradientTrackField::FocalX && f != ir::GradientTrackField::FocalY &&
-                       f != ir::GradientTrackField::Fr) {
+            } else if (f != schema::GradientTrackField::CenterX && f != schema::GradientTrackField::CenterY &&
+                       f != schema::GradientTrackField::R && f != schema::GradientTrackField::Rx &&
+                       f != schema::GradientTrackField::Ry && f != schema::GradientTrackField::Angle &&
+                       f != schema::GradientTrackField::FocalX && f != schema::GradientTrackField::FocalY &&
+                       f != schema::GradientTrackField::Fr) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for radial gradient on node '" + node.id + "'",
                                  track.span);
             }
         } else if (const auto* cg = std::get_if<EvaluatedConicGradient>(&paint->value)) {
-            if (f == ir::GradientTrackField::StopColor || f == ir::GradientTrackField::StopOffset) {
+            if (f == schema::GradientTrackField::StopColor || f == schema::GradientTrackField::StopOffset) {
                 if (gprop.index >= cg->stops.size()) {
                     diags_.add_error("E218",
                                      "gradient stop index " + std::to_string(gprop.index) +
                                          " out of range on node '" + node.id + "'",
                                      track.span);
                 }
-            } else if (f != ir::GradientTrackField::CenterX && f != ir::GradientTrackField::CenterY &&
-                       f != ir::GradientTrackField::Angle) {
+            } else if (f != schema::GradientTrackField::CenterX && f != schema::GradientTrackField::CenterY &&
+                       f != schema::GradientTrackField::Angle) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for conic gradient on node '" + node.id + "'",
                                  track.span);
             }
         } else if (const auto* fg = std::get_if<EvaluatedFreeformGradient>(&paint->value)) {
-            if (f != ir::GradientTrackField::PointColor && f != ir::GradientTrackField::PointX &&
-                f != ir::GradientTrackField::PointY && f != ir::GradientTrackField::PointWeight) {
+            if (f != schema::GradientTrackField::PointColor && f != schema::GradientTrackField::PointX &&
+                f != schema::GradientTrackField::PointY && f != schema::GradientTrackField::PointWeight) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for freeform gradient on node '" + node.id +
@@ -3338,8 +3338,8 @@ private:
                                  track.span);
             }
         } else if (const auto* mg = std::get_if<EvaluatedMeshGradient>(&paint->value)) {
-            if (f != ir::GradientTrackField::PointColor && f != ir::GradientTrackField::PointX &&
-                f != ir::GradientTrackField::PointY) {
+            if (f != schema::GradientTrackField::PointColor && f != schema::GradientTrackField::PointX &&
+                f != schema::GradientTrackField::PointY) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for mesh gradient on node '" + node.id + "'",
@@ -3351,28 +3351,28 @@ private:
                                  track.span);
             }
         } else if (std::holds_alternative<EvaluatedImageFill>(paint->value)) {
-            if (f != ir::GradientTrackField::OffsetX && f != ir::GradientTrackField::OffsetY &&
-                f != ir::GradientTrackField::Scale && f != ir::GradientTrackField::Rotate) {
+            if (f != schema::GradientTrackField::OffsetX && f != schema::GradientTrackField::OffsetY &&
+                f != schema::GradientTrackField::Scale && f != schema::GradientTrackField::Rotate) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for image fill on node '" + node.id + "'",
                                  track.span);
             }
         } else if (std::holds_alternative<EvaluatedHalftoneFill>(paint->value)) {
-            if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::Spacing &&
-                f != ir::GradientTrackField::Radius && f != ir::GradientTrackField::RadiusFrom &&
-                f != ir::GradientTrackField::RadiusTo && f != ir::GradientTrackField::FadeAngle &&
-                f != ir::GradientTrackField::Color && f != ir::GradientTrackField::Background) {
+            if (f != schema::GradientTrackField::Angle && f != schema::GradientTrackField::Spacing &&
+                f != schema::GradientTrackField::Radius && f != schema::GradientTrackField::RadiusFrom &&
+                f != schema::GradientTrackField::RadiusTo && f != schema::GradientTrackField::FadeAngle &&
+                f != schema::GradientTrackField::Color && f != schema::GradientTrackField::Background) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for halftone fill on node '" + node.id + "'",
                                  track.span);
             }
         } else if (std::holds_alternative<EvaluatedHatchFill>(paint->value)) {
-            if (f != ir::GradientTrackField::Angle && f != ir::GradientTrackField::Spacing &&
-                f != ir::GradientTrackField::LineWidth &&
-                f != ir::GradientTrackField::CrossAngle && f != ir::GradientTrackField::Color &&
-                f != ir::GradientTrackField::Background) {
+            if (f != schema::GradientTrackField::Angle && f != schema::GradientTrackField::Spacing &&
+                f != schema::GradientTrackField::LineWidth &&
+                f != schema::GradientTrackField::CrossAngle && f != schema::GradientTrackField::Color &&
+                f != schema::GradientTrackField::Background) {
                 diags_.add_error("E218",
                                  "property '" + track.property_name +
                                      "' is not valid for hatch fill on node '" + node.id + "'",
