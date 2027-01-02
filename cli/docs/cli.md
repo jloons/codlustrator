@@ -19,7 +19,7 @@ The `codlustrator` executable (`build/<mode>/bin/codlustrator`) is a thin shell 
 Run `codlustrator <command> --help` for concise per-command usage.
 
 ### `codlustrator init [dir] [--force] [--no-agent]`
-Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore` ignoring `/renders/`, `palettes/default.toon`, `fonts/`, `styles/`, `art/main.toon`, plus `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`) that passes `check --strict` and `render` out of the box.
+Scaffolds a minimal, self-contained starter project (`project.toon`, `.gitignore` ignoring `/renders/`, `palettes/default.toon`, `styles/`, `brushes/`, `fonts/`, `assets/`, `art/main.toon`, plus `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`) that passes `check --strict` and `render` out of the box.
 - `--force`: Overwrite an existing `project.toon` (without `--force`, exits `2`).
 - `--no-agent`: Skip generating `AGENTS.md` and `.agents/skills/codlustrator/SKILL.md`.
 
@@ -47,7 +47,7 @@ Loads and evaluates the project (including real glyph text measurement) without 
 - `--param <key>=<value>`: Override a scene/template parameter (repeatable)
 - `--palette <ref>`: Override active palette (e.g., `@palettes/warm-paper`)
 - `--dpi <number>`: Override DPI for physical units (`mm`, `cm`, `in`, `pt`)
-- `--strict`: Promote portability, missing-glyph, bounds, text overflow, unused-param, and shadowed-anchor warnings (`W310`, `W311`, `W410`, `W412`, `W415`, `W416`) to errors (`E312`, `E311`, `E410`, `E412`, `E415`, `E416`)
+- `--strict`: Promote portability, missing-glyph, bounds, text overflow, unsupported text stroke, unused-param, and shadowed-anchor warnings (`W310`, `W311`, `W410`, `W412`, `W414`, `W415`, `W416`) to errors (`E312`, `E311`, `E410`, `E412`, `E414`, `E415`, `E416`)
 - `--offline`: Forbid network fetches; require cached remote dependencies (`E324` if missing)
 
 ### `codlustrator render [entry] [-o <output.png|output.gif>] [--all] [--time <t>] [--fps <N>] [--frames-dir <dir>] [--storyboard <cols>x<rows>]`

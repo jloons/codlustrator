@@ -9,7 +9,7 @@
 ## 1. Reference & Local Import Resolution (`import_resolver.{h,cpp}`)
 
 - `@project.palette` — Active project default palette.
-- `@palettes/<id>[.<color>]`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@assets/<path>` — Current project resources and media assets (`paths.assets`, default `assets/`).
+- `@palettes/<id>[.<color>]`, `@styles/<id>`, `@brushes/<id>`, `@std/brushes/<id>`, `@fonts/<id>`, `@art/<path>`, `@assets/<path>` — Current project resources, built-in standard brushes, and media assets (`paths.assets`, default `assets/`).
 - `@<dep_alias>/<section>/<path>` — Resources, components, or `@<dep_alias>/assets/<path>` assets imported from a dependency declared in `project.toon` under `deps:`.
 - `./...` and `../...` — Relative imports inside `art/` or asset paths (directory traversal outside the owning root is rejected with `E321`).
 

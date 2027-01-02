@@ -14,7 +14,8 @@
                                     v
 +-----------------------------------------------------------------------+
 | core/           Non-executable, UI-agnostic, non-locking engine       |
-|   core/ir/      Immutable ProjectIR, SchemaRegistry (E220/E218)       |
+|   core/ir/      Immutable ProjectIR data model & brush catalog      |
+|   core/schema/  Declarative TOON<->IR enums, codecs & registry      |
 |   core/loader/  Multi-file .toon snapshot loader & schema validator   |
 |   core/eval/    Evaluator, pattern/polymesh, splines, deformers       |
 |   core/bake/    Non-destructive evaluated scene/node TOON baker       |
@@ -26,7 +27,7 @@
 +-----------------------------------+   +-------------------------------+
 | libs/           First-party C++20 |   | thirdparty/                   |
 |   libs/common/  Diagnostics,Result|   |   thorvg/  (pruned 1.2.0 MIT) |
-|   libs/toon/    TOON parser & fmt |   |   doctest/ (2.5.3 MIT)        |
+|   libs/toon/    TOON parser, fmt & ObjectCodec/EnumSpec             |   |   doctest/ (2.5.3 MIT)        |
 |   libs/expr/    Typed expressions |   +-------------------------------+
 |   libs/fonts/   SFNT font scanner |
 |   libs/pkg/     Import resolver   |

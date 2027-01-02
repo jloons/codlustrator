@@ -108,8 +108,8 @@ This document establishes the engineering standards for **codlustrator**. All co
 - **Canonical Version (`VERSION`):**
   - The root `VERSION` file is the single source of truth for the `codlustrator` release version (`SConstruct` injects it into `libs/common/version.cpp`, and `.github/workflows/release.yml` fails immediately if a `v*` Git tag does not match `v$(cat VERSION)`).
   - Never hardcode engine version numbers in scripts, docs, or `SKILL.md` default commands (use `latest` or `<tag>` placeholders).
-- **Canonical Schema & CLI Registries (`SchemaRegistry` & `CliRegistry`):**
-  - `core/ir/schema_registry.{h,cpp}` and `cli/cli_registry.{h,cpp}` are the single source of truth for all `.toon` object schemas (`E220`), animatable properties (`E218`), CLI subcommands/flags, `--help`, and `codlustrator schema [topic]`.
+- **Canonical Schema & CLI Registries (`core/schema/` & `CliRegistry`):**
+  - `core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}` and `cli/cli_registry.{h,cpp}` are the single source of truth for all `.toon` enums, object schemas (`E220`), IR decoding, animatable properties (`E218`), CLI subcommands/flags, `--help`, and `codlustrator schema [topic]`.
   - `cli/app.cpp` MUST gate all option parsing through `CliRegistry::is_flag_allowed()` so unregistered flags cannot exist.
   - Auto-generated reference tables (`<!-- BEGIN GENERATED: CLI_REFERENCE|SCHEMA_REFERENCE|ANIMATABLE_REFERENCE -->`) are synchronized by `scripts/sync_docs.py` and verified byte-for-byte on every `scons test` run by `tests/test_schema_sync.cpp`. Never edit generated blocks manually or add duplicate hand-written tables next to them.
 - **Canonical Agent Skill & CLI Guide (Single Source of Truth):**

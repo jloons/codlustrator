@@ -26,7 +26,7 @@ Neither `core/ir/` nor `core/loader/` includes `<thorvg.h>`; ThorVG remains stri
     - Structural Nodes: `GroupIR` (`width`, `height`, `rx`, `ry`, `clip`, `children`), `UseIR`, `SlotIR`.
     - Compound / Generative Nodes: `PatternIR` (`linear`/`polar`/`grid`/`path`/`items`, `path_step`/`offsets`/`spacing_ease`, `items`+`path`/`polar`+`items` hybrids, `align_origin`/`anchor`, `skip`, extended `overrides` with `origin`/`scale_x`/`scale_y`/`ref`, deterministic `jitter_x`/`jitter_y`/`jitter_rotate`/`jitter_scale`/`seed`, prototype `node`), `PolyMeshIR` (`vertices` table + N-gon `faces` table validated strictly with `E222`).
 - **Generalized Paint Model (`core/ir/paint.h`):** `PaintIR` represents a solid `ColorProp`, a typed gradient (`LinearGradientIR`, `RadialGradientIR` with scalar `r` or mutually exclusive elliptical `rx`/`ry` + `angle`, `ConicGradientIR`, `FreeformGradientIR`, `MeshGradientIR`), an `ImageFillIR` (`type: image`), or a procedural pattern fill (`HalftoneFillIR` with `circle|diamond|square` and uniform or linear/radial fade; `HatchFillIR` with optional `cross_angle` and deterministic `jitter`/`seed`), used on shape/text `fill`, `stroke.color` (`linear`/`radial`/`conic`), `artboard.background`, and `StyleIR::fill`.
-- **Canonical Schema Registry (`core/ir/schema_registry.{h,cpp}`):** Single source of truth declaring every allowed key per `.toon` context (`project.toon`, `palette`, `style`, `style_collection`, `stroke`, `font`, `font_collection`, `scene`, `template`, `component`, every node `type`, gradients, `image_fill`, `halftone`, `hatch`, `mask`, all 6 `effects`, `pin`/`attach`, `timeline`) and every per-node animatable property (including gradient sub-targets, procedural fill sub-targets, `fill.offset_x/y/scale/rotate`, `stroke.dash_offset`, and `effects[i].*`). Drives strict `E220` validation with contextual *"did you mean?"* hints and `E218` timeline validation.
+- **Declarative TOON↔IR Schema Module (`core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}`):** Single source of truth built on `libs/toon/codec.{h,cpp}` binding every IR enum (`EnumSpec` with exhaustive `-Wswitch` compile-time coverage) and every `.toon` object schema (`project.toon`, `palette`, `style`, `style_collection`, `stroke`, `brush`, `brush_collection`, `brush_group`, `font`, `font_collection`, `scene`, `template`, `component`, all 13 node types, `point`, gradients, `image_fill`, `halftone`, `hatch`, `mask`, all 6 `effects`, all 11 `deform` deformers, `path` command/point/segment rows, `pattern_override`, `polymesh` vertex/face rows, `pin`/`attach`, `timeline`). Shared field sets (`make_common_node_fields`, `make_flat_stroke_bindings`, `make_shadow_bindings`, `make_brush_entry_bindings`) guarantee that both `style*` and `polymesh.faces` accept the exact same flat `stroke.*` columns. Drives decoding, `E220` hints, `E218` timeline validation, `codlustrator schema [topic]`, and auto-generated `SCHEMA_REFERENCE` / `ANIMATABLE_REFERENCE` tables.
 - **Graphics & Project (`core/ir/graphic.h`, `core/ir/project.h`):**
   - `GraphicIR`: represents `scene`, `template`, or `component` files with `params`, sequential local `vars:` (scalars and `[x, y]` points), optional `artboard`/`bounds` (`BoundsIR::is_auto` supports `bounds: auto` on `kind: component`), component-level `anchors`, optional top-level `use`/`with`/`slots`, and `nodes`.
   - `ProjectIR`: aggregates `root_dir`, `ManifestIR`, and deterministic registries for `palettes`, `styles`, `brushes`, `brush_groups`, `fonts`, and `graphics` with `find_*` lookup helpers.
@@ -42,7 +42,7 @@ Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::
 
 ### Loading & Non-Locking Guarantees
 1. Reads `project.toon` into memory via `toon::parse_file` (closing every file immediately after reading).
-2. Deterministically scans sorted `.toon` files in `palettes/`, `styles/`, and `fonts/` (skipping missing optional directories cleanly).
+2. Deterministically scans sorted `.toon` files in `palettes/`, `styles/`, `brushes/`, and `fonts/` (skipping missing optional directories cleanly).
 3. Recursively scans sorted `.toon` files in the configured graphic directory (default `art/`), deriving canonical IDs relative to that root (e.g., `art/components/badge.toon` -> `components/badge`).
 4. Accumulates multiple schema errors across files in a single pass.
 
@@ -56,7 +56,7 @@ Result<ir::ProjectIR> codlustrator::loader::load_project(const std::filesystem::
 | `E203` | Invalid resource or graphic schema (missing/unknown `kind`, malformed block, or mixing `stroke:` with flat `stroke.*`) |
 | `E210` | Missing or unknown node `type` |
 | `E211` | Missing required fields for a node type |
-| `E212` | `path` node specifies both `d` and `commands`, or neither, or malformed commands |
+| `E212` | `path` node mixes or omits geometry modes (`d`, `commands`, `points`, `segments`), misuses `curve`/`closed`, or has malformed command/point/segment entries |
 | `E213` | Node specifies both `pin` and `attach` |
 | `E214` | Malformed anchor definition (`[x, y]`), invalid `origin`, or invalid `target` (`<node_path>.<anchor>`) |
 | `E215` | Unknown or missing `ParamType` in `params:` |

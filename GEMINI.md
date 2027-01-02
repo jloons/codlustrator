@@ -27,7 +27,7 @@ This document defines the mandatory operating instructions for AI agents collabo
    - When completing a stage in `specs/`, write the real, implementation-accurate documentation in the relevant module's `docs/` directory (`core/docs/`, `libs/docs/`, `cli/docs/`, or root `docs/`), update `specs/README.md`, and remove/retire absorbed specs once their milestone is complete.
    - **Single source of truth for schemas, CLI, releases & guides:**
      - Root **`VERSION`** is the sole source of truth for the engine version (`SConstruct` injects it into C++; `release.yml` enforces `v$(cat VERSION) == tag`). Never hardcode engine version numbers in scripts or docs (use `latest` / `<tag>`).
-     - **`core/ir/schema_registry.{h,cpp}`** and **`cli/cli_registry.{h,cpp}`** are the single source of truth for all `.toon` keys, animatable properties, CLI commands/flags, `--help`, and `codlustrator schema [topic]`. `cli/app.cpp` gates every option through `CliRegistry::is_flag_allowed()`.
+     - **`core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}`** and **`cli/cli_registry.{h,cpp}`** are the single source of truth for all `.toon` keys, enums, IR decoding, animatable properties, CLI commands/flags, `--help`, and `codlustrator schema [topic]`. `cli/app.cpp` gates every option through `CliRegistry::is_flag_allowed()`.
      - **`skills/codlustrator/SKILL.md`** and **`skills/codlustrator/AGENTS.template.md`** are the canonical sources embedded at build time by `cli/SConscript` into `codlustrator guide` and `codlustrator init`. Never duplicate guide text inside C++, and never write manual tables duplicating `<!-- BEGIN GENERATED: ... -->` blocks.
    - **Mandatory sync checklist (every feature & before release):**
      1. Update `SchemaRegistry` / `CliRegistry` whenever `.toon` schemas, animatable properties, or CLI commands/flags change.
@@ -42,11 +42,11 @@ This document defines the mandatory operating instructions for AI agents collabo
 
 ## Architecture Quick Reference
 
-- `libs/toon/` — Custom C++20 TOON parser (core TOON spec + `//` line comments + `line:col` spans + strict table length validation).
+- `libs/toon/` — Custom C++20 TOON parser (core TOON spec + `//` line comments + `line:col` spans + strict table length validation), comment-preserving formatter, and declarative `ObjectCodec`/`EnumSpec` binding engine (`codec.{h,cpp}`).
 - `libs/expr/` — Pure typed expression parser & evaluator (lengths, `%`, physical units via DPI, color functions, string interpolation).
 - `libs/fonts/` — Cross-platform font registry (project `fonts/` + zero-dependency OS TTF/OTF directory scanner reading SFNT `name`/`OS/2` tables).
 - `libs/pkg/` — Local alias/path resolver (MVP) and Git tag remote package fetcher + lockfile (Stage 07).
-- `core/` — Project loader, schema validator, IR (with continuous `time_sec` in `EvalContext` and named `attach`/`pin` anchors), evaluator, and ThorVG render bridge.
-- `cli/` — Thin executable exposing `init`, `check`, `render`, `inspect`, `deps`, `guide`, and `schema` (governed by `cli/cli_registry.cpp`).
+- `core/` — Project loader, declarative TOON↔IR schema codecs & registry (`core/schema/`), IR (with continuous `time_sec` in `EvalContext` and named `attach`/`pin` anchors), evaluator, baker, inspector, and ThorVG render bridge.
+- `cli/` — Thin executable exposing `init`, `info`, `fmt`, `check`, `render`, `inspect`, `bake`, `brushes`, `deps`, `guide`, and `schema` (governed by `cli/cli_registry.cpp`).
 - `feedback/` — Empirical cross-version friction & deferred-suggestion tracker (`feedback/friction-log.md`) used to measure recurring agent/user usability issues across test rounds.
 - `tmp/` — Gitignored local scratch directory for temporary files, assets, and standalone evaluation projects (never committed).

@@ -42,17 +42,17 @@ timeline:
 | Category | Target Properties (Timeline Tracks) | Interpolation |
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
-| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
+| Geometry | `width`, `height`, `rx`, `ry`, `r` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |
-| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
-| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
-| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |
-| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| Text | `line_height`, `letter_spacing`, `start_offset`, `baseline_offset` | Resolved `px` / scalar after easing |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.fr`, `fill.focal.x/y`, `fill.stops[i].offset`, `fill.stops[i].color`, `fill.points[i].x`, `fill.points[i].y`, `fill.points[i].color`, `fill.points[i].weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` (offset sub-targets for static `offset: [dx, dy]`) | Resolved `px` / scalar / degrees |
+| Procedural Fills (`halftone`, `hatch`) | `fill.color`, `fill.background`, `fill.spacing`, `fill.angle`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
+| Effects | `effects[i].color`, `effects[i].opacity`, `effects[i].angle`, `effects[i].distance`, `effects[i].blur`, `effects[i].sigma`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` (offset sub-targets for static `offset: [dx, dy]`) | Resolved `px` / scalar / RGBA / degrees / int |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, `<pattern_id>.<index>.<prop>` (step sub-targets for static `step: [dx, dy]`) | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 | Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |
-| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x/y`, `deform[i].pins.<pid>.x/y/rotate` | Resolved `px` / degrees / scalar after easing |
+| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x`, `deform[i].points.<pid>.y`, `deform[i].pins.<pid>.x`, `deform[i].pins.<pid>.y`, `deform[i].pins.<pid>.rotate` | Resolved `px` / degrees / scalar after easing |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
 ---

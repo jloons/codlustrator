@@ -37,11 +37,11 @@ Inside schema directories (`palettes/`, `styles/`, `brushes/`, `fonts/`), files 
   - Inside `anchors:` -> `%` of the element's own local bounding box.
   - **Shape positioning:** `(x, y)` on `rect`, `circle`, and `ellipse` specifies the **top-left** of the node's bounding box (`2r×2r` for `circle`, `2rx×2ry` for `ellipse`); use `pin: { self: center, ... }` or `x: cx - r` to center circles/ellipses.
   - **Exceptions:** Root `artboard` dimensions cannot use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, `%` (modulo on `Number`, `E303` on zero), comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=` returning `Bool`), literal-`0` additive identity with `Length`/`Angle` (`0 - $rx`, `0 - $ang`), unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), conditionals & cyclic selection (`if(cond, a, b)`, `choose(index, v0, v1, ...)`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs, and `${...}` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`).
+- **Pure expressions (`libs/expr/`):** `+`, `-`, `*`, `/`, `%` (modulo on `Number`, `E303` on zero), comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=` returning `Bool`), literal-`0` additive identity with `Length`/`Angle` (`0 - $rx`, `0 - $ang`), unit-aware arithmetic (`50% - 16px`, `100% / 3`), variables (`$param`, `$palette.primary`, `$artboard.w`, `$parent.h`), refs (`@palettes/neon.accent`), constants (`pi`), math functions (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), conditionals & cyclic selection (`if(cond, a, b)`, `choose(index, v0, v1, ...)`), color functions (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`), direct `$var` refs, and `${...}` string interpolation (supported in `text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`, `fill.src`, `stroke.brush`, `clip:`, `path.segments[].ref`, `deform[].guide`).
 
 ---
 
-## 4. Primitives, Gradients & Dual `path`
+## 4. Primitives, Gradients & Paths
 
 Supported node `type` values across three tiers:
 - **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
@@ -56,9 +56,7 @@ Supported node `type` values across three tiers:
 - Generates real child nodes (`<pattern_id>.0`, `<pattern_id>.1`, ...) visible in `inspect --anchors`, targetable by `pin`/`attach` and `timeline.tracks`, supporting `skip: [...]`, `overrides: { ... }` (including `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `fill`, `ref` on `use` prototypes, and `with`), deterministic organic jitter across all modes (`jitter_x`, `jitter_y`, `jitter_rotate`, `jitter_scale`, `seed` keyed independently by `(seed, $i, channel)`), and capped at `4096` instances (`E407`).
 
 **Indexed Polygon Mesh (`type: polymesh`):**
-- Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` with **space-separated** vertex IDs (`"v1 v2 v3"`, `>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting node-level `style:` onto all faces (e.g. `stroke: { color: fill, width: 0.4px }` to seal anti-aliasing seams) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
-
-A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50 50 0 0 1 100 0 Z"`, supporting `M/L/H/V/C/S/Q/T/A/Z` absolute & relative, `$var`, and `"${expr}"`; invalid/empty paths emit `E222`) **or** a TOON `commands[N]{op,x1,y1,x2,y2,x,y}:` table (specifying both or neither is error `E212`).
+- Shared `vertices[M]{id,x,y}:` table (full expressions) and N-gon `faces[N]{vertices,fill,stroke,opacity,style,id}:` with **space-separated** vertex IDs (`"v1 v2 v3"`, `>= 3` vertices per face; `E222` on duplicate/unknown vertices), inheriting node-level `style:` onto all faces (e.g. `stroke: { color: fill, width: 1.0px }` to seal anti-aliasing seams — increase slightly on dark backgrounds) and supporting watertight vertex animation (`<mesh_id>.vertices.<vid>.x` / `.y`).
 
 **Typography & Curved Text-on-Path (`type: text` & `styles/`):**
 - Multi-line layout: `text_align: left | center | right`, `max_width`, `max_height` (`codlustrator check --check-bounds` and `inspect --check-bounds` emit `W412`, or `E412` under `--strict`, when wrapped text overflows `max_height`), `wrap: none | word | character | smart | ellipsis` (defaults to `word` when `max_width` is set), `line_height` (bare `Number` multiplies native `hhea` line advance, default `1.0`; absolute `Length` like `24px`/`18pt`/`8mm` or font-relative `em` like `1.25em` sets explicit advance and animates cleanly across compatible units), `text_box: cap | ascent | tight` (default `cap`, shifting text upward by `hhea.ascent - OS/2.sCapHeight` so `y` aligns with capital tops while keeping `local_bounds` and anchors synchronized; `ascent` preserves raw ThorVG positioning; `tight` aligns with top ink), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), and `italic` (`true`/`false` or shear in `[0.0, 0.5]`), reusable via `styles/`.
@@ -122,11 +120,66 @@ A `path` node accepts **either** a compact SVG-style `d` string (`d: "M 0 0 A 50
 
 ## 5. Composition, Templates, Slots & Theming
 
-- **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`) with optional `default:`.
+- **`params:`** declares typed inputs (`Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`, `Brush`) with optional `default:`.
 - **`bounds: auto` & component diagnostics:** `kind: component` accepts `bounds: auto` (in addition to `{ width, height }`) to derive local bounds tightly from evaluated child geometry. `check` / evaluation emit `W415` (`E415` under `--strict`) for unreferenced `params:` and `W416` (`E416` under `--strict`) for custom `anchors:` differing from built-in anchors solely by `_` vs `-` (e.g., `bottom_center` vs `bottom-center`).
 - **`vars:`** declares sequential graphic-local computed constants: typed scalars, `[x, y]` points, and quoted static or interpolated strings (such as reusable SVG paths `vine_d: "M 10 20 C ..."` or `"M 0 ${$y0} L 100 ${$y1}"`, usable via `$var` in `path.d`, `pattern.path`, `text.path`, and `text.content`; unquoted broken expressions still fail strictly with `E300`/`E301`). Parameter-derived `vars:` are evaluated before `artboard:`/`bounds:` (so `bounds: { width: $d }` works), while `%` and `$artboard.*`-dependent `vars:` resolve right after `artboard:`/`bounds:`. Point vars (`$v_neck`) work directly in `polygon.points`, `anchors:`, `offset:`, `origin:`, and as `$v_neck.x` / `$v_neck.y` in expressions.
 - **`use:` / `with:` / `slots:`** instantiates components or templates (either as a top-level scene delegating to a template or via a `type: use` node), passing parameter overrides and injecting child nodes into named `type: slot` placeholders.
-- **Imports:** `@palettes/<id>`, `@styles/<id>`, `@fonts/<id>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
+- **Imports:** `@palettes/<id>`, `@styles/<id>`, `@brushes/<id>`, `@std/brushes/<id>`, `@fonts/<id>`, `@assets/<path>`, `@art/<path>`, `@<dep_alias>/...`, and relative `./` / `../` inside `art/` (root traversal escapes rejected with `E321`).
+
+### Minimal Examples
+
+```toon
+name: sample-project
+version: 0.1.0
+
+paths:
+  art: art
+  palettes: palettes
+  styles: styles
+  brushes: brushes
+  fonts: fonts
+  assets: assets
+  renders: renders
+
+defaults:
+  dpi: 96
+  palette: @palettes/default
+
+entries:
+  default: @art/main
+```
+
+```toon
+kind: scene
+artboard:
+  width: 400px
+  height: 300px
+  background: #141824
+nodes:
+  - id: dot_bg
+    type: rect
+    width: 100%
+    height: 100%
+    fill:
+      type: halftone
+      color: #2b3556
+      spacing: 10px
+      radius_from: 42%
+      radius_to: 8%
+      fade_angle: 90deg
+  - id: wave_ribbon
+    type: path
+    curve: smooth
+    closed: false
+    points[3]{id,x,y}:
+      p0,40px,150px
+      p1,200px,80px
+      p2,360px,180px
+    stroke:
+      brush: @std/brushes/gpen
+      width: 4px
+      color: #38e8ff
+```
 
 ---
 
@@ -148,17 +201,17 @@ A `kind: scene` or `kind: template` file may include a `timeline:` block specify
 | Category | Target Properties (Timeline Tracks) | Interpolation |
 | --- | --- | --- |
 | Transform & Opacity | `x`, `y`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity` | Linear in resolved `px` / degrees / scalar after easing |
-| Geometry | `width`, `height`, `r`, `rx`, `ry` | Linear in resolved `px` after easing |
+| Geometry | `width`, `height`, `rx`, `ry`, `r` | Linear in resolved `px` after easing |
 | Stroke | `stroke.color`, `stroke.width`, `stroke.dash_offset`, `stroke.trim_start`, `stroke.trim_end` | RGBA color / resolved `px` or `%` after easing |
-| Text | `start_offset`, `baseline_offset`, `line_height`, `letter_spacing` | Resolved `px` / scalar after easing |
-| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.focal.x/y`, `fill.fr`, `fill.stops[i].color/offset`, `fill.points[i].color/x/y/weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
-| Image Fill | `fill.offset_x`, `fill.offset_y` (track sub-targets for static `offset: [dx, dy]`), `fill.scale`, `fill.rotate` | Resolved `px` / scalar / degrees |
-| Procedural Fills (`halftone`, `hatch`) | `fill.angle`, `fill.spacing`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle`, `fill.color`, `fill.background` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
-| Effects | `effects[i].blur`, `effects[i].sigma`, `effects[i].opacity`, `effects[i].color`, `effects[i].offset_x`, `effects[i].offset_y` (track sub-targets for static `offset: [dx, dy]`), `effects[i].distance`, `effects[i].angle`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` | Resolved `px` / scalar / RGBA / degrees / int |
-| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y` (track sub-targets for static `step: [dx, dy]`), and qualified instance tracks `<pattern_id>.<index>.<prop>` | Resolved `px` / degrees / per-instance property |
+| Text | `line_height`, `letter_spacing`, `start_offset`, `baseline_offset` | Resolved `px` / scalar after easing |
+| Solid & Gradient Paint | `fill`, `fill.angle`, `fill.from.x/y`, `fill.to.x/y`, `fill.center.x/y`, `fill.r`, `fill.rx`, `fill.ry`, `fill.fr`, `fill.focal.x/y`, `fill.stops[i].offset`, `fill.stops[i].color`, `fill.points[i].x`, `fill.points[i].y`, `fill.points[i].color`, `fill.points[i].weight`, `stroke.color.<angle/from/to/center/r/rx/ry/focal/fr/stops[i].*>` | RGBA color / resolved `px` / degrees / scalar |
+| Image Fill | `fill.offset_x`, `fill.offset_y`, `fill.scale`, `fill.rotate` (offset sub-targets for static `offset: [dx, dy]`) | Resolved `px` / scalar / degrees |
+| Procedural Fills (`halftone`, `hatch`) | `fill.color`, `fill.background`, `fill.spacing`, `fill.angle`, `fill.radius`, `fill.radius_from`, `fill.radius_to`, `fill.fade_angle`, `fill.line_width`, `fill.cross_angle` | Resolved `px` / `%` (of `spacing`) / degrees / RGBA |
+| Effects | `effects[i].color`, `effects[i].opacity`, `effects[i].angle`, `effects[i].distance`, `effects[i].blur`, `effects[i].sigma`, `effects[i].offset_x`, `effects[i].offset_y`, `effects[i].amount`, `effects[i].scale`, `effects[i].seed` (offset sub-targets for static `offset: [dx, dy]`) | Resolved `px` / scalar / RGBA / degrees / int |
+| Patterns (`pattern`) | `radius`, `start_angle`, `sweep`, `start_offset`, `end_offset`, `step_x`, `step_y`, `<pattern_id>.<index>.<prop>` (step sub-targets for static `step: [dx, dy]`) | Resolved `px` / degrees / per-instance property |
 | PolyMesh (`polymesh`) | `vertices.<vid>.x`, `vertices.<vid>.y` | Watertight shared vertex `px` coordinates |
 | Path Points (`path`) | `points.<pid>.x`, `points.<pid>.y`, `points.<pid>.in_x`, `points.<pid>.in_y`, `points.<pid>.out_x`, `points.<pid>.out_y` | Control point & relative handle `px` coordinates |
-| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x/y`, `deform[i].pins.<pid>.x/y/rotate` | Resolved `px` / degrees / scalar after easing |
+| Deformers (`deform`) | `deform[i].amplitude`, `deform[i].power`, `deform[i].frequency`, `deform[i].phase`, `deform[i].angle`, `deform[i].amount`, `deform[i].center`, `deform[i].detail`, `deform[i].points.<pid>.x`, `deform[i].points.<pid>.y`, `deform[i].pins.<pid>.x`, `deform[i].pins.<pid>.y`, `deform[i].pins.<pid>.rotate` | Resolved `px` / degrees / scalar after easing |
 <!-- END GENERATED: ANIMATABLE_REFERENCE -->
 
 See [core/docs/animation.md](../core/docs/animation.md), [examples/flyer/](../examples/flyer/project.toon), and [examples/rig/](../examples/rig/project.toon) for complete end-to-end projects.
@@ -171,6 +224,7 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 
 <!-- BEGIN GENERATED: SCHEMA_REFERENCE -->
 - **Entity `kind`s:** `palette`, `style`, `style_collection`, `brush`, `brush_collection`, `brush_group`, `font`, `font_collection`, `scene`, `template`, `component`
+- **`ParamType`s:** `Length`, `Number`, `String`, `Color`, `Bool`, `Palette`, `Font`, `Style`, `Brush`
 - **Node `type`s:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`, `group`, `use`, `slot`, `pattern`, `polymesh`
 - **Gradient types:** `linear`, `radial`, `conic`, `freeform`, `mesh`
 - **Procedural fill types:** `image`, `halftone`, `hatch`
@@ -178,6 +232,9 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 - **Deformer types:** `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice`, `pins`, `spine`
 - **Mask methods:** `alpha`, `inv-alpha`, `luma`, `inv-luma`, `add`, `subtract`, `intersect`, `difference`, `lighten`, `darken`
 - **Blend modes:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`
+- **Brush `medium`s:** `ink`, `pen`, `marker`, `pencil`, `charcoal`, `paint`, `pastel`, `geometric`
+- **Brush `tags`:** `anime`, `manga`, `comic`, `cartoon`, `painterly`, `sketch`, `editorial`, `calligraphy`, `tapered`, `organic`, `textured`, `clean`, `bold`, `fine`, `line-boil`
+- **Built-in `@std/brushes/*`:** `taper`, `taper_in`, `taper_out`, `gpen`, `marupen`, `monoline_soft`, `brush_pen`, `ink_rough`, `dry_brush`, `calligraphy_45`, `calligraphy_30`, `marker`, `cartoon_boil`, `charcoal_fine`, `charcoal_broad`, `flat_bristle`, `soft_pastel`
 - **Expression functions:** `abs`, `round`, `floor`, `ceil`, `min`, `max`, `clamp`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`, `if`, `choose`, `rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`
 
 | Node Type | Fields |

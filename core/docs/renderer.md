@@ -51,7 +51,7 @@ Result<bool> render_scene_to_png(const RenderSession& session,
 ### Atomic PNG Export
 `save_image_png` wraps `ImageBuffer::pixels` via `tvg::Picture::load(pixels, w, w, h, ColorSpace::ABGR8888, /*userOwned=*/true)`, writes to a sibling temporary file ending in `.png` (required for ThorVG's extension-based `PngSaver` dispatch), syncs, and atomically renames to `output_path`.
 
-### Error Codes (`E500`–`E504`)
+### Error Codes (`E500`–`E505`)
 
 | Code | Condition |
 | --- | --- |
@@ -60,6 +60,7 @@ Result<bool> render_scene_to_png(const RenderSession& session,
 | `E502` | Failed to load `.ttf`/`.otf` font in ThorVG |
 | `E503` | Failed to load image asset in ThorVG |
 | `E504` | PNG saver or atomic rename failure |
+| `E505` | GIF/frame-sequence/storyboard export or encoder failure |
 
 ---
 

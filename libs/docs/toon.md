@@ -70,3 +70,12 @@ Result<FormatResult> codlustrator::toon::format_string(
 - Preserves standalone and aligned inline `//` comments, collapses multiple consecutive blank lines to a single blank line, strips trailing blank lines, and ensures a single trailing `\n` on non-empty files (idempotent).
 - With `FormatOptions::fix_counts = true`, recalculates `[N]` headers on tabular arrays, single-column multiline arrays, empty brackets `[]`, and inline primitive arrays (`tags[N]: a,b,c`) from actual rows/items on disk.
 - Post-validates every formatted buffer via `parse_string()`, guaranteeing `codlustrator fmt` never emits invalid TOON.
+
+---
+
+## 4. Declarative Codec & Enum Binding Engine (`libs/toon/codec.{h,cpp}`)
+
+Provides the zero-exception, domain-agnostic binding primitives consumed by `core/schema/`:
+- **`EnumSpec<E, N>` (`make_enum_spec`):** Single `constexpr` mapping between a C++ enum and its canonical TOON strings, supporting `parse()`, `name_of()`, `all_names()`, `format_pipe_list()`, and diagnostic-emitting `decode()`.
+- **`ObjectCodec<T, Ctx>`:** Fluent descriptor binding C++ struct member pointers (`Member T::*`) and reusable field sets (`include_fields()`) directly to TOON keys, type descriptions, `required`/`animatable` flags, semantic `notes`, and `.validate()` hooks. Generates `ObjectSchema` metadata directly from the decoder definition.
+- **`validate_object_keys()` & `format_object_schema_table()`:** Shared `E220` unknown-key validator (with contextual hint callbacks + Levenshtein `<= 2` suggestions) and Markdown schema table formatter.
