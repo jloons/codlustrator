@@ -6,6 +6,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0] — 2027-01-02
+
+Major pre-1.0 release spanning Milestones 3–5 (Stages 15–23), the unified declarative TOON↔IR schema bridge (`core/schema/`), direct deformers on `pattern` nodes, and modular deduplicated `codlustrator bake`.
+
+### Added
+
+- **Parametric Paths, Live `#path_id` Curves & Composable Vector Deformers (Stage 18 + Direct `pattern` Deform):**
+  - Added `path.points:` (centripetal Catmull-Rom smooth splines and polylines with animatable relative handle overrides `in_x`/`in_y`/`out_x`/`out_y`) and `path.segments:` (watertight shared curved contours with `ref`, `reverse`, `range`, and `closed`).
+  - Added demand-driven live `#<node_path>` curve references in `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide` with `E404` cycle detection, plus read-only `$time` and `$progress` expression variables.
+  - Added composable `deform:` stacks (`sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, seeded `roughen`, 2D FFD `lattice`, Similarity MLS `pins`, and curve-guided `spine`) on vector primitives, `polymesh`, `group`, `use`, and directly on `pattern` (supporting nested patterns and nested deformers evaluated bottom-up).
+- **Non-Destructive Modular `codlustrator bake`:**
+  - Added `codlustrator bake [entry] -o <out.toon>` (plus `--node <qualified_id>`, `--bake-strokes`, `--time`, `--flat`, and `--keep-refs`) writing atomic standalone `.toon` output without mutating sources or flooding `stdout`.
+  - Preserves modular component boundaries (`use:` and multi-instance `pattern:` items) by default as content-deduplicated `kind: component` files under `<out_stem>/` linked via relative `./` imports, with exact `EvaluatedNode::provenance` tracking for opt-in `--keep-refs` and per-file unique ID allocation (`E216`-safe).
+- **Advanced Strokes & Vector Brushes (Stage 19):**
+  - Added `stroke.miter_limit`, `stroke.order` (`over|under`), `stroke.align` (`center|inside|outside|left|right`), animatable `stroke.trim_start`/`trim_end`, and first-party vector brush expansion (`width_profile`, `calligraphic`, `art_brush`) with `@std/brushes/*`, local `brushes/`, dependency brushes, `brush_seed`/`brush_variant`/`brush_index`, and `codlustrator brushes` discovery CLI.
+- **Character Shading, Procedural Textures & Live Reference Clipping (Stage 20):**
+  - Added live `clip: #<node_path>` silhouette clipping, `fill_rule: nonzero | evenodd`, procedural `halftone` and `hatch` fills, and deterministic alpha-masked `grain` effect.
+- **Expressions, Organic Pattern Jitter & Elliptical Radial Gradients (Stages 15, 16 & 21):**
+  - Added quoted static/interpolated string `vars:`, custom named anchors in `origin:`, additive `$base` timeline keyframes, modulo `%`, comparison operators, `if()`/`choose()`, and literal-`0` additive identity with `Length`/`Angle`.
+  - Added advanced `pattern` ergonomics (`offsets`, `spacing_ease`, `step` on `mode: path`, hybrid `items` + `path`/`polar`, `align_origin`/`anchor`, `$kept_i`, `overrides`, and deterministic `jitter_x`/`jitter_y`/`jitter_rotate`/`jitter_scale`/`seed`).
+  - Added elliptical `radial` gradients (`rx`, `ry`, `angle`).
+- **Typography, SFNT Checks & Component Ergonomics (Stages 16 & 22):**
+  - Added curved `text_baseline`/`baseline_offset`, `W412`/`E412` wrapped text overflow detection, `line_height` in explicit `Length`/`em` units, `text_box: cap | ascent | tight`, SFNT `OS/2` `sCapHeight` & `cmap` Format 4/12 missing-glyph diagnostics (`W311`/`E311`), `bounds: auto` on `kind: component`, and `W415`/`W416` unused-param / shadowed-anchor checks.
+- **CLI Inspection, Formatting & Debug Overlays (Stages 17 & 23):**
+  - Added `codlustrator info` (compact project/entry/params summary) and `codlustrator fmt [--check] [--fix-counts]` (comment-preserving canonical formatter).
+  - Added `inspect --depth`, `--filter`, `--summary`, and `path_sample`/`line_advance_px`/`path_length`/`path_overflow` details; full-timeline exit-of-bounds sampling in `--check-bounds`; `artboard.clip`; `polymesh` `W413` checks; and `render --debug-grid`, `--debug-mesh`, `--debug-anchors` overlays.
+
+### Changed
+
+- **Unified Declarative TOON↔IR Schema Bridge (`libs/toon/codec.{h,cpp}` & `core/schema/`):** Consolidated all `.toon` enums, `ObjectCodec` field bindings, and `SchemaRegistry` metadata into a single source of truth with `-Wswitch` enum coverage checks, compact `SUBSCHEMA_REFERENCE` generation, and deep `load_project()` validation of all `.toon` doc fences in `tests/test_schema_sync.cpp`.
+- `codlustrator init` now also scaffolds `brushes/`.
+- Graduated and retired Milestone 3–5 specs (`15`–`23`) into permanent module documentation.
+
+### Fixed
+
+- Fixed ThorVG text point-size scaling (`72/96`), warped mesh edge clamping, GIF centisecond delay diffusion, `px` stripping in path strings, CLI `--param` validation (`E406`), `null` cells in tabular collections, duplicate timeline track rejection, and `E301` error cascades.
+
+---
+
 ## [0.2.1] — 2027-01-01
 
 Patch release fixing rendering, evaluation, and validation bugs uncovered during standalone `v0.2.0` agent evaluations, alongside richer live schema documentation and cleaner diagnostics.
