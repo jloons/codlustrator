@@ -46,7 +46,16 @@ All Milestone 5 stages `21`–`23` (derived from empirical `v0.2.1` standalone a
 - **Stage 22 (Typography Units, `text_box`, SFNT `cmap` Checks & Component Ergonomics):** [libs/docs/fonts.md](../libs/docs/fonts.md), [core/docs/evaluator.md](../core/docs/evaluator.md), [core/docs/renderer.md](../core/docs/renderer.md), [docs/language.md](../docs/language.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 - **Stage 23 (`codlustrator info`, `codlustrator fmt --fix-counts` & Full-Timeline Exit-Bounds Sampling):** [libs/docs/toon.md](../libs/docs/toon.md), [core/docs/renderer.md](../core/docs/renderer.md), [cli/docs/cli.md](../cli/docs/cli.md), [skills/codlustrator/SKILL.md](../skills/codlustrator/SKILL.md)
 
-There are currently no pending specification drafts in `specs/`.
+## Upcoming Stages — Milestone 6 (`24`–`27`, `planned`)
+
+Derived from empirical `v0.3.0` standalone agent evaluation rounds (see [feedback/friction-log.md](../feedback/friction-log.md)):
+
+| Stage | Spec | Status | Focus |
+| --- | --- | --- | --- |
+| 24 | [24_parametric_polygons_universal_refs_and_corners.md](24_parametric_polygons_universal_refs_and_corners.md) | `planned` | Parametric N-gon/star `polygon` (`sides`/`r`/`inner_r`/`corner_radius`), 4-corner `rect`/`group` clip, universal `#shape_id` refs, `segments[].offset`, `trim_mode`, curved `text_align` |
+| 25 | [25_generalized_patterns_params_and_collections.md](25_generalized_patterns_params_and_collections.md) | `planned` | Generalized 2D `grid` lattices (`stagger`, `col_step`/`row_step`), universal `skip_if`, `align_rotation: none\|tangent\|radial` (`FR-009`), range/sub-block `overrides`, `ParamType: Angle\|Vec2`, `font_collection` `Table\|Object` |
+| 26 | [26_deformer_sampling_modes_and_wave_controls.md](26_deformer_sampling_modes_and_wave_controls.md) | `planned` | Orthogonal `deform.mode: curve\|vertices\|rigid`, decoupled `wave.along` + `foreshorten`, `deform: explode` for `polymesh`/`group`/`pattern` |
+| 27 | [27_unified_debug_inspect_cli_and_smart_bake.md](27_unified_debug_inspect_cli_and_smart_bake.md) | `planned` | Separated `--debug-bounds`/`--debug-anchors`, `--filter`/`--depth`/`--times`, deformer overlays, scoped `--check-overlaps` (`FR-013`), `info --assets/--fonts`, `brushes --detail/--preview`, GIF static-layer cache, smart modular `bake` |
 
 ## Completion Checklist per Stage
 
