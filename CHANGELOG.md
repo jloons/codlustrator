@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.1] — 2027-01-02
+
+Patch release addressing bugs, diagnostic gaps, and documentation frictions discovered during standalone `v0.3.0` AI agent evaluations, alongside the Milestone 6 (`v0.4.0`) specification roadmap.
+
+### Added
+
+- **Empirical `v0.3.0` Friction Log & Milestone 6 Roadmap (`specs/` Stages 24–27):**
+  - Recorded the 5-project `v0.3.0` standalone evaluation round (`anime-girl-eye`, `concentric-hexagons`, `elec-flyer`, `flag-waving`, `heartbeat`; `FR-027`–`FR-040`, promoting `FR-009` and `FR-013`) in [feedback/friction-log.md](feedback/friction-log.md).
+  - Drafted generalized Milestone 6 specifications (`24`–`27`) in [specs/README.md](specs/README.md): parametric N-gon/star `polygon`, universal `#shape_id` refs, `segments[].offset`, per-corner radii, generalized 2D pattern lattices + `skip_if` + `align_rotation: none|tangent|radial`, `deform.mode: curve|vertices|rigid` + `wave.along`/`foreshorten` + `explode`, and separated debug overlays / scoped `--check-overlaps` / smart `bake`.
+- **Actionable Diagnostics & Schema Clarifications:**
+  - Added `${...}` expression-wrapper hint (`E300`), non-zero `Length`/`Angle` vs `Number` unit hints (`E302`), `font_collection` member suggestions (`E310`), unique qualified `#group.child` suggestions (`E405`), `@art/...` hints on `.toon` file paths (`E400`, clearing the misleading `project.toon:2:1` span), and per-family `W310` deduplication.
+  - Accepted `px`-suffixed `[min px, max px]` values in `brush.recommended_width` and clarified `brush` `variants:` mutual exclusion, asymmetric `left`/`right` width convention, `linear` gradient angle vs CSS, static font requirement, dynamic `anchors:` expressions, and `em` `line_height` in `schema` and `SKILL.md`.
+
+### Fixed
+
+- **Smooth `lattice` Boundary Identity:** Replaced edge clamping with natural linear phantom-point reflection in `core/eval/deformer.cpp` so uniform rest grids (`2×2`, `3×3`, `N×M`) evaluate strictly as the identity transform without edge compression.
+- **Deformed `use`/`group` Bounds & Custom Anchors:** Propagated deformed `local_bounds` (including components with explicit `bounds:`) and transformed custom `anchors:` through `deform:` stacks so downstream `pin:`/`attach:` links track deformed components accurately.
+- **Vector Brush Expander (`dry_brush`, Closed Seams & Corners):** Subdivided detached secondary subpaths in `art_brush` `repeat` mode (eliminating stray straight chords on S-curves and zigzags), closed `art_brush` `repeat` loops seamlessly without end caps (forcing even `k_tiles >= 2`), remapped tapered `width_profile` brushes periodically across closed contours (fixing pinches on circles and `align: inside`/`outside` rounded rects), wrapped `SpinePolyline::sample_at` cleanly across closed perimeters, and smoothed corner normals.
+- **Stroke & Path Ref Semantics:** Emitted `W414` (`E414` under `--strict`) when `stroke.dash` is combined with `stroke.brush`, and preserved closing `Z` automatically on single un-ranged closed `path.segments[].ref` references unless `closed: false` is explicitly set (without redundant closing `L` commands).
+- **Consistent `bake` Pattern Child IDs:** Prefixed purely numeric pattern child IDs consistently with `parent_hint + "_"` in both `--flat` and modular `codlustrator bake`.
+- **Brush `custom_tags` Discovery:** Included project and dependency `custom_tags` in `codlustrator brushes --tag` filtering, row tags, and header `tags:` in TOON and JSON outputs.
+- **Blend + Effects Scene Isolation:** Wrapped effect `tvg::Scene` paints in an outer blend `tvg::Scene` when a node combines `effects:` with non-normal `blend:`, with pixel regression coverage.
+
+---
+
 ## [0.3.0] — 2027-01-02
 
 Major pre-1.0 release spanning Milestones 3–5 (Stages 15–23), the unified declarative TOON↔IR schema bridge (`core/schema/`), direct deformers on `pattern` nodes, and modular deduplicated `codlustrator bake`.

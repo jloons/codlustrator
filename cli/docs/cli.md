@@ -88,7 +88,7 @@ Evaluates the target scene (or subtree `--node <qualified_id>`) at `--time <t>`,
 - Also accepts `--project`, `--param`, `--palette`, `--dpi`, `--strict`, `--offline`
 
 ### `codlustrator brushes [options]`
-Lists canonical brush mediums, tags, and matching built-in `@std/brushes/*`, local `brushes/`, and dependency brushes (with variant counts and `recommended_width`).
+Lists canonical brush mediums, tags (including project and dependency `custom_tags`, which also work with `--tag`), and matching built-in `@std/brushes/*`, local `brushes/`, and dependency brushes (with variant counts and `recommended_width`) in TOON or JSON.
 - `--tag <tag>`: Filter brushes by tag (repeatable; requires all specified tags)
 - `--medium <medium>`: Filter brushes by canonical medium (`ink`, `pen`, `marker`, `pencil`, `charcoal`, `paint`, `pastel`, `geometric`)
 - `-p, --project <dir>`: Optional project root directory (auto-loads `./project.toon` when present and also scans resolved `deps:`)
