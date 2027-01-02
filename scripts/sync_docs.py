@@ -61,6 +61,7 @@ def main() -> int:
 
     bin_path = find_binary(args.bin)
     schema_md = query_schema(bin_path, "markdown-schema")
+    subschema_md = query_schema(bin_path, "markdown-subschemas")
     anim_md = query_schema(bin_path, "markdown-animatable")
     cli_md = query_schema(bin_path, "markdown-cli")
 
@@ -68,8 +69,10 @@ def main() -> int:
         (REPO_ROOT / "skills/codlustrator/SKILL.md", "CLI_REFERENCE", cli_md),
         (REPO_ROOT / "skills/codlustrator/SKILL.md", "ANIMATABLE_REFERENCE", anim_md),
         (REPO_ROOT / "skills/codlustrator/SKILL.md", "SCHEMA_REFERENCE", schema_md),
+        (REPO_ROOT / "skills/codlustrator/SKILL.md", "SUBSCHEMA_REFERENCE", subschema_md),
         (REPO_ROOT / "docs/language.md", "ANIMATABLE_REFERENCE", anim_md),
         (REPO_ROOT / "docs/language.md", "SCHEMA_REFERENCE", schema_md),
+        (REPO_ROOT / "docs/language.md", "SUBSCHEMA_REFERENCE", subschema_md),
         (REPO_ROOT / "core/docs/animation.md", "ANIMATABLE_REFERENCE", anim_md),
         (REPO_ROOT / "cli/docs/cli.md", "CLI_REFERENCE", cli_md),
     ]

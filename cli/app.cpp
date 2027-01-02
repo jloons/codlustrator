@@ -1476,6 +1476,10 @@ int run(int argc, const char* const* argv, std::ostream& out, std::ostream& err)
             out << format_cli_markdown_reference();
             return 0;
         }
+        if (topic == "markdown-subschemas") {
+            out << schema::format_subschema_markdown_reference();
+            return 0;
+        }
         if (auto formatted = schema::format_schema_topic(topic)) {
             out << *formatted;
             return 0;

@@ -232,6 +232,7 @@ void validate_toon_fence_deeply(const std::string& label, const std::string& src
 
 TEST_CASE("Anti-drift: Generated Markdown blocks match live SchemaRegistry and CliRegistry byte-for-byte") {
     const std::string schema_md = schema::format_schema_markdown_reference();
+    const std::string subschema_md = schema::format_subschema_markdown_reference();
     const std::string anim_md = schema::format_animatable_markdown_reference();
     const std::string cli_md = cli::format_cli_markdown_reference();
 
@@ -241,11 +242,62 @@ TEST_CASE("Anti-drift: Generated Markdown blocks match live SchemaRegistry and C
                           "ANIMATABLE_REFERENCE", anim_md);
     check_generated_block(repo_root() / "skills" / "codlustrator" / "SKILL.md", "SCHEMA_REFERENCE",
                           schema_md);
+    check_generated_block(repo_root() / "skills" / "codlustrator" / "SKILL.md",
+                          "SUBSCHEMA_REFERENCE", subschema_md);
     check_generated_block(repo_root() / "docs" / "language.md", "ANIMATABLE_REFERENCE", anim_md);
     check_generated_block(repo_root() / "docs" / "language.md", "SCHEMA_REFERENCE", schema_md);
+    check_generated_block(repo_root() / "docs" / "language.md", "SUBSCHEMA_REFERENCE", subschema_md);
     check_generated_block(repo_root() / "core" / "docs" / "animation.md", "ANIMATABLE_REFERENCE",
                           anim_md);
     check_generated_block(repo_root() / "cli" / "docs" / "cli.md", "CLI_REFERENCE", cli_md);
+
+    std::string sub_out, sub_err;
+    REQUIRE(invoke_cli({"schema", "markdown-subschemas"}, sub_out, sub_err) == 0);
+    CHECK(trim_newlines(sub_out) == trim_newlines(subschema_md));
+
+    // Every enumerator from every EnumSpec in core/schema/enums.h must appear in generated docs.
+    const std::string combined = schema_md + "\n" + subschema_md;
+    auto check_enum_values = [&](std::string_view spec_name,
+                                 const std::vector<std::string_view>& names) {
+        for (std::string_view v : names) {
+            CHECK_MESSAGE(combined.find("`" + std::string(v) + "`") != std::string::npos,
+                          "enum value '" << v << "' from " << spec_name
+                                         << " missing from generated schema/subschema reference");
+        }
+    };
+    check_enum_values("kGraphicKindSpec", schema::kGraphicKindSpec.all_names());
+    check_enum_values("kParamTypeSpec", schema::kParamTypeSpec.all_names());
+    check_enum_values("kBlendModeSpec", schema::kBlendModeSpec.all_names());
+    check_enum_values("kMaskMethodSpec", schema::kMaskMethodSpec.all_names());
+    check_enum_values("kBlurDirectionSpec", schema::kBlurDirectionSpec.all_names());
+    check_enum_values("kGrainBlendSpec", schema::kGrainBlendSpec.all_names());
+    check_enum_values("kGradientSpreadSpec", schema::kGradientSpreadSpec.all_names());
+    check_enum_values("kMeshInterpolationSpec", schema::kMeshInterpolationSpec.all_names());
+    check_enum_values("kImageFitSpec", schema::kImageFitSpec.all_names());
+    check_enum_values("kImageFilterSpec", schema::kImageFilterSpec.all_names());
+    check_enum_values("kHalftoneShapeSpec", schema::kHalftoneShapeSpec.all_names());
+    check_enum_values("kHalftoneFadeModeSpec", schema::kHalftoneFadeModeSpec.all_names());
+    check_enum_values("kFillRuleSpec", schema::kFillRuleSpec.all_names());
+    check_enum_values("kTextAlignSpec", schema::kTextAlignSpec.all_names());
+    check_enum_values("kTextWrapModeSpec", schema::kTextWrapModeSpec.all_names());
+    check_enum_values("kTextPathSideSpec", schema::kTextPathSideSpec.all_names());
+    check_enum_values("kTextPathOverflowSpec", schema::kTextPathOverflowSpec.all_names());
+    check_enum_values("kTextBaselineSpec", schema::kTextBaselineSpec.all_names());
+    check_enum_values("kTextBoxModeSpec", schema::kTextBoxModeSpec.all_names());
+    check_enum_values("kStrokeOrderSpec", schema::kStrokeOrderSpec.all_names());
+    check_enum_values("kStrokeAlignSpec", schema::kStrokeAlignSpec.all_names());
+    check_enum_values("kBrushTypeSpec", schema::kBrushTypeSpec.all_names());
+    check_enum_values("kBrushMediumSpec", schema::kBrushMediumSpec.all_names());
+    check_enum_values("kBrushInterpolationSpec", schema::kBrushInterpolationSpec.all_names());
+    check_enum_values("kArtBrushBodyModeSpec", schema::kArtBrushBodyModeSpec.all_names());
+    check_enum_values("kPathCurveModeSpec", schema::kPathCurveModeSpec.all_names());
+    check_enum_values("kPatternModeSpec", schema::kPatternModeSpec.all_names());
+    check_enum_values("kDeformAnchorSpec", schema::kDeformAnchorSpec.all_names());
+    check_enum_values("kDeformAxisSpec", schema::kDeformAxisSpec.all_names());
+    check_enum_values("kDeformAxisXYSpec", schema::kDeformAxisXYSpec.all_names());
+    check_enum_values("kDeformFadeSpec", schema::kDeformFadeSpec.all_names());
+    check_enum_values("kDeformInterpolationSpec", schema::kDeformInterpolationSpec.all_names());
+    check_enum_values("kFontSourceSpec", schema::kFontSourceSpec.all_names());
 }
 
 TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrator schema` (including sub-schemas)") {

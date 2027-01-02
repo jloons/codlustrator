@@ -1216,4 +1216,106 @@ std::string format_schema_markdown_reference() {
     return out;
 }
 
+std::string format_subschema_markdown_reference() {
+    auto append_schema_row = [](std::string& dst, std::string_view label, const ObjectSchema& s) {
+        std::vector<std::string_view> names;
+        names.reserve(s.fields.size());
+        for (const auto& f : s.fields) names.push_back(f.name);
+        dst += "| `" + std::string(label) + "` | " + join_csv(names) + " |\n";
+    };
+    auto append_enum_row = [](std::string& dst, std::string_view label,
+                              const std::vector<std::string_view>& values) {
+        dst += "| `" + std::string(label) + "` | " + join_csv(values) + " |\n";
+    };
+
+    std::string out;
+    out += "| Sub-Object | Fields |\n";
+    out += "| --- | --- |\n";
+    append_schema_row(out, "project.toon", manifest_schema());
+    append_schema_row(out, "project.paths", manifest_paths_schema());
+    append_schema_row(out, "project.defaults", manifest_defaults_schema());
+    append_schema_row(out, "artboard", artboard_schema());
+    append_schema_row(out, "bounds", bounds_schema());
+    append_schema_row(out, "param", param_decl_schema());
+    append_schema_row(out, "pin / attach", anchor_link_schema());
+    append_schema_row(out, "style", style_schema());
+    append_schema_row(out, "stroke", stroke_schema());
+    append_schema_row(out, "brush", brush_schema());
+    append_schema_row(out, "brush.variants[]", brush_variant_schema());
+    append_schema_row(out, "brush_group", brush_group_schema());
+    append_schema_row(out, "font", font_file_schema());
+    append_schema_row(out, "fill: linear", linear_gradient_schema());
+    append_schema_row(out, "fill: radial", radial_gradient_schema());
+    append_schema_row(out, "fill: conic", conic_gradient_schema());
+    append_schema_row(out, "stops[]", gradient_stop_row_schema());
+    append_schema_row(out, "fill: freeform", freeform_gradient_schema());
+    append_schema_row(out, "freeform.points[]", freeform_point_row_schema());
+    append_schema_row(out, "fill: mesh", mesh_gradient_schema());
+    append_schema_row(out, "mesh.points[]", mesh_point_row_schema());
+    append_schema_row(out, "fill: image", image_fill_schema());
+    append_schema_row(out, "fill: halftone", halftone_fill_schema());
+    append_schema_row(out, "fill: hatch", hatch_fill_schema());
+    append_schema_row(out, "mask", mask_schema());
+    append_schema_row(out, "effect: drop_shadow", drop_shadow_effect_schema());
+    append_schema_row(out, "effect: inner_shadow", inner_shadow_effect_schema());
+    append_schema_row(out, "effect: outer_glow", outer_glow_effect_schema());
+    append_schema_row(out, "effect: inner_glow", inner_glow_effect_schema());
+    append_schema_row(out, "effect: blur", blur_effect_schema());
+    append_schema_row(out, "effect: grain", grain_effect_schema());
+    append_schema_row(out, "deform: sway", sway_deform_schema());
+    append_schema_row(out, "deform: wave", wave_deform_schema());
+    append_schema_row(out, "deform: bend", bend_deform_schema());
+    append_schema_row(out, "deform: bulge", bulge_deform_schema());
+    append_schema_row(out, "deform: taper", taper_deform_schema());
+    append_schema_row(out, "deform: twist", twist_deform_schema());
+    append_schema_row(out, "deform: skew", skew_deform_schema());
+    append_schema_row(out, "deform: roughen", roughen_deform_schema());
+    append_schema_row(out, "deform: lattice", lattice_deform_schema());
+    append_schema_row(out, "lattice.points[]", lattice_point_row_schema());
+    append_schema_row(out, "deform: pins", pins_deform_schema());
+    append_schema_row(out, "pins.pins[]", pin_row_schema());
+    append_schema_row(out, "deform: spine", spine_deform_schema());
+    append_schema_row(out, "path.commands[]", path_command_row_schema());
+    append_schema_row(out, "path.points[]", path_point_row_schema());
+    append_schema_row(out, "path.segments[]", path_segment_schema());
+    append_schema_row(out, "pattern.overrides", pattern_override_schema());
+    append_schema_row(out, "polymesh.vertices[]", polymesh_vertex_row_schema());
+    append_schema_row(out, "polymesh.faces[]", polymesh_face_row_schema());
+    append_schema_row(out, "timeline", timeline_schema());
+    append_schema_row(out, "timeline.tracks[]", track_schema());
+    append_schema_row(out, "keyframes[]", keyframe_schema());
+
+    out += "\n| Enum / Field | Values |\n";
+    out += "| --- | --- |\n";
+    append_enum_row(out, "text_align", kTextAlignSpec.all_names());
+    append_enum_row(out, "text.wrap", kTextWrapModeSpec.all_names());
+    append_enum_row(out, "text.text_box", kTextBoxModeSpec.all_names());
+    append_enum_row(out, "text.side", kTextPathSideSpec.all_names());
+    append_enum_row(out, "text.path_overflow", kTextPathOverflowSpec.all_names());
+    append_enum_row(out, "text.text_baseline", kTextBaselineSpec.all_names());
+    append_enum_row(out, "stroke.order", kStrokeOrderSpec.all_names());
+    append_enum_row(out, "stroke.align", kStrokeAlignSpec.all_names());
+    append_enum_row(out, "path.fill_rule", kFillRuleSpec.all_names());
+    append_enum_row(out, "path.curve", kPathCurveModeSpec.all_names());
+    append_enum_row(out, "gradient.spread", kGradientSpreadSpec.all_names());
+    append_enum_row(out, "mesh.interpolation", kMeshInterpolationSpec.all_names());
+    append_enum_row(out, "image.fit", kImageFitSpec.all_names());
+    append_enum_row(out, "image.filter", kImageFilterSpec.all_names());
+    append_enum_row(out, "halftone.shape", kHalftoneShapeSpec.all_names());
+    append_enum_row(out, "halftone.fade", kHalftoneFadeModeSpec.all_names());
+    append_enum_row(out, "blur.direction", kBlurDirectionSpec.all_names());
+    append_enum_row(out, "grain.blend", kGrainBlendSpec.all_names());
+    append_enum_row(out, "brush.type", kBrushTypeSpec.all_names());
+    append_enum_row(out, "brush.interpolation", kBrushInterpolationSpec.all_names());
+    append_enum_row(out, "art_brush.body_mode", kArtBrushBodyModeSpec.all_names());
+    append_enum_row(out, "pattern.mode", kPatternModeSpec.all_names());
+    append_enum_row(out, "deform.anchor", kDeformAnchorSpec.all_names());
+    append_enum_row(out, "deform.axis", kDeformAxisSpec.all_names());
+    append_enum_row(out, "deform.rest_axis", kDeformAxisXYSpec.all_names());
+    append_enum_row(out, "deform.fade", kDeformFadeSpec.all_names());
+    append_enum_row(out, "deform.interpolation", kDeformInterpolationSpec.all_names());
+    append_enum_row(out, "font.source", kFontSourceSpec.all_names());
+    return out;
+}
+
 } // namespace codlustrator::schema

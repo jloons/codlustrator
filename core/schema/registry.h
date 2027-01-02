@@ -221,6 +221,7 @@ std::string format_schema_overview();
 std::optional<std::string> format_schema_topic(std::string_view topic);
 std::string suggest_schema_topic(std::string_view unknown_topic);
 std::string format_schema_markdown_reference();
+std::string format_subschema_markdown_reference();
 std::string format_animatable_markdown_reference();
 
 // Validates that every key in `obj` exists in `schema`. Emits E220 errors with

@@ -131,39 +131,20 @@ entries:
 - **Physical units (converted via `dpi`):** `mm`, `cm`, `in`, `pt` (plus font-relative `em` in `line_height`).
 - **Relative `%`:** `x/width/rx` -> ref width; `y/height/ry` -> ref height; `r/stroke.width` -> normalized diagonal (so `radial.r: 50%` = center-to-edge radius); `anchors:` -> element's own bounding box.
   - **Rule:** Root `artboard` `width`/`height` CANNOT use `%` (`E305`). Inside an unsized `group`, `%` resolves against the nearest bounded ancestor.
-- **Expressions:** `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, literal-`0` identity (`0 - $rx`, `0 - $ang`), `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `@palettes/<id>.<color>`, math (`min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `lerp`, `sin`, `cos`, `tan`, `sqrt`, `pow`, `atan2`), conditionals/cycling (`if(cond, a, b)`, `choose(idx, v0, v1, ...)`), color (`rgb`, `rgba`, `hsl`, `alpha`, `darken`, `lighten`, `mix`). Use bare `$var` as a full-value ref (e.g. `d: $my_path`); inside strings (`text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`, `fill.src`, `stroke.brush`, `clip:`, `path.segments[].ref`, `deform[].guide`), embed expressions with `"${expr}"` (single-variable `"${var}"` omits `$`, compound expressions require `$` like `"${$w * 2}"`; `Length` values automatically strip `px` inside SVG path strings).
+- **Expressions:** `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, literal-`0` identity (`0 - $rx`, `0 - $ang`), `pi`, `$param`, `$palette.<color>`, `$artboard.w`, `$artboard.h`, `$parent.w`, `$parent.h`, `$time` (seconds), `$progress` (`0..1` timeline phase), `@palettes/<id>.<color>` (see `Expression functions` in `SCHEMA_REFERENCE` below). Use bare `$var` as a full-value ref (e.g. `d: $my_path`); inside strings (`text.content`, `path.d`, `pattern.path`, `text.path`, `image.src`, `fill.src`, `stroke.brush`, `clip:`, `path.segments[].ref`, `deform[].guide`), embed expressions with `"${expr}"` (single-variable `"${var}"` omits `$`, compound expressions require `$` like `"${$w * 2}"`; `Length` values automatically strip `px` inside SVG path strings).
 
 ## Primitives & Paths
 
-Node `type` values across three tiers:
-- **Basic Primitives:** `rect`, `circle`, `ellipse`, `line`, `polygon`, `path`, `text`, `image`.
-- **Structural Nodes:** `group`, `use`, `slot`.
-- **Compound / Generative Nodes:** `pattern` (CAD-style `linear`/`polar`/`grid`/`path`/`items`, plus hybrids `items`+`path` with `t`/`offset` columns and `polar`+`items`, with `$i`/`$kept_i`/`$count`/`$t`/`$step_x`/`$step_y`/`$angle`/`$row`/`$col`/`$item.*`, `skip`, `overrides` including `origin`/`scale_x`/`scale_y`/`ref`, deterministic organic jitter `jitter_x`/`jitter_y`/`jitter_rotate`/`jitter_scale`/`seed`, `align_origin`/`anchor`, cap `4096` `E407`, real children `<id>.0`, ...; in `mode: path`, specify exactly one of `count`, scalar `step: <Length>`, or explicit `offsets: [...]`, optional `spacing_ease:` for `count`/`step`; `end_offset` is absolute from path start and supports `%` like `90%` or `"100% - 24px"`; `align_rotation` uses `0deg = +X`, path tangent, or polar `angle + 90deg`) and `polymesh` (shared `vertices[M]{id,x,y}:` + watertight N-gon `faces[N]{vertices,fill,...}:` with **space-separated** vertex IDs `"v1 v2 v3"`, `E222`, inherits node-level `style:` onto all faces e.g. `stroke: { color: fill, width: 1.0px }` to seal AA seams — increase slightly on dark backgrounds, animatable `vertices.<vid>.x/y`).
+Node `type` values and all per-node / sub-object / enum field lists live in the auto-generated `SCHEMA_REFERENCE` and `SUBSCHEMA_REFERENCE` tables below (run `codlustrator schema <topic>` for full `Required` / `Animatable` / `Notes` details). Key semantic rules:
 
-- **Typography & Curved Text (`type: text` & `styles/`):**
-  - Multi-line layout: `text_align: left|center|right`, `max_width`, `max_height` (`--check-bounds` flags overflows as `W412` / `E412` under `--strict`), `wrap: none|word|character|smart|ellipsis`, `line_height` (bare `Number` multiplies native `hhea` advance, default `1.0`; `px`/`mm`/`pt`/`em` sets explicit advance and animates across compatible units), `text_box: cap|ascent|tight` (default `cap`, trimming `hhea.ascent - capHeight` dead space above capitals while keeping bounds/anchors synced), `letter_spacing` (**advance multiplier, default `1.0` = normal, NOT additive**), `italic` (`true`/`false` or `0.0..0.5`). Missing glyphs in a font's SFNT `cmap` emit `W311` (`E311` under `--strict`).
-  - Curved `text_path`: `path: "M ... A ..."` (or live `#path_id`), `start_offset: 50%` (animatable), `text_align`, `side: left|right`, `path_overflow: clip|wrap|extend`, `text_baseline: alphabetic|middle|top|bottom` (default `alphabetic`), and animatable `baseline_offset: <Length>` (`+` shifts upward above path; `%` resolves to font size; both inheritable via `styles/`).
-- **Transforms & Strokes:** `origin: center | <custom_anchor> | [50%, 50%] | $pt` sets local pivot for `rotate`/`scale` (accepts built-in keywords and custom node/component `anchors:`); `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color. Advanced stroke controls (inheritable via `styles/`): `miter_limit` (default `4.0`), `order: over|under` (default `over`), `align: center|inside|outside|left|right` (default `center`), and animatable `trim_start`/`trim_end` (`0%`–`100%` or `px`; warns `W414` on `text`).
-- **Brushes & Brush Libraries (`brushes/`, `@std/brushes/*`, `codlustrator brushes`):** Reference curated built-in brushes (`@std/brushes/<id>`, listed in the auto-generated `SCHEMA_REFERENCE` below), local `brushes/` (`@brushes/<id>`, `kind: brush | brush_collection | brush_group`), or dependency packs (`@<dep>/brushes/<id>`) via `stroke.brush`. Use `brush_seed` for deterministic flicker-free variation across organic `variants:` or `brush_variant`/`brush_index` expressions (`$i`, `$t`, `$time`, `params:`; e.g., `"floor($time * 8)"` for line boil). Discover canonical `medium:`/`tags:` via `codlustrator brushes [--tag <tag>] [--medium <medium>] [--project <dir>] [--format toon|json]`, inspect schemas via `codlustrator schema brush`, and materialize expanded ribbons into filled `path` nodes via `codlustrator bake --bake-strokes`.
-- **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):**
-  - `linear`: `angle` (or `from: [x1, y1]` + `to: [x2, y2]`), `spread: pad|reflect|repeat`, `stops[N]{offset,color}:`.
-  - `radial`: `center: [cx, cy]`, scalar `r` **or** elliptical `rx` + `ry` (with optional `angle`, `%` of width/height, mutually exclusive with `r`), optional `focal: [fx, fy]`, `fr`, `spread`, `stops[N]{offset,color}:`.
-  - `conic`: `center: [cx, cy]`, `angle`, `stops[N]{offset,color}:`.
-  - `freeform` (arbitrary color nodes): `power`, optional `background`, `points[N]{x,y,color,weight,radius}:`.
-  - `mesh` (`rows × cols` deformable grid): `rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{x,y,color}:`.
-- **Images & Shape Frames (`@assets/<path>` or `@<dep>/assets/<path>` for PNG/JPEG/SVG):**
-  - Standalone `type: image`: `src`, optional `width`/`height` (giving only one axis preserves aspect ratio automatically), `fit: contain|cover|stretch`, `align: center|top-left|...|[ax, ay]`, `filter: bilinear|nearest`.
-  - Image-filled shape frame: `fill: { type: image, src: @assets/photo.jpg, fit: cover, align: center|[50%, 50%], offset: [0px, 0px], scale: 1.0, rotate: 0deg, filter: bilinear }` on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) or `text` — clips to the shape and draws `stroke` (including `dash: [10px, 6px]` and `dash_offset`) on top.
-- **Clipping, Masking, Blend Modes & Effects:**
-  - Group clip: `type: group` with `width`, `height`, optional `rx`/`ry`, `clip: true`.
-  - Vector `clip:`: `{ type: rect|circle|ellipse|polygon|path, ... }` in node-local space (animatable if given an `id:`), **or live reference `clip: #<node_path>`** (e.g., `clip: #hair_base`, `clip: #character.skin_base`) clipping to the target shape's evaluated world-space fill silhouette (tracking transforms, animations, and deformers; rejects unknown targets `E405`, non-shape targets `E222`, and cycles `E404`).
-  - Compound `path` fill rule: `fill_rule: nonzero | evenodd` (default `nonzero`; inheritable via `styles/`, preserved across `deform:` and `clip: #node_id`).
-  - Procedural pattern fills (`fill`, `text`, `artboard.background`, `styles/`, `pattern.overrides`, `polymesh`):
-    - `halftone`: `color`, optional `background`, `spacing` (default `8px`), `angle` (`45deg`), `shape: circle|diamond|square`, uniform `radius` (`%` of `spacing`, default `25%`) **or** fade (`radius_from` + `radius_to` with `fade: linear` + `fade_angle`/`from`+`to`, or `fade: radial` + `center`/`fade_r`).
-    - `hatch`: `color`, optional `background`, `spacing` (`8px`), `line_width` (`1.5px`), `angle` (`45deg`), optional `cross_angle`, deterministic `jitter`, `seed`.
-  - `mask:`: `{ method: alpha|inv-alpha|luma|inv-luma|add|subtract|intersect|difference|lighten|darken, node: { ... } }`.
-  - `blend:`: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `add`.
-  - `effects:` (ordered list, inheritable via `styles/`): `drop_shadow`, `inner_shadow`, `outer_glow` (`color: self` or color), `inner_glow`, `blur` (`sigma`, `direction: both|horizontal|vertical`), `grain` (`amount`, `scale`, `monochrome: true|false`, `blend: overlay|soft-light|multiply`, animatable `seed`).
+- **Patterns (`type: pattern`):** CAD-style modes (`linear`/`polar`/`grid`/`path`/`items`, plus hybrids `items`+`path` with `t`/`offset` columns and `polar`+`items`) generating real children (`<id>.0`, ...), capped at `4096` (`E407`). Loop variables: `$i`, `$kept_i`, `$count`, `$t`, `$step_x`, `$step_y`, `$angle`, `$row`, `$col`, `$item.*`. Supports `skip`, `overrides` (including `origin`/`scale_x`/`scale_y`/`ref`), deterministic organic jitter (`jitter_x`/`jitter_y`/`jitter_rotate`/`jitter_scale`/`seed`), and `align_origin`/`anchor`. In `mode: path`, specify **exactly one** of `count`, scalar `step: <Length>`, or explicit `offsets: [...]` (optional `spacing_ease:` for `count`/`step`); `end_offset` is absolute from path start and supports `%` (e.g. `90%` or `"100% - 24px"`); `align_rotation` uses `0deg = +X`, path tangent, or polar `angle + 90deg`.
+- **PolyMesh (`type: polymesh`):** Watertight N-gon `faces` with **space-separated** vertex IDs (`"v1 v2 v3"`, `E222`), inheriting node-level `style:` onto all faces (e.g. `stroke: { color: fill, width: 1.0px }` to seal AA seams — increase slightly on dark backgrounds), animatable via `vertices.<vid>.x/y`.
+- **Typography & Curved Text (`type: text` & `styles/`):** `line_height` bare `Number` multiplies native `hhea` advance (default `1.0`), whereas `px`/`mm`/`pt`/`em` sets explicit advance (animates across compatible units). `text_box` defaults to `cap` (trimming `hhea.ascent - capHeight` dead space while keeping bounds/anchors synced). `letter_spacing` is an **advance multiplier (default `1.0` = normal, NOT additive)**. `italic` accepts `true`/`false` or `0.0..0.5`. `--check-bounds` flags `max_height` overflows (`W412` / `E412` under `--strict`), and missing glyphs in a font's SFNT `cmap` emit `W311` (`E311` under `--strict`). On curved `text` (`path:` SVG string or live `#path_id`), `baseline_offset` shifts upward above the path when positive (`%` resolves to font size; inheritable via `styles/`).
+- **Transforms & Strokes:** `origin: center | <custom_anchor> | [50%, 50%] | $pt` sets the local pivot for `rotate`/`scale` (accepts built-in keywords and custom node/component `anchors:`); `scale:` sets uniform scaling (animatable); `stroke.color: fill` inherits the node's solid `fill` color. Stroke defaults (inheritable via `styles/`): `miter_limit: 4.0`, `order: over`, `align: center`; animatable `trim_start`/`trim_end` (`0%`–`100%` or `px`) warn `W414` on `text`.
+- **Brushes & Brush Libraries (`brushes/`, `@std/brushes/*`, `codlustrator brushes`):** Reference built-in (`@std/brushes/<id>`), local `brushes/` (`@brushes/<id>`, `kind: brush | brush_collection | brush_group`), or dependency packs (`@<dep>/brushes/<id>`) via `stroke.brush`. Use `brush_seed` for deterministic flicker-free variation across organic `variants:` or `brush_variant`/`brush_index` expressions (`$i`, `$t`, `$time`, `params:`; e.g., `"floor($time * 8)"` for line boil). Discover brushes via `codlustrator brushes [--tag <tag>] [--medium <medium>] [--project <dir>] [--format toon|json]`, and materialize expanded ribbons into filled `path` nodes via `codlustrator bake --bake-strokes`.
+- **Gradients (`fill`, `artboard.background`, `styles/`, and `linear`/`radial`/`conic` on `stroke.color`):** `linear` takes `angle` **or** `from` + `to`; `radial` scalar `r` is mutually exclusive with elliptical `rx` + `ry` (optional `angle`, `%` of width/height).
+- **Images & Shape Frames (`@assets/<path>` or `@<dep>/assets/<path>` for PNG/JPEG/SVG):** On standalone `type: image`, giving only one of `width`/`height` preserves aspect ratio automatically. Using `fill: { type: image, ... }` on any shape (`rect`, `circle`, `ellipse`, `polygon`, `path`) or `text` clips to the shape and draws `stroke` (including `dash`/`dash_offset`) on top.
+- **Clipping, Masking, Blend Modes & Effects:** Group clip uses `type: group` with `width`, `height`, optional `rx`/`ry`, `clip: true`. Vector `clip:` accepts an inline shape in node-local space (animatable if given an `id:`) **or live reference `clip: #<node_path>`** (e.g., `clip: #hair_base`, `clip: #character.skin_base`) clipping to the target shape's evaluated world-space fill silhouette (tracks transforms, animations, and deformers; rejects unknown targets `E405`, non-shape targets `E222`, cycles `E404`). Compound `path` `fill_rule` defaults to `nonzero` (inheritable via `styles/`, preserved across `deform:` and `clip: #node_id`). On `halftone`, `%` radii resolve against `spacing` (default `25%`), and uniform `radius` is mutually exclusive with `radius_from`/`radius_to` fade; on `hatch`, `cross_angle` is optional with deterministic `jitter`/`seed`. `effects:` run in declaration order (inheritable via `styles/`); `outer_glow` accepts `color: self`.
 - **Character Shading Recipe (`clip: #base` + Stage 18 Outline):**
   ```toon
   kind: scene
@@ -194,13 +175,8 @@ Node `type` values across three tiers:
       segments: [{ ref: "#hair_base" }]
       stroke: { brush: @std/brushes/gpen, width: 3px, color: #151020 }
   ```
-- **Parametric Paths, Shared Segments, Live `#path_id` Refs & Deformers (`codlustrator schema path` / `deform`):**
-  - `path` supports 4 mutually exclusive geometry modes (`E212` if mixed): `d:`, `commands:`, `points[N]{id,x,y,in_x,in_y,out_x,out_y}:` (`curve: smooth|polyline`, `closed: true|false`, relative handle offsets `in_*`/`out_*` where `0px, 0px` gives a sharp cusp, animatable via `points.<pid>.*`), and `segments:` (`[{ ref: #path_id|$var, reverse: true|false, range: [start, end] }]`, `closed: true|false`) for watertight shared curved borders.
-  - **Live `#path_id` references:** `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide` accept `#<node_path>` (including `visible: false` guides and forward references), evaluated dynamically at `time_sec` with `E404` cycle detection.
-  - **Time variables:** read-only `$time` (seconds) and `$progress` (`0..1` timeline phase) are available in all expressions.
-  - **`deform:` stack** (on `path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polymesh`, `group`, `use`): `sway`, `wave`, `bend`, `bulge`, `taper`, `twist`, `skew`, `roughen`, `lattice` (`rows`, `cols`, `interpolation: smooth|linear`, `points[R*C]{id,x,y}:`), `pins` (MLS Puppet Warp `pins[N]{id,rest_x,rest_y,x,y,radius,weight,rotate}:`), and `spine` (`guide: #path_id`, `rest_axis: x|y`, `stretch: true|false`). All parameters & control points/pins are animatable via `deform[i].*`.
-  - **Non-destructive baking:** `codlustrator bake [entry] [--node <qualified_id>] [--time <t>] -o <out.toon>` writes a standalone `kind: scene` or `kind: component` with deformed/parametric shapes flattened to compact cubic `type: path` (`d:`) and `deform:` stripped (never mutates source files).
-- Fonts (`fonts/*.toon`): `source: file` (`path:` relative to project root, e.g. `fonts/MyFont.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
+- **Parametric Paths, Shared Segments, Live `#path_id` Refs & Deformers (`codlustrator schema path` / `deform`):** `path` supports 4 mutually exclusive geometry modes (`E212` if mixed): `d:`, `commands:`, `points:` (relative handle offsets `in_*`/`out_*` where `0px, 0px` gives a sharp cusp, animatable via `points.<pid>.*`), and `segments:` (for watertight shared curved borders). **Live `#<node_path>` references** work in `pattern.path`, `text.path`, `path.segments[].ref`, and `deform[].guide` (including `visible: false` guides and forward references), evaluated dynamically at `time_sec` with `E404` cycle detection. All `deform:` parameters and `lattice`/`pins` control points are animatable via `deform[i].*`. Use `codlustrator bake [entry] [--node <qualified_id>] [--time <t>] -o <out.toon>` to flatten deformed/parametric shapes non-destructively into compact cubic `type: path` (`d:`).
+- **Fonts (`fonts/*.toon`):** `source: file` (`path:` relative to project root, e.g. `fonts/MyFont.ttf`, fully portable) or `source: system` (`family`, `weight`, emits `W310` warning, error under `--strict`).
 
 ## Composition, Templates & Named Anchors
 
@@ -284,3 +260,94 @@ Run `codlustrator schema [topic]` on any installed binary for live field tables.
 | `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `offsets`, `spacing_ease`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `align_origin`, `anchor`, `items`, `skip`, `overrides`, `jitter_x`, `jitter_y`, `jitter_rotate`, `jitter_scale`, `seed`, `node` |
 | `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces`, `deform` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->
+
+### Sub-Objects & Enums (Auto-Generated)
+
+<!-- BEGIN GENERATED: SUBSCHEMA_REFERENCE -->
+| Sub-Object | Fields |
+| --- | --- |
+| `project.toon` | `name`, `version`, `paths`, `defaults`, `deps`, `entries` |
+| `project.paths` | `art`, `palettes`, `styles`, `brushes`, `fonts`, `assets`, `renders` |
+| `project.defaults` | `dpi`, `palette` |
+| `artboard` | `width`, `height`, `background`, `clip` |
+| `bounds` | `width`, `height` |
+| `param` | `type`, `default` |
+| `pin / attach` | `self`, `target`, `offset` |
+| `style` | `kind`, `fill`, `fill_rule`, `stroke`, `stroke.color`, `stroke.width`, `stroke.cap`, `stroke.join`, `stroke.dash_offset`, `stroke.miter_limit`, `stroke.order`, `stroke.align`, `stroke.trim_start`, `stroke.trim_end`, `stroke.brush`, `stroke.brush_seed`, `stroke.brush_variant`, `stroke.brush_index`, `opacity`, `font`, `size`, `text_align`, `wrap`, `line_height`, `letter_spacing`, `italic`, `text_baseline`, `baseline_offset`, `text_box`, `effects`, `blend` |
+| `stroke` | `color`, `width`, `cap`, `join`, `dash`, `dash_offset`, `miter_limit`, `order`, `align`, `trim_start`, `trim_end`, `brush`, `brush_seed`, `brush_variant`, `brush_index` |
+| `brush` | `kind`, `type`, `medium`, `tags`, `custom_tags`, `recommended_width`, `description`, `variants`, `profile`, `interpolation`, `nib_angle`, `roundness`, `silhouette`, `body_mode`, `cap_start`, `cap_end`, `grain_scale` |
+| `brush.variants[]` | `profile`, `interpolation`, `nib_angle`, `roundness`, `silhouette`, `body_mode`, `cap_start`, `cap_end`, `grain_scale` |
+| `brush_group` | `kind`, `brushes`, `medium`, `tags`, `custom_tags`, `recommended_width`, `description` |
+| `font` | `kind`, `source`, `path`, `family`, `weight`, `italic` |
+| `fill: linear` | `type`, `angle`, `from`, `to`, `spread`, `stops` |
+| `fill: radial` | `type`, `center`, `r`, `rx`, `ry`, `angle`, `focal`, `fr`, `spread`, `stops` |
+| `fill: conic` | `type`, `center`, `angle`, `stops` |
+| `stops[]` | `offset`, `color` |
+| `fill: freeform` | `type`, `power`, `background`, `points` |
+| `freeform.points[]` | `x`, `y`, `color`, `weight`, `radius` |
+| `fill: mesh` | `type`, `rows`, `cols`, `interpolation`, `points` |
+| `mesh.points[]` | `x`, `y`, `color` |
+| `fill: image` | `type`, `src`, `fit`, `align`, `offset`, `scale`, `rotate`, `filter` |
+| `fill: halftone` | `type`, `color`, `background`, `spacing`, `angle`, `shape`, `radius`, `radius_from`, `radius_to`, `fade`, `fade_angle`, `from`, `to`, `center`, `fade_r` |
+| `fill: hatch` | `type`, `color`, `background`, `spacing`, `line_width`, `angle`, `cross_angle`, `jitter`, `seed` |
+| `mask` | `method`, `node` |
+| `effect: drop_shadow` | `type`, `color`, `opacity`, `offset`, `angle`, `distance`, `blur`, `quality` |
+| `effect: inner_shadow` | `type`, `color`, `opacity`, `offset`, `angle`, `distance`, `blur`, `quality` |
+| `effect: outer_glow` | `type`, `color`, `opacity`, `blur`, `quality` |
+| `effect: inner_glow` | `type`, `color`, `opacity`, `blur`, `quality` |
+| `effect: blur` | `type`, `sigma`, `direction`, `quality` |
+| `effect: grain` | `type`, `amount`, `scale`, `monochrome`, `blend`, `seed` |
+| `deform: sway` | `type`, `amplitude`, `anchor`, `axis`, `power` |
+| `deform: wave` | `type`, `amplitude`, `frequency`, `phase`, `fade`, `axis` |
+| `deform: bend` | `type`, `angle`, `axis`, `anchor` |
+| `deform: bulge` | `type`, `amount`, `axis`, `center` |
+| `deform: taper` | `type`, `amount`, `axis`, `anchor`, `center` |
+| `deform: twist` | `type`, `angle`, `axis`, `anchor` |
+| `deform: skew` | `type`, `angle`, `axis`, `anchor` |
+| `deform: roughen` | `type`, `amount`, `detail`, `seed` |
+| `deform: lattice` | `type`, `rows`, `cols`, `interpolation`, `points` |
+| `lattice.points[]` | `id`, `x`, `y` |
+| `deform: pins` | `type`, `pins` |
+| `pins.pins[]` | `id`, `rest_x`, `rest_y`, `x`, `y`, `radius`, `weight`, `rotate` |
+| `deform: spine` | `type`, `guide`, `rest_axis`, `stretch` |
+| `path.commands[]` | `op`, `x1`, `y1`, `x2`, `y2`, `x`, `y` |
+| `path.points[]` | `id`, `x`, `y`, `point`, `in_x`, `in_y`, `out_x`, `out_y` |
+| `path.segments[]` | `ref`, `reverse`, `range` |
+| `pattern.overrides` | `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `fill`, `ref`, `with` |
+| `polymesh.vertices[]` | `id`, `x`, `y` |
+| `polymesh.faces[]` | `vertices`, `fill`, `stroke`, `stroke.color`, `stroke.width`, `stroke.cap`, `stroke.join`, `stroke.dash_offset`, `stroke.miter_limit`, `stroke.order`, `stroke.align`, `stroke.trim_start`, `stroke.trim_end`, `stroke.brush`, `stroke.brush_seed`, `stroke.brush_variant`, `stroke.brush_index`, `opacity`, `style`, `id` |
+| `timeline` | `duration`, `loop`, `tracks` |
+| `timeline.tracks[]` | `target`, `keyframes` |
+| `keyframes[]` | `time`, `value`, `ease` |
+
+| Enum / Field | Values |
+| --- | --- |
+| `text_align` | `left`, `center`, `right` |
+| `text.wrap` | `none`, `word`, `character`, `smart`, `ellipsis` |
+| `text.text_box` | `cap`, `ascent`, `tight` |
+| `text.side` | `left`, `right` |
+| `text.path_overflow` | `clip`, `wrap`, `extend` |
+| `text.text_baseline` | `alphabetic`, `middle`, `top`, `bottom` |
+| `stroke.order` | `over`, `under` |
+| `stroke.align` | `center`, `inside`, `outside`, `left`, `right` |
+| `path.fill_rule` | `nonzero`, `evenodd` |
+| `path.curve` | `smooth`, `polyline` |
+| `gradient.spread` | `pad`, `reflect`, `repeat` |
+| `mesh.interpolation` | `smooth`, `linear` |
+| `image.fit` | `contain`, `cover`, `stretch` |
+| `image.filter` | `bilinear`, `nearest` |
+| `halftone.shape` | `circle`, `diamond`, `square` |
+| `halftone.fade` | `linear`, `radial` |
+| `blur.direction` | `both`, `horizontal`, `vertical` |
+| `grain.blend` | `overlay`, `soft-light`, `multiply` |
+| `brush.type` | `width_profile`, `calligraphic`, `art_brush` |
+| `brush.interpolation` | `smooth`, `linear` |
+| `art_brush.body_mode` | `stretch`, `repeat` |
+| `pattern.mode` | `linear`, `polar`, `grid`, `path`, `items` |
+| `deform.anchor` | `start`, `center`, `end` |
+| `deform.axis` | `x`, `y`, `normal` |
+| `deform.rest_axis` | `x`, `y` |
+| `deform.fade` | `none`, `start`, `end`, `both` |
+| `deform.interpolation` | `smooth`, `linear` |
+| `font.source` | `file`, `system` |
+<!-- END GENERATED: SUBSCHEMA_REFERENCE -->

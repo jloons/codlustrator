@@ -253,3 +253,94 @@ Run `codlustrator schema [topic]` on the CLI for full per-field tables.
 | `pattern` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `mode`, `count`, `step`, `offsets`, `spacing_ease`, `radius`, `start_angle`, `sweep`, `rows`, `cols`, `path`, `start_offset`, `end_offset`, `align_rotation`, `align_origin`, `anchor`, `items`, `skip`, `overrides`, `jitter_x`, `jitter_y`, `jitter_rotate`, `jitter_scale`, `seed`, `node` |
 | `polymesh` | `id`, `type`, `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `style`, `clip`, `mask`, `effects`, `blend`, `anchors`, `pin`, `attach`, `vertices`, `faces`, `deform` |
 <!-- END GENERATED: SCHEMA_REFERENCE -->
+
+### Sub-Objects & Enums (Auto-Generated)
+
+<!-- BEGIN GENERATED: SUBSCHEMA_REFERENCE -->
+| Sub-Object | Fields |
+| --- | --- |
+| `project.toon` | `name`, `version`, `paths`, `defaults`, `deps`, `entries` |
+| `project.paths` | `art`, `palettes`, `styles`, `brushes`, `fonts`, `assets`, `renders` |
+| `project.defaults` | `dpi`, `palette` |
+| `artboard` | `width`, `height`, `background`, `clip` |
+| `bounds` | `width`, `height` |
+| `param` | `type`, `default` |
+| `pin / attach` | `self`, `target`, `offset` |
+| `style` | `kind`, `fill`, `fill_rule`, `stroke`, `stroke.color`, `stroke.width`, `stroke.cap`, `stroke.join`, `stroke.dash_offset`, `stroke.miter_limit`, `stroke.order`, `stroke.align`, `stroke.trim_start`, `stroke.trim_end`, `stroke.brush`, `stroke.brush_seed`, `stroke.brush_variant`, `stroke.brush_index`, `opacity`, `font`, `size`, `text_align`, `wrap`, `line_height`, `letter_spacing`, `italic`, `text_baseline`, `baseline_offset`, `text_box`, `effects`, `blend` |
+| `stroke` | `color`, `width`, `cap`, `join`, `dash`, `dash_offset`, `miter_limit`, `order`, `align`, `trim_start`, `trim_end`, `brush`, `brush_seed`, `brush_variant`, `brush_index` |
+| `brush` | `kind`, `type`, `medium`, `tags`, `custom_tags`, `recommended_width`, `description`, `variants`, `profile`, `interpolation`, `nib_angle`, `roundness`, `silhouette`, `body_mode`, `cap_start`, `cap_end`, `grain_scale` |
+| `brush.variants[]` | `profile`, `interpolation`, `nib_angle`, `roundness`, `silhouette`, `body_mode`, `cap_start`, `cap_end`, `grain_scale` |
+| `brush_group` | `kind`, `brushes`, `medium`, `tags`, `custom_tags`, `recommended_width`, `description` |
+| `font` | `kind`, `source`, `path`, `family`, `weight`, `italic` |
+| `fill: linear` | `type`, `angle`, `from`, `to`, `spread`, `stops` |
+| `fill: radial` | `type`, `center`, `r`, `rx`, `ry`, `angle`, `focal`, `fr`, `spread`, `stops` |
+| `fill: conic` | `type`, `center`, `angle`, `stops` |
+| `stops[]` | `offset`, `color` |
+| `fill: freeform` | `type`, `power`, `background`, `points` |
+| `freeform.points[]` | `x`, `y`, `color`, `weight`, `radius` |
+| `fill: mesh` | `type`, `rows`, `cols`, `interpolation`, `points` |
+| `mesh.points[]` | `x`, `y`, `color` |
+| `fill: image` | `type`, `src`, `fit`, `align`, `offset`, `scale`, `rotate`, `filter` |
+| `fill: halftone` | `type`, `color`, `background`, `spacing`, `angle`, `shape`, `radius`, `radius_from`, `radius_to`, `fade`, `fade_angle`, `from`, `to`, `center`, `fade_r` |
+| `fill: hatch` | `type`, `color`, `background`, `spacing`, `line_width`, `angle`, `cross_angle`, `jitter`, `seed` |
+| `mask` | `method`, `node` |
+| `effect: drop_shadow` | `type`, `color`, `opacity`, `offset`, `angle`, `distance`, `blur`, `quality` |
+| `effect: inner_shadow` | `type`, `color`, `opacity`, `offset`, `angle`, `distance`, `blur`, `quality` |
+| `effect: outer_glow` | `type`, `color`, `opacity`, `blur`, `quality` |
+| `effect: inner_glow` | `type`, `color`, `opacity`, `blur`, `quality` |
+| `effect: blur` | `type`, `sigma`, `direction`, `quality` |
+| `effect: grain` | `type`, `amount`, `scale`, `monochrome`, `blend`, `seed` |
+| `deform: sway` | `type`, `amplitude`, `anchor`, `axis`, `power` |
+| `deform: wave` | `type`, `amplitude`, `frequency`, `phase`, `fade`, `axis` |
+| `deform: bend` | `type`, `angle`, `axis`, `anchor` |
+| `deform: bulge` | `type`, `amount`, `axis`, `center` |
+| `deform: taper` | `type`, `amount`, `axis`, `anchor`, `center` |
+| `deform: twist` | `type`, `angle`, `axis`, `anchor` |
+| `deform: skew` | `type`, `angle`, `axis`, `anchor` |
+| `deform: roughen` | `type`, `amount`, `detail`, `seed` |
+| `deform: lattice` | `type`, `rows`, `cols`, `interpolation`, `points` |
+| `lattice.points[]` | `id`, `x`, `y` |
+| `deform: pins` | `type`, `pins` |
+| `pins.pins[]` | `id`, `rest_x`, `rest_y`, `x`, `y`, `radius`, `weight`, `rotate` |
+| `deform: spine` | `type`, `guide`, `rest_axis`, `stretch` |
+| `path.commands[]` | `op`, `x1`, `y1`, `x2`, `y2`, `x`, `y` |
+| `path.points[]` | `id`, `x`, `y`, `point`, `in_x`, `in_y`, `out_x`, `out_y` |
+| `path.segments[]` | `ref`, `reverse`, `range` |
+| `pattern.overrides` | `x`, `y`, `origin`, `rotate`, `scale`, `scale_x`, `scale_y`, `opacity`, `visible`, `fill`, `ref`, `with` |
+| `polymesh.vertices[]` | `id`, `x`, `y` |
+| `polymesh.faces[]` | `vertices`, `fill`, `stroke`, `stroke.color`, `stroke.width`, `stroke.cap`, `stroke.join`, `stroke.dash_offset`, `stroke.miter_limit`, `stroke.order`, `stroke.align`, `stroke.trim_start`, `stroke.trim_end`, `stroke.brush`, `stroke.brush_seed`, `stroke.brush_variant`, `stroke.brush_index`, `opacity`, `style`, `id` |
+| `timeline` | `duration`, `loop`, `tracks` |
+| `timeline.tracks[]` | `target`, `keyframes` |
+| `keyframes[]` | `time`, `value`, `ease` |
+
+| Enum / Field | Values |
+| --- | --- |
+| `text_align` | `left`, `center`, `right` |
+| `text.wrap` | `none`, `word`, `character`, `smart`, `ellipsis` |
+| `text.text_box` | `cap`, `ascent`, `tight` |
+| `text.side` | `left`, `right` |
+| `text.path_overflow` | `clip`, `wrap`, `extend` |
+| `text.text_baseline` | `alphabetic`, `middle`, `top`, `bottom` |
+| `stroke.order` | `over`, `under` |
+| `stroke.align` | `center`, `inside`, `outside`, `left`, `right` |
+| `path.fill_rule` | `nonzero`, `evenodd` |
+| `path.curve` | `smooth`, `polyline` |
+| `gradient.spread` | `pad`, `reflect`, `repeat` |
+| `mesh.interpolation` | `smooth`, `linear` |
+| `image.fit` | `contain`, `cover`, `stretch` |
+| `image.filter` | `bilinear`, `nearest` |
+| `halftone.shape` | `circle`, `diamond`, `square` |
+| `halftone.fade` | `linear`, `radial` |
+| `blur.direction` | `both`, `horizontal`, `vertical` |
+| `grain.blend` | `overlay`, `soft-light`, `multiply` |
+| `brush.type` | `width_profile`, `calligraphic`, `art_brush` |
+| `brush.interpolation` | `smooth`, `linear` |
+| `art_brush.body_mode` | `stretch`, `repeat` |
+| `pattern.mode` | `linear`, `polar`, `grid`, `path`, `items` |
+| `deform.anchor` | `start`, `center`, `end` |
+| `deform.axis` | `x`, `y`, `normal` |
+| `deform.rest_axis` | `x`, `y` |
+| `deform.fade` | `none`, `start`, `end`, `both` |
+| `deform.interpolation` | `smooth`, `linear` |
+| `font.source` | `file`, `system` |
+<!-- END GENERATED: SUBSCHEMA_REFERENCE -->
