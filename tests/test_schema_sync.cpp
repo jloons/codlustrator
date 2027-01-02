@@ -1,12 +1,17 @@
 #include "cli/app.h"
 #include "cli/cli_registry.h"
 #include "common/diagnostics.h"
+#include "expr/evaluator.h"
+#include "ir/brush_catalog.h"
+#include "loader/project_loader.h"
+#include "schema/enums.h"
 #include "schema/registry.h"
 #include "toon/parser.h"
 
 #include <doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -127,6 +132,102 @@ void validate_schema_fields_in_output(std::string_view topic, const schema::Obje
     }
 }
 
+bool schema_has_field(const schema::ObjectSchema& s, std::string_view name) {
+    for (const auto& f : s.fields) {
+        if (f.name == name) return true;
+    }
+    return false;
+}
+
+std::string indent_lines(const std::string& src, std::string_view prefix) {
+    std::istringstream iss(src);
+    std::string line;
+    std::string out;
+    while (std::getline(iss, line)) {
+        if (!line.empty()) out += prefix;
+        out += line;
+        out.push_back('\n');
+    }
+    return out;
+}
+
+struct TempDir {
+    std::filesystem::path path;
+
+    explicit TempDir(const std::string& tag) {
+        path = std::filesystem::temp_directory_path() / ("codlustrator_sync_" + tag);
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+        std::filesystem::create_directories(path);
+    }
+
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+
+    void write_file(const std::string& rel, const std::string& content) const {
+        const auto full = path / rel;
+        std::filesystem::create_directories(full.parent_path());
+        std::ofstream f(full, std::ios::binary | std::ios::trunc);
+        REQUIRE(f.is_open());
+        f << content;
+    }
+};
+
+void validate_toon_fence_deeply(const std::string& label, const std::string& src, size_t idx) {
+    auto parsed = toon::parse_string(src, label);
+    INFO("Doc block at " << label << "\n" << parsed.diagnostics().format_all());
+    REQUIRE(parsed.ok());
+
+    const auto& root = parsed.value();
+    const std::string minimal_manifest =
+        "name: doc-check\n"
+        "version: 0.1.0\n"
+        "entries:\n"
+        "  default: @art/doc_block\n";
+
+    TempDir tmp("fence_" + std::to_string(idx));
+
+    if (root.is_object()) {
+        if (const auto* kind = root.get("kind"); kind && kind->is_string()) {
+            const std::string& k = kind->as_string();
+            tmp.write_file("project.toon", minimal_manifest);
+            if (k == "palette") tmp.write_file("palettes/doc_block.toon", src);
+            else if (k == "style" || k == "style_collection")
+                tmp.write_file("styles/doc_block.toon", src);
+            else if (k == "brush" || k == "brush_collection" || k == "brush_group")
+                tmp.write_file("brushes/doc_block.toon", src);
+            else if (k == "font" || k == "font_collection")
+                tmp.write_file("fonts/doc_block.toon", src);
+            else if (k == "scene" || k == "template" || k == "component")
+                tmp.write_file("art/doc_block.toon", src);
+            else
+                FAIL("unknown kind '" << k << "' in doc block at " << label);
+        } else if (root.get("name") && (root.get("entries") || root.get("paths"))) {
+            tmp.write_file("project.toon", src);
+        } else if (const auto* tl = root.get("timeline"); tl && tl->is_object()) {
+            tmp.write_file("project.toon", minimal_manifest);
+            tmp.write_file("art/doc_block.toon",
+                           "kind: scene\nartboard: { width: 400px, height: 400px }\n" + src);
+        } else {
+            return;
+        }
+    } else if (root.is_array()) {
+        tmp.write_file("project.toon", minimal_manifest);
+        tmp.write_file("art/doc_block.toon",
+                       "kind: scene\nartboard: { width: 400px, height: 400px }\nnodes:\n" +
+                           indent_lines(src, "  "));
+    } else {
+        return;
+    }
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO("Deep load_project() validation failed at " << label << "\n"
+                                                     << loaded.diagnostics().format_all());
+    CHECK(loaded.ok());
+}
+
 } // namespace
 
 TEST_CASE("Anti-drift: Generated Markdown blocks match live SchemaRegistry and CliRegistry byte-for-byte") {
@@ -155,12 +256,16 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         CHECK_MESSAGE(skill_md.find(k) != std::string::npos,
                       "missing entity kind in SKILL.md: " << k);
     }
+    for (std::string_view pt : schema::all_param_types()) {
+        CHECK_MESSAGE(skill_md.find(pt) != std::string::npos,
+                      "missing ParamType in SKILL.md: " << pt);
+    }
     for (std::string_view nt : schema::all_node_types()) {
         CHECK_MESSAGE(skill_md.find(nt) != std::string::npos,
                       "missing node type in SKILL.md: " << nt);
-        const auto schema = schema::node_schema(nt);
-        REQUIRE(schema.has_value());
-        for (const auto& f : schema->fields) {
+        const auto s = schema::node_schema(nt);
+        REQUIRE(s.has_value());
+        for (const auto& f : s->fields) {
             CHECK_MESSAGE(skill_md.find(f.name) != std::string::npos,
                           "missing field '" << f.name << "' of node '" << nt << "' in SKILL.md");
         }
@@ -168,6 +273,10 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
     for (std::string_view gt : schema::all_gradient_types()) {
         CHECK_MESSAGE(skill_md.find(gt) != std::string::npos,
                       "missing gradient type in SKILL.md: " << gt);
+    }
+    for (std::string_view pft : schema::all_procedural_fill_types()) {
+        CHECK_MESSAGE(skill_md.find(pft) != std::string::npos,
+                      "missing procedural fill type in SKILL.md: " << pft);
     }
     for (std::string_view et : schema::all_effect_types()) {
         CHECK_MESSAGE(skill_md.find(et) != std::string::npos,
@@ -184,6 +293,18 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
     for (std::string_view bm : schema::all_blend_modes()) {
         CHECK_MESSAGE(skill_md.find(bm) != std::string::npos,
                       "missing blend mode in SKILL.md: " << bm);
+    }
+    for (std::string_view m : ir::all_brush_mediums()) {
+        CHECK_MESSAGE(skill_md.find(m) != std::string::npos,
+                      "missing brush medium in SKILL.md: " << m);
+    }
+    for (std::string_view t : ir::all_brush_tags()) {
+        CHECK_MESSAGE(skill_md.find(t) != std::string::npos,
+                      "missing brush tag in SKILL.md: " << t);
+    }
+    for (const auto& b : ir::std_brushes()) {
+        CHECK_MESSAGE(skill_md.find(b.id) != std::string::npos,
+                      "missing std brush in SKILL.md: " << b.id);
     }
     for (std::string_view fn : schema::all_expression_functions()) {
         CHECK_MESSAGE(skill_md.find(fn) != std::string::npos,
@@ -229,6 +350,7 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"component", schema::graphic_schema(ir::GraphicKind::Component)},
         {"component", schema::bounds_schema()},
         {"pin", schema::anchor_link_schema()},
+        {"polygon", schema::point_object_schema()},
         {"path", schema::path_command_row_schema()},
         {"path", schema::path_point_row_schema()},
         {"path", schema::path_segment_schema()},
@@ -272,10 +394,141 @@ TEST_CASE("Anti-drift: SchemaRegistry coverage in SKILL.md and live `codlustrato
         {"grain", schema::grain_effect_schema()},
     };
     for (const auto& entry : topic_schemas) {
-        const std::string_view topic = entry.first;
-        const schema::ObjectSchema& s = entry.second;
-        REQUIRE(invoke_cli({"schema", std::string(topic)}, out, err) == 0);
-        validate_schema_fields_in_output(topic, s, out);
+        REQUIRE(invoke_cli({"schema", std::string(entry.first)}, out, err) == 0);
+        validate_schema_fields_in_output(entry.first, entry.second, out);
+    }
+}
+
+TEST_CASE("Anti-drift: Structural parity across codecs, animatables, enums, expr, and init scaffold") {
+    // 1. Flat stroke.* parity across style, style_entry, style_row, and polymesh_face_row
+    const auto style_s = schema::style_schema();
+    const auto style_entry_s = schema::style_entry_schema();
+    const auto style_row_s = schema::style_row_schema();
+    const auto face_s = schema::polymesh_face_row_schema();
+    for (const auto& f : style_s.fields) {
+        if (!f.name.starts_with("stroke.")) continue;
+        CHECK_MESSAGE(schema_has_field(style_entry_s, f.name),
+                      "flat stroke field missing from style_entry: " << f.name);
+        CHECK_MESSAGE(schema_has_field(style_row_s, f.name),
+                      "flat stroke field missing from style_row: " << f.name);
+        CHECK_MESSAGE(schema_has_field(face_s, f.name),
+                      "flat stroke field missing from polymesh_face_row: " << f.name);
+    }
+
+    // 2. artboard.background exposes Paint (supports solid, gradients, image, halftone, hatch)
+    bool found_bg = false;
+    for (const auto& f : schema::artboard_schema().fields) {
+        if (f.name == "background") {
+            found_bg = true;
+            CHECK(f.type_desc == "Paint");
+        }
+    }
+    CHECK(found_bg);
+
+    // 3. Bidirectional animatable parity across codecs, validators, and ANIMATABLE_REFERENCE
+    const std::string anim_md = schema::format_animatable_markdown_reference();
+    bool saw_use = false;
+    for (const auto& [ntype, prop] : schema::all_animatable_pairs()) {
+        if (ntype == "use") saw_use = true;
+        CHECK_MESSAGE(schema::is_animatable_on_node(ntype, prop),
+                      "pair not animatable: " << ntype << "." << prop);
+        CHECK_MESSAGE(schema::is_known_animatable_property(prop),
+                      "pair property unknown: " << prop);
+        CHECK_MESSAGE(anim_md.find(prop) != std::string::npos,
+                      "animatable property missing from ANIMATABLE_REFERENCE: " << prop);
+    }
+    CHECK(saw_use);
+
+    for (std::string_view nt : schema::all_node_types()) {
+        const auto ns = schema::node_schema(nt);
+        REQUIRE(ns.has_value());
+        for (const auto& f : ns->fields) {
+            if (!f.animatable) continue;
+            CHECK_MESSAGE(schema::is_animatable_on_node(nt, f.name),
+                          "field marked animatable in codec but rejected on " << nt << ": "
+                                                                              << f.name);
+            CHECK_MESSAGE(anim_md.find(f.name) != std::string::npos,
+                          "animatable node field missing from ANIMATABLE_REFERENCE: " << f.name);
+        }
+    }
+    for (const auto& f : schema::stroke_schema().fields) {
+        if (!f.animatable) continue;
+        const std::string key = "stroke." + std::string(f.name);
+        CHECK_MESSAGE(schema::is_known_animatable_property(key),
+                      "stroke animatable field unknown: " << key);
+        CHECK_MESSAGE(anim_md.find(key) != std::string::npos,
+                      "stroke animatable field missing from ANIMATABLE_REFERENCE: " << key);
+    }
+    for (const auto& f : schema::polymesh_vertex_row_schema().fields) {
+        if (f.name == "x" || f.name == "y") {
+            CHECK(f.animatable);
+            CHECK(schema::parse_polymesh_track_prop("vertices.v0." + std::string(f.name))
+                      .has_value());
+        }
+    }
+    for (const auto& f : schema::gradient_stop_row_schema().fields) {
+        if (f.name == "offset" || f.name == "color") {
+            CHECK(f.animatable);
+            CHECK(schema::parse_gradient_track_prop("fill.stops[0]." + std::string(f.name))
+                      .has_value());
+        }
+    }
+    for (const auto& f : schema::path_point_row_schema().fields) {
+        if (!f.animatable) continue;
+        CHECK(schema::parse_path_point_track_prop("points.p0." + std::string(f.name)).has_value());
+    }
+    for (const auto& s :
+         {schema::sway_deform_schema(), schema::wave_deform_schema(), schema::bend_deform_schema(),
+          schema::bulge_deform_schema(), schema::taper_deform_schema(),
+          schema::twist_deform_schema(), schema::skew_deform_schema(),
+          schema::roughen_deform_schema()}) {
+        for (const auto& f : s.fields) {
+            if (!f.animatable) continue;
+            CHECK(schema::parse_deform_track_prop("deform[0]." + std::string(f.name)).has_value());
+            CHECK(anim_md.find("deform[i]." + std::string(f.name)) != std::string::npos);
+        }
+    }
+    for (const auto& s : {schema::drop_shadow_effect_schema(), schema::inner_shadow_effect_schema(),
+                          schema::outer_glow_effect_schema(), schema::inner_glow_effect_schema(),
+                          schema::blur_effect_schema(), schema::grain_effect_schema()}) {
+        for (const auto& f : s.fields) {
+            if (!f.animatable) continue;
+            CHECK(schema::parse_effect_track_prop("effects[0]." + std::string(f.name)).has_value());
+            CHECK(anim_md.find("effects[i]." + std::string(f.name)) != std::string::npos);
+        }
+    }
+
+    // 4. expr & brush enum parity
+    const auto expr_fns = expr::all_expression_functions();
+    const auto schema_fns = schema::all_expression_functions();
+    REQUIRE(expr_fns.size() == schema_fns.size());
+    for (size_t i = 0; i < expr_fns.size(); ++i) {
+        CHECK(expr_fns[i] == schema_fns[i]);
+    }
+    const auto med_enum = schema::kBrushMediumSpec.all_names();
+    const auto med_cat = ir::all_brush_mediums();
+    REQUIRE(med_enum.size() == med_cat.size());
+    for (size_t i = 0; i < med_enum.size(); ++i) {
+        CHECK(med_enum[i] == med_cat[i]);
+    }
+
+    // 5. `codlustrator init` scaffold parity with manifest_paths_schema()
+    TempDir tmp("init_parity");
+    std::string out, err;
+    REQUIRE(invoke_cli({"init", tmp.path.string()}, out, err) == 0);
+    auto manifest = toon::parse_file(tmp.path / "project.toon");
+    REQUIRE(manifest.ok());
+    const auto* paths = manifest.value().get("paths");
+    REQUIRE(paths != nullptr);
+    for (const auto& f : schema::manifest_paths_schema().fields) {
+        const auto* pv = paths->get(f.name);
+        CHECK_MESSAGE((pv != nullptr && pv->is_string()),
+                      "init project.toon missing paths." << f.name);
+        if (pv && pv->is_string() && f.name != "renders") {
+            CHECK_MESSAGE(std::filesystem::is_directory(tmp.path / pv->as_string()),
+                          "init did not create directory for paths." << f.name << ": "
+                                                                     << pv->as_string());
+        }
     }
 }
 
@@ -287,6 +540,7 @@ TEST_CASE("Anti-drift: Bidirectional CliRegistry parity across app.cpp, --help, 
     const std::string cli_doc = read_file_text(repo_root() / "cli" / "docs" / "cli.md");
     const std::string readme_md = read_file_text(repo_root() / "README.md");
     const std::string arch_md = read_file_text(repo_root() / "docs" / "architecture.md");
+    const std::string gemini_md = read_file_text(repo_root() / "GEMINI.md");
 
     std::string global_help, err;
     REQUIRE(invoke_cli({"--help"}, global_help, err) == 0);
@@ -302,6 +556,8 @@ TEST_CASE("Anti-drift: Bidirectional CliRegistry parity across app.cpp, --help, 
                       "command missing from README.md: " << cmd.name);
         CHECK_MESSAGE(arch_md.find(cmd.name) != std::string::npos,
                       "command missing from docs/architecture.md: " << cmd.name);
+        CHECK_MESSAGE(gemini_md.find(cmd.name) != std::string::npos,
+                      "command missing from GEMINI.md: " << cmd.name);
 
         std::string cmd_help;
         REQUIRE(invoke_cli({std::string(cmd.name), "--help"}, cmd_help, err) == 0);
@@ -330,14 +586,14 @@ TEST_CASE("Anti-drift: Bidirectional CliRegistry parity across app.cpp, --help, 
             probe.push_back("--help");
             std::string probe_out, probe_err;
             const int rc = invoke_cli(probe, probe_out, probe_err);
-            CHECK_MESSAGE(rc == 0,
-                          "registered flag '" << flag.long_name << "' failed on '" << cmd.name
-                                              << "': err=" << probe_err);
+            CHECK_MESSAGE(rc == 0, "registered flag '" << flag.long_name << "' failed on '"
+                                                       << cmd.name << "': err=" << probe_err);
         }
     }
 
     // AGENTS.template.md stays aligned with project layout & agent workflow
     CHECK(agents_md.find("assets/") != std::string::npos);
+    CHECK(agents_md.find("brushes/") != std::string::npos);
     CHECK(agents_md.find("codlustrator schema") != std::string::npos);
     CHECK(agents_md.find("codlustrator check") != std::string::npos);
     CHECK(agents_md.find("codlustrator inspect") != std::string::npos);
@@ -345,7 +601,7 @@ TEST_CASE("Anti-drift: Bidirectional CliRegistry parity across app.cpp, --help, 
     CHECK(agents_md.find("--storyboard") != std::string::npos);
 }
 
-TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and validates against SchemaRegistry") {
+TEST_CASE("Anti-drift: Every ```toon fenced block in docs and live schema outputs passes load_project()") {
     const std::vector<std::filesystem::path> doc_files = {
         repo_root() / "skills" / "codlustrator" / "SKILL.md",
         repo_root() / "docs" / "language.md",
@@ -355,72 +611,26 @@ TEST_CASE("Anti-drift: Every ```toon fenced block in docs parses cleanly and val
         repo_root() / "core" / "docs" / "renderer.md",
     };
 
+    size_t fence_idx = 0;
     for (const auto& p : doc_files) {
         const std::string text = read_file_text(p);
-        const auto blocks = extract_toon_fences(text);
-        for (const auto& block : blocks) {
-            const size_t line_no = block.first;
-            const std::string& src = block.second;
-            auto parsed = toon::parse_string(src, p.filename().string() + ":" +
-                                                      std::to_string(line_no));
-            INFO("Doc block at " << p.string() << ":" << line_no << "\n"
-                                 << parsed.diagnostics().format_all());
-            REQUIRE(parsed.ok());
-
-            const auto& root = parsed.value();
-            if (!root.is_object()) continue;
-
-            Diagnostics schema_diags;
-            if (const auto* kind = root.get("kind"); kind && kind->is_string()) {
-                const std::string& k = kind->as_string();
-                if (k == "palette") schema::validate_object_keys(root, schema::palette_schema(), schema_diags);
-                else if (k == "style") schema::validate_object_keys(root, schema::style_schema(), schema_diags);
-                else if (k == "style_collection")
-                    schema::validate_object_keys(root, schema::style_collection_schema(), schema_diags);
-                else if (k == "brush")
-                    schema::validate_object_keys(root, schema::brush_schema(), schema_diags);
-                else if (k == "brush_collection")
-                    schema::validate_object_keys(root, schema::brush_collection_schema(), schema_diags);
-                else if (k == "brush_group")
-                    schema::validate_object_keys(root, schema::brush_group_schema(), schema_diags);
-                else if (k == "font") schema::validate_object_keys(root, schema::font_file_schema(), schema_diags);
-                else if (k == "font_collection")
-                    schema::validate_object_keys(root, schema::font_collection_schema(), schema_diags);
-                else if (k == "scene")
-                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Scene),
-                                                 schema_diags);
-                else if (k == "template")
-                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Template),
-                                                 schema_diags);
-                else if (k == "component")
-                    schema::validate_object_keys(root, schema::graphic_schema(ir::GraphicKind::Component),
-                                                 schema_diags);
-            } else if (root.get("name") && (root.get("entries") || root.get("paths"))) {
-                schema::validate_object_keys(root, schema::manifest_schema(), schema_diags);
-                if (const auto* paths = root.get("paths")) {
-                    schema::validate_object_keys(*paths, schema::manifest_paths_schema(), schema_diags);
-                }
-                if (const auto* defs = root.get("defaults")) {
-                    schema::validate_object_keys(*defs, schema::manifest_defaults_schema(), schema_diags);
-                }
-            } else if (const auto* tl = root.get("timeline"); tl && tl->is_object()) {
-                schema::validate_object_keys(*tl, schema::timeline_schema(), schema_diags);
-                if (const auto* tracks = tl->get("tracks"); tracks && tracks->is_array()) {
-                    for (const auto& tr : tracks->as_array()) {
-                        schema::validate_object_keys(tr, schema::track_schema(), schema_diags);
-                        if (const auto* kfs = tr.get("keyframes"); kfs && kfs->is_array()) {
-                            for (const auto& kf : kfs->as_array()) {
-                                schema::validate_object_keys(kf, schema::keyframe_schema(), schema_diags);
-                            }
-                        }
-                    }
-                }
-            }
-            INFO("Schema validation at " << p.string() << ":" << line_no << "\n"
-                                         << schema_diags.format_all());
-            CHECK_FALSE(schema_diags.has_errors());
+        for (const auto& block : extract_toon_fences(text)) {
+            validate_toon_fence_deeply(p.filename().string() + ":" + std::to_string(block.first),
+                                       block.second, fence_idx++);
         }
     }
+
+    // Also validate every ```toon example emitted by live `codlustrator schema <topic>`
+    for (std::string_view topic : schema::all_schema_topics()) {
+        std::string out, err;
+        REQUIRE(invoke_cli({"schema", std::string(topic)}, out, err) == 0);
+        for (const auto& block : extract_toon_fences(out)) {
+            validate_toon_fence_deeply("schema/" + std::string(topic) + ":" +
+                                           std::to_string(block.first),
+                                       block.second, fence_idx++);
+        }
+    }
+    CHECK(fence_idx >= 7);
 }
 
 TEST_CASE("Schema CLI suggests singular/closest topics and emits semantic Notes") {
