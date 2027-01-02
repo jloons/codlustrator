@@ -6189,20 +6189,27 @@ private:
                                                             resolve_path_ref);
                     const bool prefer_arc = (arena_[idx].node.type_name == "path" ||
                                              arena_[idx].node.type_name == "line");
+                    if (!arena_[idx].custom_anchor_irs.empty() && arena_[idx].node.anchors.empty()) {
+                        eval_custom_anchors(arena_[idx].custom_anchor_irs, ref_b, scope,
+                                            arena_[idx].node.anchors);
+                    }
+                    std::vector<EvaluatedPathCommand> cur_cmds = std::move(base_cmds);
+                    WorldBounds cur_b = ref_b;
+                    for (const auto& def : eval_defs) {
+                        for (auto& a : arena_[idx].node.anchors) {
+                            a.local_pos = eval_deform_point(a.local_pos, cur_b, def);
+                        }
+                        cur_cmds = apply_deform_to_path(cur_cmds, cur_b, def, prefer_arc);
+                        cur_b = compute_path_commands_bounds(cur_cmds);
+                    }
                     EvaluatedPath ep;
-                    ep.commands = apply_deforms_to_path(base_cmds, eval_defs, prefer_arc);
+                    ep.commands = std::move(cur_cmds);
                     ep.fill_rule = base_fill_rule;
                     ep.fill = std::move(base_fill);
                     ep.stroke = std::move(base_stroke);
-                    const WorldBounds lb = compute_path_commands_bounds(ep.commands);
-                    arena_[idx].node.local_bounds = lb;
+                    arena_[idx].node.local_bounds = cur_b;
                     arena_[idx].node.provenance.has_own_deform = true;
                     arena_[idx].node.payload = std::move(ep);
-                    if (!arena_[idx].custom_anchor_irs.empty()) {
-                        arena_[idx].node.anchors.clear();
-                        eval_custom_anchors(arena_[idx].custom_anchor_irs, lb, scope,
-                                            arena_[idx].node.anchors);
-                    }
                 } else if (std::holds_alternative<EvaluatedGroup>(arena_[idx].node.payload)) {
                     arena_[idx].node.provenance.has_own_deform = true;
                     // Ensure all descendant geometry is resolved first.
@@ -6222,12 +6229,40 @@ private:
 
                     // Compute group undeformed bounds in group-local space.
                     WorldBounds group_b{};
+                    std::function<WorldBounds(size_t)> ensure_node_bounds =
+                        [&](size_t cidx) -> WorldBounds {
+                            if (arena_[cidx].has_explicit_bounds) {
+                                return arena_[cidx].node.local_bounds;
+                            }
+                            WorldBounds b{};
+                            for (size_t gc : arena_[cidx].child_indices) {
+                                resolve_local(gc);
+                                const WorldBounds gb = ensure_node_bounds(gc);
+                                b = union_bounds(
+                                    b, arena_[gc].node.local_transform.transform_bounds(gb));
+                            }
+                            arena_[cidx].node.local_bounds = b;
+                            if (arena_[cidx].node.anchors.empty()) {
+                                if (!arena_[cidx].comp_anchor_irs.empty()) {
+                                    eval_custom_anchors(arena_[cidx].comp_anchor_irs, b,
+                                                        arena_[cidx].comp_scope_snapshot,
+                                                        arena_[cidx].node.anchors);
+                                }
+                                if (!arena_[cidx].custom_anchor_irs.empty()) {
+                                    eval_custom_anchors(arena_[cidx].custom_anchor_irs, b,
+                                                        arena_[cidx].scope_snapshot,
+                                                        arena_[cidx].node.anchors);
+                                }
+                            }
+                            return b;
+                        };
                     std::function<void(size_t, const Matrix3x3&)> accum_bounds =
                         [&](size_t cidx, const Matrix3x3& to_grp) {
                             resolve_local(cidx);
                             const Matrix3x3 m =
                                 Matrix3x3::multiply(to_grp, arena_[cidx].node.local_transform);
                             if (std::holds_alternative<EvaluatedGroup>(arena_[cidx].node.payload)) {
+                                ensure_node_bounds(cidx);
                                 for (size_t gc : arena_[cidx].child_indices) accum_bounds(gc, m);
                             } else {
                                 group_b = union_bounds(
@@ -6237,16 +6272,35 @@ private:
                     for (size_t cidx : arena_[idx].child_indices) {
                         accum_bounds(cidx, Matrix3x3::identity());
                     }
+                    if (!arena_[idx].has_explicit_bounds && arena_[idx].node.anchors.empty()) {
+                        if (!arena_[idx].comp_anchor_irs.empty()) {
+                            eval_custom_anchors(arena_[idx].comp_anchor_irs, group_b,
+                                                arena_[idx].comp_scope_snapshot,
+                                                arena_[idx].node.anchors);
+                        }
+                        if (!arena_[idx].custom_anchor_irs.empty()) {
+                            eval_custom_anchors(arena_[idx].custom_anchor_irs, group_b,
+                                                arena_[idx].scope_snapshot,
+                                                arena_[idx].node.anchors);
+                        }
+                    }
 
                     const auto eval_defs = eval_deform_list(idx, def_irs, group_b, scope, node_id,
                                                             resolve_path_ref);
                     WorldBounds cur_b = group_b;
                     for (const auto& def : eval_defs) {
+                        for (auto& a : arena_[idx].node.anchors) {
+                            a.local_pos = eval_deform_point(a.local_pos, cur_b, def);
+                        }
                         WorldBounds next_b{};
                         std::function<void(size_t, const Matrix3x3&)> deform_sub =
                             [&](size_t cidx, const Matrix3x3& to_grp) {
                                 const Matrix3x3 m =
                                     Matrix3x3::multiply(to_grp, arena_[cidx].node.local_transform);
+                                for (auto& a : arena_[cidx].node.anchors) {
+                                    a.local_pos =
+                                        apply_deform_to_point_in_space(a.local_pos, m, cur_b, def);
+                                }
                                 if (std::holds_alternative<EvaluatedGroup>(
                                         arena_[cidx].node.payload)) {
                                     for (size_t gc : arena_[cidx].child_indices) deform_sub(gc, m);
@@ -6276,9 +6330,7 @@ private:
                         }
                         if (!next_b.empty()) cur_b = next_b;
                     }
-                    if (!arena_[idx].has_explicit_bounds) {
-                        arena_[idx].node.local_bounds = cur_b;
-                    }
+                    arena_[idx].node.local_bounds = cur_b;
                 }
             }
 
@@ -6298,7 +6350,11 @@ private:
             arena_[idx].bounds_state = 1;
             dfs_stack.push_back(idx);
 
-            if (!arena_[idx].has_explicit_bounds) {
+            const bool is_deformed_container =
+                std::holds_alternative<EvaluatedGroup>(arena_[idx].node.payload) &&
+                (arena_[idx].node.provenance.has_own_deform ||
+                 arena_[idx].node.provenance.deformed_by_ancestor);
+            if (!arena_[idx].has_explicit_bounds || is_deformed_container) {
                 WorldBounds b{};
                 for (size_t cidx : arena_[idx].child_indices) {
                     resolve_local(cidx);
@@ -6308,13 +6364,15 @@ private:
                                arena_[cidx].node.local_bounds));
                 }
                 arena_[idx].node.local_bounds = b;
-                if (!arena_[idx].comp_anchor_irs.empty()) {
-                    eval_custom_anchors(arena_[idx].comp_anchor_irs, b,
-                                        arena_[idx].comp_scope_snapshot,
-                                        arena_[idx].node.anchors);
+                if (!arena_[idx].has_explicit_bounds && !is_deformed_container) {
+                    if (!arena_[idx].comp_anchor_irs.empty()) {
+                        eval_custom_anchors(arena_[idx].comp_anchor_irs, b,
+                                            arena_[idx].comp_scope_snapshot,
+                                            arena_[idx].node.anchors);
+                    }
+                    eval_custom_anchors(arena_[idx].custom_anchor_irs, b,
+                                        arena_[idx].scope_snapshot, arena_[idx].node.anchors);
                 }
-                eval_custom_anchors(arena_[idx].custom_anchor_irs, b, arena_[idx].scope_snapshot,
-                                    arena_[idx].node.anchors);
             }
 
             dfs_stack.pop_back();

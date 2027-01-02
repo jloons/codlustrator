@@ -3281,3 +3281,89 @@ nodes:
     CHECK(tape->local_bounds.w == doctest::Approx(15.0).epsilon(1e-3));
     CHECK(tape->local_bounds.h == doctest::Approx(100.0).epsilon(1e-3));
 }
+
+TEST_CASE("deform on group propagates bounds and custom anchors into use component children") {
+    TempProject tmp("deform_use_anchors");
+    tmp.write_file("project.toon", R"(name: deform_use_anchors
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    tmp.write_file("art/flag.toon", R"(kind: component
+bounds:
+  width: 160px
+  height: 100px
+anchors:
+  fly_top: [100%, 0%]
+  fly_bottom: [100%, 100%]
+nodes:
+  - id: body
+    type: rect
+    x: 0px
+    y: 0px
+    width: 160px
+    height: 100px
+    fill: #2266aa
+)");
+    tmp.write_file("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+  background: #ffffff
+nodes:
+  - id: flag_rig
+    type: group
+    x: 40px
+    y: 100px
+    deform:
+      - type: wave
+        amplitude: 30px
+        frequency: 0.25
+        phase: 0deg
+        axis: y
+        fade: start
+    nodes:
+      - id: flag
+        type: use
+        ref: @art/flag
+  - id: tassel
+    type: circle
+    r: 6px
+    pin:
+      self: center
+      target: flag_rig.flag.fly_top
+    fill: #ffaa00
+)");
+
+    auto loaded = loader::load_project(tmp.path);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    const auto* flag_use = ev.value().find_by_id("flag_rig.flag");
+    const auto* flag_body = ev.value().find_by_id("flag_rig.flag.body");
+    const auto* tassel = ev.value().find_by_id("tassel");
+    REQUIRE(flag_use != nullptr);
+    REQUIRE(flag_body != nullptr);
+    REQUIRE(tassel != nullptr);
+
+    // Explicit bounds on `use` must update to match deformed children.
+    CHECK(flag_use->world_bounds.y == doctest::Approx(flag_body->world_bounds.y).epsilon(0.5));
+    CHECK(flag_use->world_bounds.h == doctest::Approx(flag_body->world_bounds.h).epsilon(0.5));
+    CHECK(flag_use->world_bounds.h > 110.0);
+
+    // Custom anchor `fly_top` (at u=1.0, freq=0.25 -> sin(pi/2)=1 -> +30px Y) must deform.
+    const eval::EvaluatedAnchor* fly_top = nullptr;
+    for (const auto& a : flag_use->anchors) {
+        if (a.name == "fly_top") fly_top = &a;
+    }
+    REQUIRE(fly_top != nullptr);
+    CHECK(fly_top->world_pos.y == doctest::Approx(130.0).epsilon(0.5));
+
+    // Sibling circle pinned to `flag_rig.flag.fly_top` must follow the deformed anchor.
+    const double tassel_cy = tassel->world_bounds.y + tassel->world_bounds.h * 0.5;
+    CHECK(tassel_cy == doctest::Approx(fly_top->world_pos.y).epsilon(0.5));
+}

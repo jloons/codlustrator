@@ -667,6 +667,18 @@ apply_deforms_to_path(const std::vector<EvaluatedPathCommand>& cmds,
     return cur;
 }
 
+Vec2 eval_deform_point(Vec2 p, const WorldBounds& ref_bounds, const EvaluatedDeform& deform) {
+    return eval_point_deform(deform, ref_bounds, p, 0.0, Vec2{0.0, 1.0}, false);
+}
+
+Vec2 apply_deform_to_point_in_space(Vec2 local_pt, const Matrix3x3& to_deform_space,
+                                    const WorldBounds& deform_space_bounds,
+                                    const EvaluatedDeform& deform) {
+    const Vec2 p_def = to_deform_space.transform_point(local_pt);
+    const Vec2 out_def = eval_deform_point(p_def, deform_space_bounds, deform);
+    return to_deform_space.inverse().transform_point(out_def);
+}
+
 std::vector<EvaluatedPathCommand>
 apply_deform_to_path_in_space(const std::vector<EvaluatedPathCommand>& local_cmds,
                               const Matrix3x3& to_deform_space,

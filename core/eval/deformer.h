@@ -114,6 +114,15 @@ apply_deforms_to_path(const std::vector<EvaluatedPathCommand>& cmds,
                       const std::vector<EvaluatedDeform>& deforms, bool prefer_arc_param = true,
                       double tolerance_px = 0.25);
 
+// Evaluates a single deformer on a point in `ref_bounds` space (without arc-length param).
+Vec2 eval_deform_point(Vec2 p, const WorldBounds& ref_bounds, const EvaluatedDeform& deform);
+
+// Evaluates a deformer defined in an ancestor's coordinate space (`to_deform_space`) on a
+// child-local point, mapping the deformed point back via `to_deform_space.inverse()`.
+Vec2 apply_deform_to_point_in_space(Vec2 local_pt, const Matrix3x3& to_deform_space,
+                                    const WorldBounds& deform_space_bounds,
+                                    const EvaluatedDeform& deform);
+
 // Applies a deformer defined in an ancestor's coordinate space (`to_deform_space`) to child-local
 // commands, mapping deformed points back into child-local space via `to_deform_space.inverse()`.
 std::vector<EvaluatedPathCommand>
