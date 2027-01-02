@@ -887,3 +887,184 @@ timeline:
           1);
     CHECK(err.find("E410") != std::string::npos);
 }
+
+TEST_CASE("CLI: modular bake default deduplication, deformed composite split, --keep-refs, and --flat") {
+    TempDir tmp("cli_modular_bake");
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        const auto p = tmp.path / rel;
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream f(p, std::ios::binary);
+        f << content;
+    };
+    auto read_f = [&](const std::filesystem::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        return ss.str();
+    };
+
+    write_f("project.toon", "name: mod-bake\nentries:\n  default: @art/main\n");
+    write_f("art/parts/petal.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: blade
+    type: rect
+    width: 24px
+    height: 12px
+    rx: 4px
+    fill: #ff5588
+)");
+    write_f("art/parts/center.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: core
+    type: circle
+    x: 6px
+    y: 0px
+    r: 6px
+    fill: #ffcc00
+)");
+    write_f("art/parts/flower.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: petal
+    type: use
+    ref: ./petal
+  - id: center
+    type: use
+    ref: ./center
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 400px
+  height: 300px
+  background: #101426
+nodes:
+  - id: clean_flower
+    type: use
+    ref: @art/parts/flower
+    x: 20px
+    y: 20px
+  - id: row_clean
+    type: pattern
+    mode: linear
+    x: 20px
+    y: 70px
+    count: 4
+    step: [50px, 0px]
+    node:
+      type: use
+      ref: @art/parts/flower
+  - id: row_bent
+    type: pattern
+    mode: linear
+    x: 20px
+    y: 140px
+    count: 3
+    step: [50px, 0px]
+    deform:
+      - type: bend
+        angle: 40deg
+    node:
+      type: use
+      ref: @art/parts/flower
+  - id: inline_dots
+    type: pattern
+    mode: linear
+    x: 20px
+    y: 220px
+    count: 4
+    step: [25px, 0px]
+    node:
+      type: circle
+      r: 6px
+      fill: #38e8ff
+  - id: title_lbl
+    type: text
+    x: 20px
+    y: 260px
+    content: "Modular"
+    size: 18px
+    text_align: center
+    letter_spacing: 1.2
+    fill: #ffffff
+    anchors:
+      badge: [50%, 0px]
+)");
+
+    std::string out, err;
+
+    // --flat and --keep-refs conflict returns exit 2
+    CHECK(invoke_cli({"bake", "--flat", "--keep-refs", "-p", tmp.path.string(), "-o",
+                      (tmp.path / "art" / "bad.toon").string()},
+                     out, err) == 2);
+
+    // 1. Default modular bake: self-contained, deduplicated, preserves composite subcomponents
+    const auto mod_out = tmp.path / "art" / "baked_mod.toon";
+    const auto mod_dir = tmp.path / "art" / "baked_mod";
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"bake", "-p", tmp.path.string(), "-o", mod_out.string()}, out, err) == 0);
+    CHECK(out.find("baked") != std::string::npos);
+    CHECK(out.find("component(s) in") != std::string::npos);
+    CHECK(out.find("kind: scene") == std::string::npos); // never dumps TOON to stdout
+
+    REQUIRE(std::filesystem::exists(mod_out));
+    REQUIRE(std::filesystem::is_directory(mod_dir));
+    const std::string mod_main = read_f(mod_out);
+    CHECK(mod_main.find("deform:") == std::string::npos);
+    CHECK(mod_main.find("ref: ./baked_mod/flower") != std::string::npos);
+    CHECK(mod_main.find("ref: ./baked_mod/inline_dots_item") != std::string::npos);
+    CHECK(mod_main.find("text_align: center") != std::string::npos);
+    CHECK(mod_main.find("letter_spacing: 1.2") != std::string::npos);
+    CHECK(mod_main.find("anchors:") != std::string::npos);
+    // Clean flower + 4 clean pattern copies deduplicate into one flower/petal/center set,
+    // while bent instances preserve internal petal/center split as separate files.
+    CHECK(std::filesystem::exists(mod_dir / "flower.toon"));
+    CHECK(std::filesystem::exists(mod_dir / "petal.toon"));
+    CHECK(std::filesystem::exists(mod_dir / "center.toon"));
+    CHECK(std::filesystem::exists(mod_dir / "inline_dots_item.toon"));
+    CHECK_FALSE(std::filesystem::exists(mod_dir / "inline_dots_item_2.toon"));
+    const std::string flower_baked = read_f(mod_dir / "flower.toon");
+    CHECK(flower_baked.find("ref: ./petal") != std::string::npos);
+    CHECK(flower_baked.find("ref: ./center") != std::string::npos);
+    // Deformed copies generated distinct component files (e.g. flower_2.toon)
+    CHECK(std::filesystem::exists(mod_dir / "flower_2.toon"));
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--all", "-p", tmp.path.string()}, out, err) == 0);
+
+    // 2. --keep-refs: keeps @art/parts/flower for clean_flower & row_clean, materializes row_bent
+    const auto refs_out = tmp.path / "art" / "baked_refs.toon";
+    const auto refs_dir = tmp.path / "art" / "baked_refs";
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"bake", "--keep-refs", "-p", tmp.path.string(), "-o", refs_out.string()},
+                       out, err) == 0);
+    const std::string refs_main = read_f(refs_out);
+    CHECK(refs_main.find("ref: @art/parts/flower") != std::string::npos);
+    CHECK(refs_main.find("ref: ./baked_refs/flower") != std::string::npos);
+    CHECK(std::filesystem::is_directory(refs_dir));
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--all", "-p", tmp.path.string()}, out, err) == 0);
+
+    // 3. --flat: single monolithic file, no parts dir, zero E216 duplicate ID collisions
+    const auto flat_out = tmp.path / "art" / "baked_flat.toon";
+    const auto flat_dir = tmp.path / "art" / "baked_flat";
+    out.clear();
+    err.clear();
+    REQUIRE(invoke_cli({"bake", "--flat", "-p", tmp.path.string(), "-o", flat_out.string()}, out,
+                       err) == 0);
+    CHECK(out.find("component(s) in") == std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(flat_dir));
+    const std::string flat_main = read_f(flat_out);
+    CHECK(flat_main.find("type: use") == std::string::npos);
+    CHECK(flat_main.find("deform:") == std::string::npos);
+
+    out.clear();
+    err.clear();
+    CHECK(invoke_cli({"check", "--all", "-p", tmp.path.string()}, out, err) == 0);
+}

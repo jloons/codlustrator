@@ -89,13 +89,17 @@ constexpr std::array<FlagSpec, 1> kDepsFlags = {{
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
 }};
 
-constexpr std::array<FlagSpec, 10> kBakeFlags = {{
+constexpr std::array<FlagSpec, 12> kBakeFlags = {{
     {"-o", "--out", "<path>", "Output baked .toon file path (required; never mutates source)",
      false},
     {"", "--node", "<qualified_id>", "Bake a single node/subtree as a standalone kind: component",
      false},
     {"", "--bake-strokes", "", "Materialize expanded brush strokes into concrete filled path nodes",
      false},
+    {"", "--flat", "", "Emit a single monolithic .toon file instead of modular component files",
+     false},
+    {"", "--keep-refs", "",
+     "Keep original use: refs for subcomponents proven unmodified by deformers/overrides", false},
     {"", "--time", "<sec|ms>", "Evaluate scene at an animation timestamp before baking", false},
     {"-p", "--project", "<dir>", "Project root directory (default: .)", false},
     {"", "--param", "<key>=<value>", "Override a parameter (repeatable)", true},
@@ -166,10 +170,13 @@ constexpr std::array<CommandSpec, 11> kCommands = {{
      "optional resolved named anchors, and optional transform/paint details cleanly to stdout.",
      kInspectFlags},
     {"bake", "codlustrator bake [entry] -o <out.toon> [options]",
-     "Bake deformed/parametric scene or subtree to standalone .toon",
+     "Bake deformed/parametric scene or subtree to modular .toon",
      "Evaluate a scene (or --node <qualified_id> subtree) at --time and write a standalone\n"
      "non-destructive .toon file with deformed shapes, splines, composed segments, and expanded\n"
-     "patterns baked into compact cubic Bezier paths (never modifies source files in-place).",
+     "patterns baked into compact cubic Bezier paths (never modifies source files in-place).\n"
+     "By default, preserves modular component boundaries (`use:` and multi-instance `pattern:`)\n"
+     "as deduplicated `kind: component` files under `<out_stem>/`. Pass `--flat` for a single\n"
+     "monolithic file, or `--keep-refs` to keep original `use:` refs for unmodified subcomponents.",
      kBakeFlags},
     {"brushes", "codlustrator brushes [options]",
      "Discover @std/brushes/*, local brushes/, and deps brushes",

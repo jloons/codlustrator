@@ -1378,10 +1378,16 @@ nodes:
     REQUIRE(img_live.ok());
 
     // Bake whole scene and render it back
-    auto baked = bake::bake_scene_to_toon(ev_live.value());
+    bake::BakeOptions bake_opts;
+    bake_opts.parts_dir_name = "baked";
+    auto baked = bake::bake_scene(ev_live.value(), bake_opts);
     INFO(baked.diagnostics().format_all());
     REQUIRE(baked.ok());
-    write_f("art/baked.toon", baked.value());
+    for (const auto& ef : baked.value().extra_files) {
+        std::filesystem::create_directories((tmp_dir / "art" / ef.rel_path).parent_path());
+        write_f(std::filesystem::path("art") / ef.rel_path, ef.content);
+    }
+    write_f("art/baked.toon", baked.value().main_content);
 
     auto loaded_baked = loader::load_project(tmp_dir);
     INFO(loaded_baked.diagnostics().format_all());
@@ -2237,11 +2243,11 @@ TEST_CASE("Render Stage 21: elliptical radial gradients render true ellipse fall
     CHECK(sample_pixel(img2x.value(), 460, 200).r < 80);
 
     // Baker preserves rx, ry, and angle for elliptical radial gradients.
-    auto baked = bake::bake_scene_to_toon(sc45);
+    auto baked = bake::bake_scene(sc45);
     REQUIRE(baked.ok());
-    CHECK(baked.value().find("rx: 150px") != std::string::npos);
-    CHECK(baked.value().find("ry: 30px") != std::string::npos);
-    CHECK(baked.value().find("angle: 45deg") != std::string::npos);
+    CHECK(baked.value().main_content.find("rx: 150px") != std::string::npos);
+    CHECK(baked.value().main_content.find("ry: 30px") != std::string::npos);
+    CHECK(baked.value().main_content.find("angle: 45deg") != std::string::npos);
 }
 
 TEST_CASE("Stage 22 renders text_box cap (default), ascent, tight, baseline alignment, and gradient") {
@@ -2388,5 +2394,146 @@ nodes:
     CHECK(left_red > 10);
     CHECK(right_blue > 10);
 
+    std::filesystem::remove_all(tmp_dir, ec);
+}
+
+TEST_CASE("Modular bake of composite deformed pattern renders identically to live scene") {
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "codl_modular_bake_pixel";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art" / "parts");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        const auto p = tmp_dir / rel;
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream f(p, std::ios::binary);
+        f << content;
+    };
+
+    write_f("project.toon", "name: mod-bake-px\nentries:\n  default: @art/main\n");
+    write_f("art/parts/petal.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: blade
+    type: rect
+    width: 36px
+    height: 18px
+    rx: 6px
+    fill: #ff5588
+)");
+    write_f("art/parts/center.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: core
+    type: circle
+    x: 10px
+    y: 2px
+    r: 7px
+    fill: #ffcc00
+)");
+    write_f("art/parts/flower.toon", R"(kind: component
+bounds: auto
+nodes:
+  - id: petal
+    type: use
+    ref: ./petal
+  - id: center
+    type: use
+    ref: ./center
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 320px
+  height: 240px
+  background: #101426
+nodes:
+  - id: row_clean
+    type: pattern
+    mode: linear
+    x: 30px
+    y: 30px
+    count: 4
+    step: [65px, 0px]
+    node:
+      type: use
+      ref: @art/parts/flower
+  - id: row_bent
+    type: pattern
+    mode: linear
+    x: 30px
+    y: 120px
+    count: 4
+    step: [65px, 0px]
+    deform:
+      - type: bend
+        angle: 35deg
+    node:
+      type: use
+      ref: @art/parts/flower
+  - id: dots
+    type: pattern
+    mode: linear
+    x: 40px
+    y: 200px
+    count: 5
+    step: [50px, 0px]
+    node:
+      type: circle
+      r: 8px
+      fill: #38e8ff
+)");
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+
+    auto ev_live = eval::evaluate_project(loaded.value());
+    INFO(ev_live.diagnostics().format_all());
+    REQUIRE(ev_live.ok());
+    auto img_live = render::render_scene(session, ev_live.value());
+    REQUIRE(img_live.ok());
+
+    bake::BakeOptions bopts;
+    bopts.parts_dir_name = "baked_mod";
+    auto baked = bake::bake_scene(ev_live.value(), bopts);
+    INFO(baked.diagnostics().format_all());
+    REQUIRE(baked.ok());
+    REQUIRE_FALSE(baked.value().extra_files.empty());
+    for (const auto& ef : baked.value().extra_files) {
+        write_f(std::filesystem::path("art") / ef.rel_path, ef.content);
+    }
+    write_f("art/baked_mod.toon", baked.value().main_content);
+
+    auto loaded_baked = loader::load_project(tmp_dir);
+    INFO(loaded_baked.diagnostics().format_all());
+    REQUIRE(loaded_baked.ok());
+    eval::EvalOptions bo;
+    bo.entry = "@art/baked_mod";
+    auto ev_baked = eval::evaluate_project(loaded_baked.value(), bo);
+    INFO(ev_baked.diagnostics().format_all());
+    REQUIRE(ev_baked.ok());
+    auto img_baked = render::render_scene(session, ev_baked.value());
+    REQUIRE(img_baked.ok());
+
+    REQUIRE(img_live.value().width == img_baked.value().width);
+    REQUIRE(img_live.value().height == img_baked.value().height);
+
+    size_t significant_diff = 0;
+    const size_t total_px =
+        static_cast<size_t>(img_live.value().width) * static_cast<size_t>(img_live.value().height);
+    for (uint32_t y = 0; y < img_live.value().height; ++y) {
+        for (uint32_t x = 0; x < img_live.value().width; ++x) {
+            const auto a = sample_pixel(img_live.value(), x, y);
+            const auto b = sample_pixel(img_baked.value(), x, y);
+            const int dr = std::abs(static_cast<int>(a.r) - static_cast<int>(b.r));
+            const int dg = std::abs(static_cast<int>(a.g) - static_cast<int>(b.g));
+            const int db = std::abs(static_cast<int>(a.b) - static_cast<int>(b.b));
+            if (dr > 12 || dg > 12 || db > 12) ++significant_diff;
+        }
+    }
+    CHECK(static_cast<double>(significant_diff) / static_cast<double>(total_px) < 0.005);
     std::filesystem::remove_all(tmp_dir, ec);
 }

@@ -335,6 +335,8 @@ struct CommonArgs {
     bool inspect_summary = false;
     std::optional<std::string> bake_node_id;
     bool bake_strokes = false;
+    bool bake_flat = false;
+    bool bake_keep_refs = false;
     render::DebugOverlayOptions debug_overlays;
     bool show_help = false;
 };
@@ -424,6 +426,10 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
             out_args.bake_node_id = std::string(val);
         } else if (cmd == "bake" && opt == "--bake-strokes") {
             out_args.bake_strokes = true;
+        } else if (cmd == "bake" && opt == "--flat") {
+            out_args.bake_flat = true;
+        } else if (cmd == "bake" && opt == "--keep-refs") {
+            out_args.bake_keep_refs = true;
         } else if (cmd == "render" && opt == "--fps") {
             std::string_view val;
             if (!next_val(i, a, val)) return 2;
@@ -557,6 +563,10 @@ int parse_eval_args(std::string_view cmd, const std::vector<std::string_view>& a
 
     if (cmd == "bake" && out_args.output_path.empty()) {
         err << "error: 'bake' requires '-o <out.toon>' (non-destructive output path)\n";
+        return 2;
+    }
+    if (cmd == "bake" && out_args.bake_flat && out_args.bake_keep_refs) {
+        err << "error: '--flat' cannot be combined with '--keep-refs'\n";
         return 2;
     }
 
@@ -806,19 +816,37 @@ int run_pipeline(std::string_view cmd, const CommonArgs& parsed, std::ostream& o
         bake::BakeOptions bopts;
         bopts.node_id = parsed.bake_node_id;
         bopts.bake_strokes = parsed.bake_strokes;
-        auto baked = bake::bake_scene_to_toon(scene, bopts);
+        bopts.flat = parsed.bake_flat;
+        bopts.keep_refs = parsed.bake_keep_refs;
+        bopts.parts_dir_name = parsed.output_path.stem().string();
+        auto baked = bake::bake_scene(scene, bopts);
         emit_diagnostics(baked.diagnostics(), err);
         if (!baked.ok()) {
             return 1;
         }
-        if (!write_text_file_atomic(parsed.output_path, baked.value())) {
+        const fs::path base_dir = parsed.output_path.parent_path();
+        for (const auto& ef : baked.value().extra_files) {
+            const fs::path ef_path = base_dir.empty() ? fs::path(ef.rel_path) : (base_dir / ef.rel_path);
+            if (!write_text_file_atomic(ef_path, ef.content)) {
+                err << "error: failed to write baked component '" << ef_path.string() << "'\n";
+                return 1;
+            }
+        }
+        if (!write_text_file_atomic(parsed.output_path, baked.value().main_content)) {
             err << "error: failed to write baked file '" << parsed.output_path.string() << "'\n";
             return 1;
         }
         out << "baked " << parsed.output_path.string()
-            << (parsed.bake_node_id.has_value() ? (" (component: " + *parsed.bake_node_id + ")")
-                                                : " (scene)")
-            << "\n";
+            << (parsed.bake_node_id.has_value() ? (" (component: " + *parsed.bake_node_id)
+                                                : " (scene");
+        if (!baked.value().extra_files.empty()) {
+            const fs::path parts_rel =
+                base_dir.empty() ? fs::path(bopts.parts_dir_name)
+                                 : (base_dir / bopts.parts_dir_name);
+            out << ", " << baked.value().extra_files.size() << " component(s) in "
+                << parts_rel.string() << "/";
+        }
+        out << ")\n";
         return 0;
     }
 
