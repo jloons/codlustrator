@@ -102,28 +102,83 @@ struct SpinePolyline {
 
     bool valid() const noexcept { return pts.size() >= 2 && total_len > kEps; }
 
-    void sample_at(double s, Vec2& out_pos, Vec2& out_tan) const noexcept {
+    void sample_at(double s, Vec2& out_pos, Vec2& out_tan,
+                   double corner_smooth_len = 0.0) const noexcept {
         if (pts.empty()) {
             out_pos = {};
             out_tan = {1.0, 0.0};
             return;
         }
-        if (pts.size() == 1 || total_len <= kEps) {
+        const size_t n = pts.size();
+        if (n == 1 || total_len <= kEps) {
             out_pos = pts.front();
             out_tan = {1.0, 0.0};
             return;
         }
-        s = std::clamp(s, 0.0, total_len);
-        auto it = std::lower_bound(cum_s.begin(), cum_s.end(), s);
-        size_t idx = static_cast<size_t>(std::distance(cum_s.begin(), it));
-        if (idx == 0) idx = 1;
-        if (idx >= pts.size()) idx = pts.size() - 1;
-        const double s0 = cum_s[idx - 1];
-        const double s1 = cum_s[idx];
+        if (closed) {
+            s = std::fmod(s, total_len);
+            if (s < 0.0) s += total_len;
+        } else {
+            s = std::clamp(s, 0.0, total_len);
+        }
+
+        size_t seg_idx = 0;
+        size_t next_idx = 1;
+        double s0 = 0.0;
+        double s1 = total_len;
+        if (closed && s >= cum_s.back()) {
+            seg_idx = n - 1;
+            next_idx = 0;
+            s0 = cum_s.back();
+            s1 = total_len;
+        } else {
+            auto it = std::lower_bound(cum_s.begin(), cum_s.end(), s);
+            size_t idx = static_cast<size_t>(std::distance(cum_s.begin(), it));
+            if (idx == 0) idx = 1;
+            if (idx >= n) idx = n - 1;
+            seg_idx = idx - 1;
+            next_idx = idx;
+            s0 = cum_s[seg_idx];
+            s1 = cum_s[next_idx];
+        }
+
+        const Vec2 pa = pts[seg_idx];
+        const Vec2 pb = pts[next_idx];
         const double ds = s1 - s0;
         const double f = (ds > kEps) ? std::clamp((s - s0) / ds, 0.0, 1.0) : 0.0;
-        out_pos = vlerp(pts[idx - 1], pts[idx], f);
-        out_tan = vnorm(Vec2{pts[idx].x - pts[idx - 1].x, pts[idx].y - pts[idx - 1].y});
+        out_pos = vlerp(pa, pb, f);
+        const Vec2 cur_tan = vnorm(Vec2{pb.x - pa.x, pb.y - pa.y});
+        out_tan = cur_tan;
+
+        if (corner_smooth_len > kEps && ds > kEps) {
+            const double d_start = s - s0;
+            const double d_end = s1 - s;
+            if (d_start <= d_end && is_corner[seg_idx] && (closed || seg_idx > 0)) {
+                const size_t prev_idx = closed ? (seg_idx + n - 1) % n : (seg_idx - 1);
+                const Vec2 prev_vec{pa.x - pts[prev_idx].x, pa.y - pts[prev_idx].y};
+                const double prev_len = vlen(prev_vec);
+                const double win = std::min(corner_smooth_len, 0.45 * std::min(prev_len, ds));
+                if (win > kEps && d_start < win) {
+                    const Vec2 prev_tan = vnorm(prev_vec, cur_tan);
+                    const Vec2 t_mid = vnorm(Vec2{prev_tan.x + cur_tan.x, prev_tan.y + cur_tan.y},
+                                             cur_tan);
+                    const double u = std::clamp(d_start / win, 0.0, 1.0);
+                    out_tan = vnorm(vlerp(t_mid, cur_tan, u), cur_tan);
+                }
+            } else if (d_end < d_start && is_corner[next_idx] && (closed || next_idx + 1 < n)) {
+                const size_t nn_idx = (next_idx + 1) % n;
+                const Vec2 next_vec{pts[nn_idx].x - pb.x, pts[nn_idx].y - pb.y};
+                const double next_len = vlen(next_vec);
+                const double win = std::min(corner_smooth_len, 0.45 * std::min(next_len, ds));
+                if (win > kEps && d_end < win) {
+                    const Vec2 next_tan = vnorm(next_vec, cur_tan);
+                    const Vec2 t_mid = vnorm(Vec2{cur_tan.x + next_tan.x, cur_tan.y + next_tan.y},
+                                             cur_tan);
+                    const double u = std::clamp(d_end / win, 0.0, 1.0);
+                    out_tan = vnorm(vlerp(t_mid, cur_tan, u), cur_tan);
+                }
+            }
+        }
     }
 };
 
@@ -639,9 +694,10 @@ void expand_art_brush_subpath(const SpinePolyline& spine, const StrokeExpandPara
     const auto sil_sps = split_subpaths(sil_cmds);
     if (sil_sps.empty()) return;
 
+    const double corner_smooth = std::max(0.0, params.width * 0.45);
     auto warp_pt = [&](double s_pos, double v) -> Vec2 {
         Vec2 pos{}, tan{};
-        spine.sample_at(s_pos, pos, tan);
+        spine.sample_at(s_pos, pos, tan, corner_smooth);
         const Vec2 n = left_normal(tan);
         const double off = map_v_for_align(v, params.width, params.align, spine.closed, spine.is_cw);
         return Vec2{pos.x + n.x * off, pos.y + n.y * off};
@@ -671,6 +727,7 @@ void expand_art_brush_subpath(const SpinePolyline& spine, const StrokeExpandPara
     }
 
     // Repeat mode: 3-band seamless ping-pong tiling (start cap + K body tiles + end cap).
+    // On closed contours, omit caps and force even K >= 2 so the loop wraps continuously.
     const auto main_poly = flatten_silhouette_subpath(sil_sps[0]);
     if (main_poly.size() < 3) return;
 
@@ -678,11 +735,16 @@ void expand_art_brush_subpath(const SpinePolyline& spine, const StrokeExpandPara
     const double c1 = std::clamp(var.cap_end, 0.0, 0.45);
     const double body_u = std::max(0.05, 1.0 - c0 - c1);
     const double ref_len = std::max(1e-3, params.width * 8.0 * std::max(0.05, var.grain_scale));
-    const double l_start = std::min(c0 * ref_len, spine.total_len * 0.45);
-    const double l_end = std::min(c1 * ref_len, spine.total_len * 0.45);
+    const double l_start = spine.closed ? 0.0 : std::min(c0 * ref_len, spine.total_len * 0.45);
+    const double l_end = spine.closed ? 0.0 : std::min(c1 * ref_len, spine.total_len * 0.45);
     const double l_body = std::max(0.0, spine.total_len - l_start - l_end);
     const double tile_len = std::max(1e-3, body_u * ref_len);
-    const int k_tiles = std::max(1, static_cast<int>(std::lround(l_body / tile_len)));
+    int k_tiles = spine.closed
+                      ? std::max(2, static_cast<int>(std::lround(l_body / tile_len)))
+                      : std::max(1, static_cast<int>(std::lround(l_body / tile_len)));
+    if (spine.closed && (k_tiles % 2 != 0)) {
+        ++k_tiles;
+    }
     const double actual_tile_span = l_body / static_cast<double>(k_tiles);
 
     // Build ordered (s_pos, u_sil) samples across the full spine.
@@ -709,14 +771,16 @@ void expand_art_brush_subpath(const SpinePolyline& spine, const StrokeExpandPara
             samples.push_back(SampleSU{s_base + f * actual_tile_span, u});
         }
     }
-    if (l_end > kEps && c1 > kEps) {
-        for (int i = 0; i <= cap_steps; ++i) {
-            const double f = static_cast<double>(i) / static_cast<double>(cap_steps);
-            samples.push_back(SampleSU{l_start + l_body + f * l_end, 1.0 - c1 + f * c1});
+    if (!spine.closed) {
+        if (l_end > kEps && c1 > kEps) {
+            for (int i = 0; i <= cap_steps; ++i) {
+                const double f = static_cast<double>(i) / static_cast<double>(cap_steps);
+                samples.push_back(SampleSU{l_start + l_body + f * l_end, 1.0 - c1 + f * c1});
+            }
+        } else {
+            const bool last_flip = ((k_tiles - 1) % 2 == 1);
+            samples.push_back(SampleSU{spine.total_len, last_flip ? c0 : (1.0 - c1)});
         }
-    } else {
-        const bool last_flip = ((k_tiles - 1) % 2 == 1);
-        samples.push_back(SampleSU{spine.total_len, last_flip ? c0 : (1.0 - c1)});
     }
 
     std::vector<Vec2> top_pts;
@@ -741,19 +805,29 @@ void expand_art_brush_subpath(const SpinePolyline& spine, const StrokeExpandPara
         emit_polygon(contour, false, out);
     }
 
-    // Repeat detached secondary subpaths (e.g., dry-brush flecks/streaks) across each body tile.
+    // Repeat detached secondary subpaths (e.g., dry-brush flecks/streaks) across each body tile,
+    // subdividing along u so flecks follow curved and cornered spines without stray straight chords.
     for (size_t si = 1; si < sil_sps.size(); ++si) {
         const auto uv_pts = flatten_silhouette_subpath(sil_sps[si]);
         if (uv_pts.size() < 3) continue;
+        const size_t nv = uv_pts.size();
         for (int k = 0; k < k_tiles; ++k) {
             const bool flip = (k % 2 == 1);
             const double s_base = l_start + static_cast<double>(k) * actual_tile_span;
             std::vector<Vec2> warped;
-            warped.reserve(uv_pts.size());
-            for (const auto& uv : uv_pts) {
-                const double local_f = std::clamp((uv.x - c0) / body_u, 0.0, 1.0);
-                const double f = flip ? (1.0 - local_f) : local_f;
-                warped.push_back(warp_pt(s_base + f * actual_tile_span, uv.y));
+            warped.reserve(nv * 4);
+            for (size_t i = 0; i < nv; ++i) {
+                const Vec2 a = uv_pts[i];
+                const Vec2 b = uv_pts[(i + 1) % nv];
+                const double du = std::fabs(b.x - a.x);
+                const int steps = std::max(1, static_cast<int>(std::ceil(du / 0.035)));
+                for (int j = 0; j < steps; ++j) {
+                    const double ef = static_cast<double>(j) / static_cast<double>(steps);
+                    const Vec2 uv = vlerp(a, b, ef);
+                    const double local_f = std::clamp((uv.x - c0) / body_u, 0.0, 1.0);
+                    const double f = flip ? (1.0 - local_f) : local_f;
+                    warped.push_back(warp_pt(s_base + f * actual_tile_span, uv.y));
+                }
             }
             emit_polygon(warped, false, out);
         }
@@ -850,11 +924,52 @@ expand_stroke_ribbon(const std::vector<EvaluatedPathCommand>& spine_cmds,
             }
             ProfileCurve left_curve(ts, ls, variant->interpolation);
             ProfileCurve right_curve(ts, rs, variant->interpolation);
+
+            // On closed contours, remap tapered profiles smoothly across their non-tapered
+            // interior span via periodic cosine ping-pong so t=0/t=1 joins cleanly without pinches.
+            bool closed_remap = false;
+            double remap_ta = 0.0;
+            double remap_tb = 1.0;
+            if (poly.closed) {
+                double w_max = 0.0;
+                for (size_t i = 0; i < ls.size(); ++i) {
+                    w_max = std::max(w_max, ls[i] + rs[i]);
+                }
+                const double w0 = left_curve.eval(0.0) + right_curve.eval(0.0);
+                const double w1 = left_curve.eval(1.0) + right_curve.eval(1.0);
+                if (w_max > kEps && (w0 < 0.5 * w_max || w1 < 0.5 * w_max)) {
+                    closed_remap = true;
+                    const double thresh = 0.5 * w_max;
+                    bool found_a = false;
+                    constexpr int kScan = 64;
+                    for (int i = 0; i <= kScan; ++i) {
+                        const double ti = static_cast<double>(i) / static_cast<double>(kScan);
+                        const double wi = left_curve.eval(ti) + right_curve.eval(ti);
+                        if (wi >= thresh) {
+                            if (!found_a) {
+                                remap_ta = ti;
+                                found_a = true;
+                            }
+                            remap_tb = ti;
+                        }
+                    }
+                    if (!found_a || remap_ta >= remap_tb) {
+                        remap_ta = 0.15;
+                        remap_tb = 0.85;
+                    }
+                }
+            }
+
             emit_variable_ribbon_for_subpath(
                 poly, params,
                 [&](double t, Vec2, double& lm, double& rm) {
-                    lm = left_curve.eval(t);
-                    rm = right_curve.eval(t);
+                    double tm = t;
+                    if (closed_remap) {
+                        const double u = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * t);
+                        tm = remap_ta + (remap_tb - remap_ta) * u;
+                    }
+                    lm = left_curve.eval(tm);
+                    rm = right_curve.eval(tm);
                 },
                 /*is_chisel=*/false, Vec2{}, out);
         } else if (brush->type == ir::BrushType::Calligraphic) {

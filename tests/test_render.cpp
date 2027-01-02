@@ -2654,3 +2654,145 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("Renderer brush expander fixes dry_brush flecks, closed seams, and rect alignment") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_test_brush_bugs";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", R"(name: brush_bugs
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 680px
+  height: 260px
+  background: #ffffff
+nodes:
+  // 1. Rounded rect align inside + gpen (top-left seam must be continuous & stay inside)
+  - id: r_inside
+    type: rect
+    x: 30px
+    y: 30px
+    width: 140px
+    height: 80px
+    rx: 14px
+    fill: #ffffff
+    stroke:
+      color: #202060
+      width: 10px
+      align: inside
+      brush: @std/brushes/gpen
+
+  // 2. Rounded rect align outside + brush_pen (must stay outside edge)
+  - id: r_outside
+    type: rect
+    x: 210px
+    y: 30px
+    width: 140px
+    height: 80px
+    rx: 14px
+    fill: #ffffff
+    stroke:
+      color: #801040
+      width: 10px
+      align: outside
+      brush: @std/brushes/brush_pen
+
+  // 3. Closed circle with gpen (no pinch at 3 o'clock seam)
+  - id: c_gpen
+    type: circle
+    x: 390px
+    y: 30px
+    r: 40px
+    stroke:
+      color: #111111
+      width: 12px
+      brush: @std/brushes/gpen
+
+  // 4. Closed circle with cartoon_boil (no open gap at 3 o'clock seam)
+  - id: c_boil
+    type: circle
+    x: 510px
+    y: 30px
+    r: 40px
+    stroke:
+      color: #114455
+      width: 12px
+      brush: @std/brushes/cartoon_boil
+
+  // 5. dry_brush on S-curve (no stray chord lines far above/below curve)
+  - id: dry_s
+    type: path
+    x: 30px
+    y: 160px
+    d: "M 0 50 C 90 -15, 210 105, 300 30"
+    stroke:
+      color: #222222
+      width: 22px
+      brush: @std/brushes/dry_brush
+      brush_seed: 6
+
+  // 6. dry_brush on zigzag (no stray chords jumping across peaks)
+  - id: dry_z
+    type: path
+    x: 390px
+    y: 150px
+    d: "M 0 80 L 60 10 L 120 80 L 180 10"
+    stroke:
+      color: #222222
+      width: 22px
+      brush: @std/brushes/dry_brush
+      brush_seed: 6
+      join: round
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    INFO(loaded.diagnostics().format_all());
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    INFO(ev.diagnostics().format_all());
+    REQUIRE(ev.ok());
+
+    render::RenderSession session;
+    REQUIRE(session.is_ready());
+    auto img = render::render_scene(session, ev.value());
+    REQUIRE(img.ok());
+
+    auto is_ink = [](const PixelRgba& c) { return c.r < 180 || c.g < 180 || c.b < 180; };
+    auto is_white = [](const PixelRgba& c) { return c.r > 245 && c.g > 245 && c.b > 245; };
+
+    // 1. r_inside: top edge (x=100, y=35) has ink; just outside (x=100, y=26) is clean white.
+    CHECK(is_ink(sample_pixel(img.value(), 100, 35)));
+    CHECK(is_white(sample_pixel(img.value(), 100, 26)));
+
+    // 2. r_outside: just outside top edge (x=280, y=26) has ink; just inside (x=280, y=35) is clean white.
+    CHECK(is_ink(sample_pixel(img.value(), 280, 26)));
+    CHECK(is_white(sample_pixel(img.value(), 280, 35)));
+
+    // 3. c_gpen: 3 o'clock seam (cx=430, cy=70 -> x=470, y=70) has ink (no taper pinch).
+    CHECK(is_ink(sample_pixel(img.value(), 470, 70)));
+
+    // 4. c_boil: 3 o'clock seam (cx=550, cy=70 -> x=590, y=70) has ink (no open gap).
+    CHECK(is_ink(sample_pixel(img.value(), 590, 70)));
+
+    // 5. dry_brush S-curve: empty white space well above right dip and below left hump.
+    CHECK(is_white(sample_pixel(img.value(), 240, 148)));
+    CHECK(is_white(sample_pixel(img.value(), 100, 232)));
+
+    // 6. dry_brush zigzag: empty white valley between peaks (x=450..570, y=158 -> y=160)
+    // and below center trough (x=510, y=248).
+    CHECK(is_white(sample_pixel(img.value(), 510, 155)));
+    CHECK(is_white(sample_pixel(img.value(), 510, 248)));
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
