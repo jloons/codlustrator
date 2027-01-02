@@ -631,10 +631,28 @@ struct BakeContext {
     }
 };
 
+bool is_purely_numeric(std::string_view s) noexcept {
+    if (s.empty()) return false;
+    for (char c : s) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
 std::string allocate_unique_id(std::string_view desired, std::string_view parent_hint,
                                std::unordered_set<std::string>& used_ids) {
     if (desired.empty())
         return "";
+    if (!parent_hint.empty() && is_purely_numeric(desired)) {
+        std::string prefixed = std::string(parent_hint) + "_" + std::string(desired);
+        if (used_ids.insert(prefixed).second)
+            return prefixed;
+        for (size_t n = 2;; ++n) {
+            std::string numbered = prefixed + "_" + std::to_string(n);
+            if (used_ids.insert(numbered).second)
+                return numbered;
+        }
+    }
     std::string cand(desired);
     if (used_ids.insert(cand).second)
         return cand;
@@ -757,7 +775,7 @@ std::string serialize_component_from_pattern_item(const eval::EvaluatedNode& ch,
                             ? sub.provenance.source_stem
                             : (!sub.type_name.empty() ? sub.type_name + "_item" : "item");
                     const std::string comp_name = ctx.register_component(sub_stem, sub_content);
-                    const std::string sid = allocate_unique_id(sub.id, "", comp_used_ids);
+                    const std::string sid = allocate_unique_id(sub.id, ch.id, comp_used_ids);
                     if (!sid.empty()) {
                         comp << "  - id: " << fmt_scalar_str(sid) << "\n";
                         comp << "    type: use\n";

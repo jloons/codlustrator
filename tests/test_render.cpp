@@ -2796,3 +2796,71 @@ nodes:
 
     std::filesystem::remove_all(tmp_dir, ec);
 }
+
+TEST_CASE("bake_scene prefixes numeric pattern child IDs consistently across sibling patterns") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "codlustrator_test_bake_ids";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    std::filesystem::create_directories(tmp_dir / "art");
+
+    auto write_f = [&](const std::filesystem::path& rel, const std::string& content) {
+        std::ofstream out(tmp_dir / rel, std::ios::binary);
+        out << content;
+    };
+
+    write_f("project.toon", R"(name: bake_ids
+version: 0.1.0
+entries:
+  default: @art/main
+)");
+    write_f("art/main.toon", R"(kind: scene
+artboard:
+  width: 300px
+  height: 150px
+  background: #ffffff
+nodes:
+  - id: p1
+    type: pattern
+    mode: linear
+    count: 3
+    step: [20px, 0px]
+    node:
+      type: circle
+      r: 5px
+      fill: #336699
+  - id: p2
+    type: pattern
+    mode: linear
+    count: 5
+    step: [20px, 0px]
+    y: 40px
+    node:
+      type: circle
+      r: 5px
+      fill: #993366
+)");
+
+    auto loaded = loader::load_project(tmp_dir);
+    REQUIRE(loaded.ok());
+    auto ev = eval::evaluate_project(loaded.value());
+    REQUIRE(ev.ok());
+
+    for (bool flat : {true, false}) {
+        bake::BakeOptions bopts;
+        bopts.flat = flat;
+        bopts.parts_dir_name = flat ? "baked_flat" : "baked_mod";
+        auto baked = bake::bake_scene(ev.value(), bopts);
+        REQUIRE(baked.ok());
+        const std::string& out = baked.value().main_content;
+        CAPTURE(flat);
+        CHECK(out.find("id: p1_0") != std::string::npos);
+        CHECK(out.find("id: p1_2") != std::string::npos);
+        CHECK(out.find("id: p2_0") != std::string::npos);
+        CHECK(out.find("id: p2_4") != std::string::npos);
+        CHECK(out.find("id: \"4\"") == std::string::npos);
+        CHECK(out.find("id: 4\n") == std::string::npos);
+    }
+
+    std::filesystem::remove_all(tmp_dir, ec);
+}
