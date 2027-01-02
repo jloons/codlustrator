@@ -21,11 +21,11 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 | `FR-006` | `misunderstood` | `ANIMATABLE_REFERENCE` scalar sub-targets (`effects[i].offset_x/y`, `step_x/y`) vs static `Vec2` fields | Clarified in `SKILL.md` / `ANIMATABLE_REFERENCE` that `_x`/`_y` suffixes are timeline track targets; 0 hits in `v0.2.1` | 1 | 0 | 0 | 1 | `mitigated` |
 | `FR-007` | `misunderstood` | `radial` gradient `r: 100%` resolves against normalized diagonal (`50%` = radius to edge) | Documented `%` basis in `schema radial` / `schema gradients`; 0 hits in `v0.2.1` | 1 | 0 | 0 | 1 | `mitigated` |
 | `FR-008` | `misunderstood` | `line_height` scaling against font `hhea` advance (appears tall on fonts like `Saira`) | Stage 22 added `em`/explicit `Length` & `inspect --details` `line_advance_px`, but `elec-flyer` did not discover them in `v0.3.0` (3/3 rounds) | 1 | 1 | 1 | 3 | `monitoring` |
-| `FR-009` | `misunderstood` | `pattern` `align_rotation` `0deg` reference axis (`+X`; `polar` adds `+90deg` tangent) | Documented axis & tangent convention; reopened in `v0.3.0` (`anime-girl-eye` requested radial mode for iris fibers) | 1 | 0 | 1 | 2 | `monitoring` |
+| `FR-009` | `misunderstood` | `pattern` `align_rotation` `0deg` reference axis (`+X`; `polar` adds `+90deg` tangent) | Promoted to Stage 25 (`align_rotation: none\|tangent\|radial` in `polar`/`path`) | 1 | 0 | 1 | 2 | `promoted-to-spec` |
 | `FR-010` | `misunderstood` | Unquoted expressions with commas inside TOON tabular rows (`E106`) | Hint `"wrap expressions containing commas in double quotes"` in `E106`; 0 hits in `v0.2.1` | 1 | 0 | 0 | 1 | `mitigated` |
 | `FR-011` | `deferred` | Uncounted TOON tables (`faces[]{...}:`) to avoid manual `[N]` edits | Resolved in Stage 23 (`codlustrator fmt --fix-counts`, keeping strict `[N]` in parser) | 1 | 2 | 0 | 3 | `mitigated` |
 | `FR-012` | `deferred` | Silent plural aliases in `codlustrator schema` (`fonts` -> `font`) | Canonical singular topics + `did you mean '...'?` suggestion; 0 hits in `v0.2.1` | 1 | 0 | 0 | 1 | `mitigated` |
-| `FR-013` | `deferred` | Generic `inspect --overlaps` visual collision detector | Deferred for generic geometry; 3/3 rounds on text-heavy flyers (`elec-flyer` requested scoped `--check-overlaps`), candidate for `v0.4.0` `specs/` | 1 | 1 | 1 | 3 | `monitoring` |
+| `FR-013` | `deferred` | Generic `inspect --overlaps` visual collision detector | Promoted to Stage 27 (scoped `inspect --check-overlaps` for `text` nodes / `--filter`) | 1 | 1 | 1 | 3 | `promoted-to-spec` |
 | `FR-014` | `misunderstood` | `use` `(x, y)` is unscaled bounding-box top-left; `rotate` pivots around local `(0, 0)` unless `origin: center` | Document explicitly in `schema use` & `SKILL.md` (same pattern as `FR-001`) | 0 | 2 | 0 | 2 | `monitoring` |
 | `FR-015` | `misunderstood` | `inspect --anchors` lists only custom `anchors:` declarations (empty `anchors[0]` for built-in only) | Clarify `custom named anchors` in `cli_registry.cpp`; evaluate `--anchors=all` if friction persists | 0 | 2 | 0 | 2 | `monitoring` |
 | `FR-016` | `misunderstood` | `[x, y]` coordinates relative to `local_bounds` top-left, not local `(0, 0)` (custom `anchors:` and `origin:`) | Document explicitly in `schema component` & `SKILL.md`; recurred in `v0.3.0` on `origin: [0px, 0px]` and `align_origin: true` | 0 | 1 | 1 | 2 | `monitoring` |
@@ -118,7 +118,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Observed in:** `v0.2.0` (`gothic-clock`) — **1/6 projects**; `v0.2.1` — **0/7 projects**; `v0.3.0` (`anime-girl-eye`) — **1/5 projects**
 - **What happened:** Evaluators had to experiment to determine which direction `0deg` points when `align_rotation: true` is enabled in `polar` and `path` modes (`polar` adds `+90deg` tangent).
 - **Current Mitigation:** Documented in `schema pattern` that `0deg` points along `+X`, `mode: path` aligns to the path tangent (`angle`), and `mode: polar` aligns tangentially (`angle + 90deg`).
-- **Outcome (`v0.3.0`):** Zero recurrences in `v0.2.1`, but `anime-girl-eye` hit the tangential-only limitation in `v0.3.0` when building radial iris fibers and proposed adding a radial alignment mode alongside tangent. Reopened to **`monitoring`** as a candidate for generalizing `align_rotation: none | tangent | radial` in `specs/`.
+- **Outcome (`v0.3.0`):** Zero recurrences in `v0.2.1`, but `anime-girl-eye` hit the tangential-only limitation in `v0.3.0` when building radial iris fibers and proposed adding a radial alignment mode alongside tangent. Promoted to **`promoted-to-spec`** in **Stage 25** ([25_generalized_patterns_params_and_collections.md](../specs/25_generalized_patterns_params_and_collections.md)).
 
 ### `FR-010` — Unquoted comma expressions in TOON tables (`E106`)
 - **Category:** `misunderstood`
@@ -144,7 +144,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `deferred`
 - **Observed in:** `v0.2.0` (`hx-flyer`) — **1/6 projects**; `v0.2.1` (`cfd-flyer`) — **1/7 projects**; `v0.3.0` (`elec-flyer`) — **1/5 projects**
 - **What happened:** Evaluators suggested `--overlaps` (and in `v0.2.1`/`v0.3.0`, `--check-group-bounds` / text-node-only or `--filter`-scoped overlap checks) to catch overflowing labels inside cards or colliding text boxes before rendering.
-- **Rationale & Current Mitigation:** Vector artwork intentionally overlaps most shapes, so generic collision checks remain noisy. Mitigations shipped in Stage 17 (`--filter`, `--depth`, `--summary`, `--debug-anchors`, `artboard.clip`) address general layout inspection, but text-heavy flyers hit this in **3/3 consecutive rounds** (`hx-flyer`, `cfd-flyer`, `elec-flyer`). Keep under `monitoring` as an approved candidate for a scoped `--check-overlaps` design in `v0.4.0` `specs/`.
+- **Rationale & Current Mitigation:** Vector artwork intentionally overlaps most shapes, so generic collision checks remain noisy. Mitigations shipped in Stage 17 (`--filter`, `--depth`, `--summary`, `--debug-anchors`, `artboard.clip`) address general layout inspection, but text-heavy flyers hit this in **3/3 consecutive rounds** (`hx-flyer`, `cfd-flyer`, `elec-flyer`). Promoted to **`promoted-to-spec`** in **Stage 27** ([27_unified_debug_inspect_cli_and_smart_bake.md](../specs/27_unified_debug_inspect_cli_and_smart_bake.md)) as scoped `inspect --check-overlaps` (defaulting to visible `text` nodes, or matching `--filter` nodes).
 
 ### `FR-014` — `use` node `(x, y)` origin and `rotate` pivot
 - **Category:** `misunderstood`
@@ -270,7 +270,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `misunderstood`
 - **Observed in:** `v0.3.0` (`elec-flyer`) — **1/5 projects**
 - **What happened:** Enabling `artboard.clip: true` for intentional decorative bleed bands suppressed `W410` for all nodes in `--check-bounds`, hiding accidental overflows on text or card nodes that lacked `max_height`.
-- **Current Mitigation:** Document the full `W410` suppression behavior in `schema artboard` and evaluate a scoped text/use overflow check in `specs/`.
+- **Current Mitigation:** Document the full `W410` suppression behavior in `schema artboard`; scoped `check --check-text-overflow` is planned in **Stage 27** ([27_unified_debug_inspect_cli_and_smart_bake.md](../specs/27_unified_debug_inspect_cli_and_smart_bake.md)).
 
 ### `FR-035` — Variable fonts (`VariableFont_*.ttf`) not instanced by `font.file`
 - **Category:** `misunderstood`
@@ -288,7 +288,7 @@ Empirical cross-version tracker of undiscovered features, semantic misunderstand
 - **Category:** `misunderstood`
 - **Observed in:** `v0.3.0` (`concentric-hexagons`) — **1/5 projects**
 - **What happened:** Combining `--keep-refs --flat` exits with code 2, and `--keep-refs` without `--flat` still baked `use` instances that carried `with:` overrides or internal patterns into new component files.
-- **Current Mitigation:** Document clearly in `SKILL.md` and `cli/docs/cli.md` when to choose `--flat` (small subtrees for surgical edits) versus modular mode and what `--keep-refs` preserves.
+- **Current Mitigation:** Document clearly in `SKILL.md` and `cli/docs/cli.md` when to choose `--flat` (small subtrees for surgical edits) versus modular mode and what `--keep-refs` preserves; smart leaf-inlining (`--inline-leaves` / extraction threshold) is planned in **Stage 27** ([27_unified_debug_inspect_cli_and_smart_bake.md](../specs/27_unified_debug_inspect_cli_and_smart_bake.md)).
 
 ### `FR-038` — Direct `.toon` file paths in `render`/`check`
 - **Category:** `deferred`
