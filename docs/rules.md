@@ -109,15 +109,16 @@ This document establishes the engineering standards for **codlustrator**. All co
   - The root `VERSION` file is the single source of truth for the `codlustrator` release version (`SConstruct` injects it into `libs/common/version.cpp`, and `.github/workflows/release.yml` fails immediately if a `v*` Git tag does not match `v$(cat VERSION)`).
   - Never hardcode engine version numbers in scripts, docs, or `SKILL.md` default commands (use `latest` or `<tag>` placeholders).
 - **Canonical Schema & CLI Registries (`core/schema/` & `CliRegistry`):**
-  - `core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}` and `cli/cli_registry.{h,cpp}` are the single source of truth for all `.toon` enums, object schemas (`E220`), IR decoding, animatable properties (`E218`), CLI subcommands/flags, `--help`, and `codlustrator schema [topic]`.
-  - `cli/app.cpp` MUST gate all option parsing through `CliRegistry::is_flag_allowed()` so unregistered flags cannot exist.
-  - Auto-generated reference tables (`<!-- BEGIN GENERATED: CLI_REFERENCE|SCHEMA_REFERENCE|ANIMATABLE_REFERENCE -->`) are synchronized by `scripts/sync_docs.py` and verified byte-for-byte on every `scons test` run by `tests/test_schema_sync.cpp`. Never edit generated blocks manually or add duplicate hand-written tables next to them.
+  - `core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}` and `cli/cli_registry.{h,cpp}` are the single source of truth for all `.toon` enums, object schemas (`E220`), IR decoding, animatable properties (`E218`), CLI subcommands/flags, `--help`, and `codlustrator schema [topic]`. See [core/docs/schema.md](../core/docs/schema.md) for architecture, extension rules, and known limitations.
+  - **Bridge-first mandate:** never write ad-hoc string `if`/`else` enum switches in `core/loader/` and never read raw `.toon` keys via `obj.get(...)` outside `core/schema/`. Every IR enum belongs in `core/schema/enums.h` (covered by `verify_enum_coverage()`), every `.toon` object/field belongs in an `ObjectCodec` in `core/schema/codecs.{h,cpp}` (reusing shared binding sets such as `make_common_node_fields` and `make_flat_stroke_bindings`), expression functions belong in `libs/expr/evaluator.cpp` (`all_expression_functions()`), and `cli/app.cpp` MUST gate all option parsing through `CliRegistry::is_flag_allowed()`.
+  - Auto-generated reference tables (`<!-- BEGIN GENERATED: CLI_REFERENCE|SCHEMA_REFERENCE|SUBSCHEMA_REFERENCE|ANIMATABLE_REFERENCE -->`) are synchronized by `scripts/sync_docs.py` and verified byte-for-byte on every `scons test` run by `tests/test_schema_sync.cpp`. Never edit generated blocks manually or add duplicate hand-written tables next to them.
 - **Canonical Agent Skill & CLI Guide (Single Source of Truth):**
   - `skills/codlustrator/SKILL.md` and `skills/codlustrator/AGENTS.template.md` are the single canonical sources for agent skills and compact CLI help.
   - `cli/SConscript` embeds them at build time into `build/<mode>/cli/embedded_guides.h`, which directly powers both `codlustrator guide` and `codlustrator init` (`.agents/skills/codlustrator/SKILL.md` + `AGENTS.md`). Never duplicate guide text manually inside C++ source files.
 - **Mandatory End-of-Feature & Pre-Release Sync Checklist:**
-  1. Register all `.toon` fields, animatable properties, and CLI commands/flags in `SchemaRegistry` / `CliRegistry`.
-  2. Run `scons && python3 scripts/sync_docs.py && scons test` and confirm zero anti-drift or test failures.
+  1. Bind all new `.toon` enums, fields, and animatable properties in `core/schema/{enums.h,codecs.{h,cpp},registry.{h,cpp}}` and register CLI commands/flags in `cli/cli_registry.cpp`.
+  2. Run `scons && python3 scripts/sync_docs.py && scons && scons test` (the second `scons` re-embeds updated `skills/codlustrator/SKILL.md` into `embedded_guides.h`) and confirm zero anti-drift or test failures.
+  3. Review and update affected narrative prose (workflow, recipes, behavioral gotchas not covered by generated blocks) in `skills/codlustrator/SKILL.md`, `AGENTS.template.md`, `docs/language.md`, `cli/docs/cli.md`, `README.md`, `docs/architecture.md`, and module `docs/`.
   3. Review and update affected prose in `skills/codlustrator/SKILL.md`, `AGENTS.template.md`, `docs/language.md`, `cli/docs/cli.md`, `README.md`, `docs/architecture.md`, and module `docs/`.
 
 ---
